@@ -96,6 +96,8 @@ impl TextureRegion {
 pub struct TextureReadback {
     buffer: wgpu::Buffer,
     layout: ReadbackLayout,
+    /// Since the copy was recorded.
+    faults: crate::Faults,
 }
 
 #[derive(Debug, Clone, Copy)]
@@ -129,6 +131,7 @@ impl TextureReadback {
         region: TextureRegion,
         staging: Option<wgpu::Buffer>,
     ) -> Result<Self, GpuError> {
+        let faults = crate::Faults::begin();
         let format = texture.format();
         let bpp = bytes_per_pixel(format).ok_or_else(|| {
             GpuError::Unsupported(format!("readback of {format:?} (compressed or planar)"))
@@ -185,6 +188,7 @@ impl TextureReadback {
                 unpadded_bytes_per_row: unpadded,
                 padded_bytes_per_row: padded,
             },
+            faults,
         })
     }
 
@@ -202,9 +206,21 @@ impl TextureReadback {
     }
 
     /// Starts mapping the staging buffer. Call after the encoder that recorded the
-    /// copy was submitted.
+    /// copy was submitted, on the same thread.
+    ///
+    /// Where the graphics card had no memory for the texture or the copy nothing was
+    /// copied, and the buffer holds zeros or, used again, the picture before: there are no
+    /// pixels then, but an error.
     pub fn map(self) -> PendingReadback {
         let status: Arc<Mutex<Option<Result<(), String>>>> = Arc::default();
+        if self.faults.any() || refused() {
+            *status.lock() = Some(Err("too little free graphics memory".to_owned()));
+            return PendingReadback {
+                buffer: self.buffer,
+                layout: self.layout,
+                status,
+            };
+        }
         let callback_status = status.clone();
         self.buffer
             .map_async(wgpu::MapMode::Read, .., move |result| {
@@ -216,6 +232,23 @@ impl TextureReadback {
             status,
         }
     }
+}
+
+thread_local! {
+    static REFUSED: std::cell::Cell<u32> = const { std::cell::Cell::new(0) };
+}
+
+/// Tests: the next `times` readbacks of this thread find no graphics memory.
+pub fn refuse_readbacks(times: u32) {
+    REFUSED.set(times);
+}
+
+fn refused() -> bool {
+    let left = REFUSED.get().checked_sub(1);
+    left.is_some_and(|left| {
+        REFUSED.set(left);
+        true
+    })
 }
 
 /// A readback whose staging buffer is being mapped.

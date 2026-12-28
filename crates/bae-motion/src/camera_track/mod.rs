@@ -304,7 +304,7 @@ impl Recording {
                     measured: check(&packed),
                     removed: Vec::new(),
                 };
-                (Some(Value::Bytes(packed)), kept)
+                (Some(Value::Bytes(packed.into())), kept)
             }
         };
         let (first, steps) = Link::grid(solution.frames.iter().map(|f| f.time));
@@ -322,7 +322,7 @@ impl Recording {
             settings: solution.settings,
             method: method_name(solution.method).to_owned(),
             error: solution.error,
-            data: Value::Bytes(data),
+            data: Value::Bytes(data.into()),
             points: link.value(),
             measured,
             timing: Value::FloatList(vec![timing.start_time.0 as f64, timing.stretch]),

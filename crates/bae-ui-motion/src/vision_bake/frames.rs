@@ -97,7 +97,9 @@ pub(super) fn write(
             if readback.is_full() {
                 take(&mut readback)?;
             }
-            readback.submit(renderer, &frame, OutputAlpha::Straight, format, n);
+            readback
+                .submit(renderer, &frame, OutputAlpha::Straight, format, n)
+                .map_err(|e| e.to_string())?;
         }
         while !readback.is_empty() {
             take(&mut readback)?;

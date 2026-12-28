@@ -1549,6 +1549,7 @@ fn paint_warning(p: &egui::Painter, r: Rect) {
 /// for the panels behind it (AE's dialog is modal).
 fn block_background(ctx: &egui::Context, id: Id) {
     let rect = ctx.content_rect();
+    crate::panel::set_see_through(ctx, id.with("blocker"));
     egui::Area::new(id.with("blocker"))
         .order(egui::Order::Middle)
         .fixed_pos(rect.min)

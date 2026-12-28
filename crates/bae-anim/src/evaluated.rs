@@ -59,6 +59,10 @@ pub struct EvaluatedComp {
     /// Index of the active camera: the topmost camera layer that is visible (switched
     /// on, active at this time, not hidden by another camera's solo). `None` = AE's default comp camera.
     pub camera: Option<usize>,
+    /// The default camera the comp keeps, for when there is none; `None`: AE's
+    /// own for its size ([`crate::default_camera`]).
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub default_camera: Option<CameraState>,
     /// Attribute evaluation problems (expression errors, type mismatches), shown on the
     /// offending property in the UI like AE's expression error bar.
     pub errors: Vec<AttrError>,

@@ -27,7 +27,8 @@ impl PartialEq for KeySet {
 }
 
 /// A layer stream's keyframes, by layer time, in BAE's values
-/// ([`crate::ipc::stream_numbers`] of them is AE's); a marker's value says nothing.
+/// ([`crate::ipc::stream_numbers`] of them is AE's); a marker's is a
+/// [`crate::ipc::Marker`] as JSON.
 #[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
 pub struct StreamKeys {
     /// The AEGP_LayerStream.
@@ -94,11 +95,18 @@ impl KeysHeld {
         });
     }
 
+    /// Whether the runner has all the sets of `layers`.
+    pub fn has(&self, layers: &[CompLayer]) -> bool {
+        let mut all = true;
+        see(layers, &mut |set| all &= self.named.contains_key(&set.id));
+        all
+    }
+
     /// A message about `layers`; the sets the runner lets go after it.
-    pub fn name(&mut self, layers: &mut [CompLayer]) -> Vec<u64> {
+    pub fn name(&mut self, layers: &[CompLayer]) -> Vec<u64> {
         self.message += 1;
         let now = self.message;
-        each(layers, &mut |set| {
+        see(layers, &mut |set| {
             let count = || {
                 let streams = set.streams.as_deref().unwrap_or_default();
                 streams.iter().map(|s| s.keys.len()).sum()
@@ -131,6 +139,16 @@ impl KeysHeld {
 }
 
 /// `f` of the sets of `layers` and of the comps they show.
+fn see(layers: &[CompLayer], f: &mut impl FnMut(&KeySet)) {
+    for l in layers {
+        l.keys.iter().for_each(&mut *f);
+        if let Some(nested) = &l.nested {
+            see(&nested.layers, f);
+        }
+    }
+}
+
+/// [`see`], to change them.
 pub fn each(layers: &mut [CompLayer], f: &mut impl FnMut(&mut KeySet)) {
     for l in layers {
         if let Some(set) = &mut l.keys {
@@ -175,7 +193,7 @@ mod tests {
             let mut message = layers(&[step + 100], 20_000);
             bae.leave_out(&mut message);
             assert!(message[0].keys.as_ref().unwrap().streams.is_some());
-            runner.name(&mut message);
+            runner.name(&message);
             assert!(runner.named.len() <= 10, "{}", runner.named.len());
             let ids = |k: &KeysHeld| {
                 let mut ids: Vec<u64> = k.named.keys().copied().collect();
@@ -205,7 +223,7 @@ mod tests {
                 }
                 assert!(has.contains(&set.id), "{} is not there", set.id);
             });
-            for id in runner.name(&mut read) {
+            for id in runner.name(&read) {
                 has.remove(&id);
             }
             new

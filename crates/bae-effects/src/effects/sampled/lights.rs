@@ -85,6 +85,7 @@ mod tests {
             projection: DMat3::IDENTITY,
             light: None,
             camera: None,
+            default_camera: None,
             size: [100, 100],
             placement: DAffine2::IDENTITY,
             layer_light: None,

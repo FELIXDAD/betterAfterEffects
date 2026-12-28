@@ -14,7 +14,10 @@ use bae_model::{PrimPath, TextDocument, Time, UndoGroup, Value};
 use bae_ui::color_picker::{ColorEdit, picker};
 use bae_ui::theme::{self, color};
 use bae_ui::{Accessible as _, PanelContext};
-use egui::{Color32, ColorImage, Pos2, Rect, Sense, TextureHandle, TextureOptions, Ui, pos2, vec2};
+use egui::{
+    Color32, ColorImage, CursorIcon, Pos2, Rect, Sense, TextureHandle, TextureOptions, Ui, pos2,
+    vec2,
+};
 use kurbo::{Affine, BezPath, Cap, Stroke};
 use serde_json::json;
 use vello_cpu::peniko::{Fill, ImageSampler};
@@ -68,6 +71,10 @@ pub struct Own {
     hovered: Option<([i32; 2], f64)>,
     /// The pointer is on something it would take hold of.
     on: bool,
+    /// The pointer it wants there, AE's number.
+    cursor: i32,
+    /// What it wrote for the Info panel, not shown yet.
+    info: Option<drawn::Info>,
     /// The button is down on it.
     held: bool,
     /// Where, when and how often it was clicked last.
@@ -171,7 +178,9 @@ pub(super) fn show(ui: &mut Ui, cx: &mut PanelContext<'_>, own: &mut Own, contro
         playing: control.playing,
         enabled: control.enabled,
         visible: ui.is_rect_visible(rect),
-        hover: None,
+        hover: response
+            .hover_pos()
+            .filter(|_| control.enabled && !control.playing),
         rect,
         look: Look {
             values: control.values,
@@ -182,11 +191,39 @@ pub(super) fn show(ui: &mut Ui, cx: &mut PanelContext<'_>, own: &mut Own, contro
         },
     };
     own.step(ui, cx, asked, response.contains_pointer());
+    if (response.contains_pointer() || own.is_held())
+        && let Some(icon) = own.icon()
+    {
+        ui.ctx().set_cursor_icon(icon);
+    }
     let tint = match control.enabled {
         true => Color32::WHITE,
         false => Color32::from_white_alpha(90),
     };
     own.paint(&ui.painter_at(rect), rect.min, None, tint);
+}
+
+/// AE's pointers (`PF_Cursor_…`) as near as the system has them; `None`: the usual one.
+fn icon(cursor: i32) -> Option<CursorIcon> {
+    Some(match cursor {
+        4 => CursorIcon::Wait,
+        5..=7 => CursorIcon::ZoomIn,
+        8..=10 | 13 | 51 | 73 | 86 | 92..=94 => CursorIcon::Crosshair,
+        11 | 28..=35 | 44..=46 | 102 => CursorIcon::Alias,
+        12 | 14 => CursorIcon::Grab,
+        15..=20 | 88..=90 | 95 | 96 | 106..=110 | 116 | 117 => CursorIcon::Crosshair,
+        21 | 26 | 48 => CursorIcon::ResizeVertical,
+        22 | 24 | 40 | 47 | 52 | 76 | 77 | 104 | 105 => CursorIcon::ResizeHorizontal,
+        23 => CursorIcon::PointingHand,
+        25 => CursorIcon::ResizeNwSe,
+        27 => CursorIcon::ResizeNeSw,
+        36 | 41..=43 | 49 | 75 | 83..=85 | 98 | 99 | 103 | 118..=122 => CursorIcon::Move,
+        37 | 101 | 114 => CursorIcon::Copy,
+        38 | 115 => CursorIcon::Alias,
+        53..=72 => CursorIcon::Text,
+        113 => CursorIcon::NoDrop,
+        _ => return None,
+    })
 }
 
 impl Own {
@@ -198,6 +235,16 @@ impl Own {
     /// The button is down on it.
     pub fn is_held(&self) -> bool {
         self.held
+    }
+
+    /// The pointer the plug-in wants over it.
+    pub fn icon(&self) -> Option<CursorIcon> {
+        icon(self.cursor)
+    }
+
+    /// What the plug-in wrote for the Info panel there, once.
+    pub fn take_info(&mut self) -> Option<drawn::Info> {
+        self.info.take()
     }
 
     /// Takes the plug-in's answer, and tells it what the user does. `takes`: a
@@ -327,6 +374,10 @@ impl Own {
     fn answered(&mut self, ui: &Ui, answer: &std::sync::Arc<UiAnswer>) {
         self.waiting = None;
         self.on = answer.on;
+        self.cursor = answer.cursor;
+        if answer.info.is_some() {
+            self.info = answer.info.clone();
+        }
         if answer.same {
             return;
         }

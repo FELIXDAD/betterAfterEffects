@@ -56,7 +56,12 @@ jobs:
           echo "RUSTUP_TOOLCHAIN=$channel" >> "$GITHUB_ENV"
 
       - name: Self-test
-        run: python3 -m unittest discover -s tools/ci
+        run: |
+          python3 -m unittest discover -s tools/ci
+          python3 -m unittest discover -s tools/git
+
+      - name: The scripts extension panels get (JavaScript)
+        run: node --test crates/bae-cep/tests/node.test.cjs
 
       - name: Crates to test
         id: affected

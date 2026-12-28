@@ -3,9 +3,8 @@
 //! (release builds abort on a panic). The copy goes to the project's auto-save
 //! folder as `<name> crash recovery.bae` (untitled projects, and those whose
 //! folder cannot be written, on a share that is away: the application's
-//! "Crash Recovery" folder); the crash report names it. The new copy is
-//! written next to it first and then put in its place, so a complete copy
-//! (the new one or the previous one) is there at every moment. A process
+//! "Crash Recovery" folder); the crash report names it. That of an earlier
+//! crash stays, the next is called `<name> crash recovery 2.bae`. A process
 //! killed outright runs no hook: then the last auto-save copy is what is
 //! left ([`crate::autosave`]).
 //!
@@ -15,10 +14,13 @@
 //! [`WAIT`]: the crashed thread may hold a lock the copy needs, and then the
 //! process ends without it rather than hanging.
 
+use std::io::ErrorKind;
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex, mpsc};
 use std::time::Duration;
 
+use anyhow::Context as _;
+use bae_host::copies::CRASH;
 use bae_platform::crash;
 use bae_prefs::Preferences;
 
@@ -149,8 +151,16 @@ fn save_off_thread(pending: Pending) -> Result<String, String> {
 }
 
 fn write(job: &CopyJob, dir: &Path, name: &str) -> anyhow::Result<PathBuf> {
-    let target = dir.join(format!("{name} crash recovery.bae"));
+    // The one of an earlier crash stays: nobody may have seen it yet, or somebody works in it
+    // (until 0.2.6 it was opened in its place).
+    let numbered = (2..).map(|n| format!("{name} {CRASH} {n}.bae"));
+    let target = std::iter::once(format!("{name} {CRASH}.bae"))
+        .chain(numbered)
+        .map(|file| dir.join(file))
+        .find(|p| std::fs::symlink_metadata(p).is_err_and(|e| e.kind() == ErrorKind::NotFound))
+        .context("no name is free")?;
     job.write(&target)?;
+    crate::autosave::own::wrote_while_crashing(&target);
     Ok(target)
 }
 

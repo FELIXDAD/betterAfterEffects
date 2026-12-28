@@ -1,7 +1,7 @@
 //! Bins vector marks in 32-pixel tiles and composites them on the GPU.
 use std::sync::Arc;
 
-use bae_gpu::wgpu::{self, util::DeviceExt};
+use bae_gpu::{BufferInit as _, wgpu};
 use bae_render::{EffectParams, GpuImage, IRect, RenderError};
 use glam::DVec2;
 
@@ -200,13 +200,11 @@ impl Paint {
                     "paint geometry exceeds the GPU buffer limit".into(),
                 ));
             }
-            Ok(rt
-                .device
-                .create_buffer_init(&wgpu::util::BufferInitDescriptor {
-                    label: Some(LABEL),
-                    contents: data,
-                    usage: wgpu::BufferUsages::STORAGE,
-                }))
+            Ok(rt.device.buffer_init(&wgpu::util::BufferInitDescriptor {
+                label: Some(LABEL),
+                contents: data,
+                usage: wgpu::BufferUsages::STORAGE,
+            }))
         };
         let marks = buffer(&marks)?;
         let bins = buffer(&bytes)?;

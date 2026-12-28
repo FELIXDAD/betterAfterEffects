@@ -76,6 +76,9 @@ pub(super) struct RamFrame {
 /// against the GPU budget. In-flight copies are bounded by the render queue.
 type Buffer = (wgpu::Buffer, bae_render::cache::RetainedGpuBytes);
 
+/// [`RamFrame::upload`] found no graphics memory: a moment later there may be some.
+pub(super) const NO_MEMORY: &str = "too little free graphics memory";
+
 #[derive(Default)]
 pub(super) struct Buffers {
     display: Option<Buffer>,
@@ -233,6 +236,7 @@ impl RamFrame {
     ) -> Result<Arc<Slot>, String> {
         let size = [self.pixels.width, self.pixels.height];
         let format = self.pixels.format;
+        let faults = bae_gpu::Faults::begin();
         let target = {
             let mut spares = spares.lock().unwrap();
             spares.size = Some(size);
@@ -276,6 +280,10 @@ impl RamFrame {
             .transpose()
             .map_err(|e| e.to_string())?;
         gpu.queue().submit([]);
+        if faults.any() {
+            // Shown, it would be black. What is on screen stays.
+            return Err(NO_MEMORY.to_owned());
+        }
         let picture = Picture {
             id: registry.create("RAM preview frame"),
             registry: registry.clone(),
@@ -293,5 +301,55 @@ impl RamFrame {
             .publish(slot.id, &slot.texture, wgpu::FilterMode::Linear)
             .map_err(|e| e.to_string())?;
         Ok(slot)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// The buffers frames are read into are used again: where there was no memory for the
+    /// copy they hold the frame before, which must not get into RAM as this one, nor from
+    /// there to the disk.
+    #[test]
+    fn a_frame_that_could_not_be_read_back_is_not_kept() {
+        let Some(gpu) = bae_gpu::testing::shared_context() else {
+            return;
+        };
+        let (registry, spares) = (Arc::new(ViewportTextureRegistry::new()), Arc::default());
+        let shown = |value: u8| {
+            let frame = RamFrame {
+                pixels: Pixels::new(ImageData {
+                    width: 4,
+                    height: 4,
+                    format: wgpu::TextureFormat::Rgba8Unorm,
+                    bytes_per_row: 16,
+                    data: vec![value; 64],
+                }),
+                rect: IRect::from_size(4, 4),
+                errors: Vec::new(),
+                channels: None,
+                working: None,
+            };
+            (frame.upload(&gpu, &registry, &spares, bae_model::Time(0))).expect("a frame")
+        };
+        let read = |slot: &Slot, buffers| {
+            Pending::start(&gpu, slot, buffers).and_then(|copy| copy.finish(&gpu, slot))
+        };
+        let is_all = |frame: Option<RamFrame>, value: u8| {
+            frame.is_some_and(|frame| frame.pixels.data.iter().all(|v| *v == value))
+        };
+        let (first, second) = (shown(10), shown(20));
+        let (kept, buffers) = read(&first, Buffers::default()).unwrap();
+        assert!(is_all(kept, 10));
+        transfer::refuse_readbacks(1);
+        assert!(read(&second, buffers).is_err());
+        // What goes to the disk without a copy in RAM is read by itself.
+        transfer::refuse_readbacks(1);
+        assert!(transfer::read_texture(&gpu, &second.texture).is_err());
+        // There is memory again.
+        assert!(is_all(read(&second, Buffers::default()).unwrap().0, 20));
+        let disk = transfer::read_texture(&gpu, &second.texture).unwrap();
+        assert!(disk.data.iter().all(|v| *v == 20));
     }
 }

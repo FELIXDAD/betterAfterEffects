@@ -134,7 +134,7 @@ pub(super) fn as_ae_keeps<'a>(effect: &'a PrimTree, kind: &str) -> Cow<'a, PrimT
     }
     let mut state = match attrs.get(STATE_ATTR).and_then(|a| a.value.as_ref()) {
         Some(Value::Bytes(b)) if b.len() == at.size && b[VERSION] == at.new[0].1[VERSION] => {
-            b.clone()
+            b.to_vec()
         }
         _ => {
             let mut new = vec![0; at.size];
@@ -184,7 +184,7 @@ pub(super) fn as_ae_keeps<'a>(effect: &'a PrimTree, kind: &str) -> Cow<'a, PrimT
         out.spec.attrs.remove(&param_attr(DIRECTION));
         out.spec.attrs.remove(&param_attr(ALIGNMENT));
     }
-    let state = AttrSpec::with_value(Value::Bytes(state));
+    let state = AttrSpec::with_value(Value::Bytes(state.into()));
     out.spec.attrs.insert(STATE_ATTR.into(), state);
     Cow::Owned(out)
 }
@@ -205,7 +205,12 @@ fn gbk() -> impl Iterator<Item = ([u8; 2], char)> {
 }
 
 /// Text of a computer: GBK where that is what it is, else a character a byte.
-fn decoded(bytes: &[u8]) -> String {
+pub(super) fn decoded(bytes: &[u8]) -> String {
+    from_gbk(bytes).unwrap_or_else(|| bytes.iter().map(|b| char::from(*b)).collect())
+}
+
+/// `bytes` as GBK; `None`: they are not.
+pub(super) fn from_gbk(bytes: &[u8]) -> Option<String> {
     let mut out = String::new();
     let mut rest = bytes;
     while let [first, more @ ..] = rest {
@@ -220,15 +225,10 @@ fn decoded(bytes: &[u8]) -> String {
             let c = GBK.as_chunks::<2>().0.get(i)?;
             char::from_u32(u32::from(u16::from_le_bytes(*c))).filter(|c| *c != '\0')
         });
-        match two {
-            Some(c) => {
-                out.push(c);
-                rest = &more[1..];
-            }
-            None => return bytes.iter().map(|b| char::from(*b)).collect(),
-        }
+        out.push(two?);
+        rest = &more[1..];
     }
-    out
+    Some(out)
 }
 
 fn encoded(text: &str) -> Option<Vec<u8>> {

@@ -11,10 +11,10 @@ use std::sync::{Arc, OnceLock, Weak};
 use std::ops::Range;
 
 use bae_aex_host::ipc::{Depth, FrameMemory};
+use bae_gpu::BufferInit as _;
 use bae_gpu::GpuContext;
 use bae_gpu::external::ExternalMemory;
 use bae_gpu::wgpu;
-use bae_gpu::wgpu::util::DeviceExt;
 use bae_render::ImageAlpha;
 use parking_lot::Mutex;
 
@@ -309,13 +309,11 @@ impl FramePasses {
         params: [u32; 10],
         rows: u32,
     ) {
-        let uniform = gpu
-            .device()
-            .create_buffer_init(&wgpu::util::BufferInitDescriptor {
-                label: Some("bae.aex-frame-params"),
-                contents: words_bytes(&params),
-                usage: wgpu::BufferUsages::UNIFORM,
-            });
+        let uniform = gpu.device().buffer_init(&wgpu::util::BufferInitDescriptor {
+            label: Some("bae.aex-frame-params"),
+            contents: words_bytes(&params),
+            usage: wgpu::BufferUsages::UNIFORM,
+        });
         let [first, second] = bindings;
         let bind = gpu.device().create_bind_group(&wgpu::BindGroupDescriptor {
             label: Some("bae.aex-frame"),

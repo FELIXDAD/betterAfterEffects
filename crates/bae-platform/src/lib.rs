@@ -37,6 +37,7 @@ pub mod settings;
 pub mod single_instance;
 pub mod sound;
 mod stack;
+pub mod system;
 mod time;
 #[cfg(windows)]
 pub mod unseen;
@@ -112,6 +113,10 @@ pub fn open(path: &std::path::Path) {
     if recorded(Launch::Open(path.to_owned())) {
         return;
     }
+    #[cfg(windows)]
+    if let Some(address) = path.to_str().filter(|p| p.starts_with("https://")) {
+        return open_address(address);
+    }
     let result = if cfg!(target_os = "macos") {
         std::process::Command::new("open").arg(path).spawn()
     } else if cfg!(windows) {
@@ -124,6 +129,32 @@ pub fn open(path: &std::path::Path) {
     };
     if let Err(error) = result {
         tracing::warn!("could not open {}: {error}", path.display());
+    }
+}
+
+/// A web address, in the browser. (Not by `cmd`: there `&` and `%` mean something.)
+#[cfg(windows)]
+fn open_address(address: &str) {
+    use windows_sys::Win32::UI::Shell::ShellExecuteW;
+    use windows_sys::Win32::UI::WindowsAndMessaging::SW_SHOWNORMAL;
+    let wide = |text: &str| text.encode_utf16().chain([0]).collect::<Vec<u16>>();
+    let (what, address_w) = (wide("open"), wide(address));
+    let none = std::ptr::null();
+    // SAFETY: two texts that end with 0 and outlive the call.
+    let done = unsafe {
+        let window = std::ptr::null_mut();
+        ShellExecuteW(
+            window,
+            what.as_ptr(),
+            address_w.as_ptr(),
+            none,
+            none,
+            SW_SHOWNORMAL,
+        )
+    };
+    // (32 and less are errors.)
+    if done as usize <= 32 {
+        tracing::warn!("could not open {address}: {}", done as usize);
     }
 }
 
@@ -156,30 +187,53 @@ pub fn reveal(path: &std::path::Path) {
     }
 }
 
+/// Shows `path`, or the nearest folder above it that is there. It looks for that on a thread
+/// of its own: a share that is gone takes seconds to say so.
+pub fn reveal_nearest(path: std::path::PathBuf) {
+    let caller = std::thread::current();
+    // (What a test starts belongs to it: nothing is opened, see `recorded`.)
+    let test = caller.name().filter(|name| name.contains("::"));
+    let looks = std::thread::Builder::new()
+        .name(test.unwrap_or("bae-reveal").to_owned())
+        .spawn(move || {
+            let there = path.ancestors().find(|p| p.exists());
+            reveal(there.unwrap_or(&path));
+        });
+    if let Err(error) = looks {
+        tracing::warn!("nothing revealed: {error}");
+    }
+}
+
 /// Plays the system's alert sound (Export ▸ Play Sound When Render
 /// Finishes).
 pub fn alert_sound() {
-    if recorded(Launch::Sound) {
-        return;
-    }
-    #[cfg(target_os = "macos")]
-    {
-        #[link(name = "AppKit", kind = "framework")]
-        unsafe extern "C" {
-            fn NSBeep();
-        }
-        // SAFETY: AppKit's NSBeep takes no arguments and may be called from
-        // any thread.
-        unsafe { NSBeep() };
-    }
-    #[cfg(windows)]
-    {
-        use windows_sys::Win32::System::Diagnostics::Debug::MessageBeep;
-        use windows_sys::Win32::UI::WindowsAndMessaging::MB_OK;
-        // SAFETY: MessageBeep only queues the sound.
-        unsafe { MessageBeep(MB_OK) };
+    if !recorded(Launch::Sound) {
+        beep();
     }
 }
+
+#[cfg(target_os = "macos")]
+fn beep() {
+    #[link(name = "AppKit", kind = "framework")]
+    unsafe extern "C" {
+        fn NSBeep();
+    }
+    // SAFETY: AppKit's NSBeep takes no arguments and may be called from
+    // any thread.
+    unsafe { NSBeep() };
+}
+
+#[cfg(windows)]
+fn beep() {
+    use windows_sys::Win32::System::Diagnostics::Debug::MessageBeep;
+    use windows_sys::Win32::UI::WindowsAndMessaging::MB_OK;
+    // SAFETY: MessageBeep only queues the sound.
+    unsafe { MessageBeep(MB_OK) };
+}
+
+/// Other systems have none.
+#[cfg(not(any(target_os = "macos", windows)))]
+fn beep() {}
 
 /// explorer.exe's argument selecting `path`: `/select,"<path>"`.
 #[cfg_attr(not(windows), allow(dead_code))]

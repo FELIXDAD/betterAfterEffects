@@ -756,7 +756,11 @@ pub(crate) fn keep(t: &mut PrimTree, raw: Option<&str>) {
     if let Some(raw) = raw {
         let mut out = flate2::write::ZlibEncoder::new(Vec::new(), flate2::Compression::default());
         let packed = out.write_all(raw.as_bytes()).and_then(|()| out.finish());
-        set(t, RAW, Value::Bytes(packed.expect("writing to memory")));
+        set(
+            t,
+            RAW,
+            Value::Bytes(packed.expect("writing to memory").into()),
+        );
     }
 }
 

@@ -216,6 +216,13 @@ impl ProjectSettings {
                     if let Some(i) = choose(ui, 71.0, "Use:", Some(current), &names) {
                         self.software = i == 1;
                     }
+                    ui.add_space(8.0);
+                    ui.horizontal(|ui| {
+                        ui.add_space(71.0 + 8.0);
+                        let note = egui::RichText::new(tr(RENDERS_WITH))
+                            .color(bae_ui::theme::color::TEXT_DIM);
+                        ui.add(egui::Label::new(note).wrap());
+                    });
                 }
                 1 => self.time_display(ui),
                 2 => self.color(ui, cx),
@@ -607,6 +614,9 @@ fn choose(
 
 const MENU_W: f32 = 260.0;
 
+/// Under the choice of the GPU: many take the second for rendering with the processor (#2658).
+const RENDERS_WITH: &str = "BAE always renders with the graphics card. In 8 and 16 bits per channel, Mercury Software Only rounds the result of every effect, as After Effects does.";
+
 /// English strings of Project Settings (i18n completeness test).
 #[cfg(test)]
 pub(crate) const STRINGS: &[&str] = &[
@@ -664,6 +674,7 @@ pub(crate) const STRINGS: &[&str] = &[
     "Mercury GPU Acceleration (Metal)",
     "Mercury GPU Acceleration (DirectX)",
     "Mercury Software Only",
+    RENDERS_WITH,
 ];
 
 #[cfg(test)]

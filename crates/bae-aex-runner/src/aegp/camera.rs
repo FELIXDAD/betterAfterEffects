@@ -9,7 +9,9 @@
 use std::sync::Mutex;
 
 use after_effects_sys as ae;
-use bae_aex_host::ipc::{CompInfo, LayerDetail, LayerFacts, LayerInfo, LayerKind, LayerStream};
+use bae_aex_host::ipc::{
+    CompInfo, DefaultCamera, IDENTITY, LayerDetail, LayerFacts, LayerInfo, LayerKind, LayerStream,
+};
 
 use super::{STUB_SLOTS, Stub, bad, by_name, call, fresh, ok};
 use crate::host::{CompSlot, FrameCall, When, unsupported};
@@ -17,9 +19,29 @@ use crate::host::{CompSlot, FrameCall, When, unsupported};
 /// The aperture of AE's default camera, in pixels whatever the comp's size.
 const DEFAULT_APERTURE: f64 = 25.309_336_332_958_4;
 
-/// The zoom of AE's default comp camera (a 50 mm lens on 36 mm film).
-fn default_zoom(c: &CompInfo) -> f64 {
-    f64::from(c.width) * c.pixel_aspect * 50.0 / 36.0
+/// AE's own default camera for the size of comp `c`: a 50 mm lens on 36 mm film, in front of the
+/// comp's middle. That is what an effect on a 2D layer is told, and what the Camera suite says,
+/// whatever default camera the comp keeps (AE 26.2.1).
+fn own_default(c: &CompInfo) -> DefaultCamera {
+    let zoom = f64::from(c.width) * c.pixel_aspect * 50.0 / 36.0;
+    let [x, y] = [c.width, c.height].map(|n| f64::from(n) / 2.0);
+    let mut to_world = IDENTITY;
+    to_world[3] = [x, y, -zoom, 1.0];
+    DefaultCamera {
+        to_world,
+        zoom,
+        point_of_interest: [x, y, 0.0],
+        two_node: true,
+        depth_of_field: false,
+        focus_distance: zoom,
+        aperture: DEFAULT_APERTURE,
+        blur_level: 100.0,
+    }
+}
+
+/// The default camera of comp `c`, which its 3D layers and the effects on them are seen through.
+fn default_of(c: &CompInfo) -> DefaultCamera {
+    c.default_camera.unwrap_or_else(|| own_default(c))
 }
 
 /// The comp's active camera layer at comp second `t` (`None`: the frame's).
@@ -52,41 +74,40 @@ fn other_time(when: &When, t: &ae::A_Time) -> Option<f64> {
     (!super::is_now(when, comp, t)).then(|| f64::from(t.value) / f64::from(t.scale.max(1)))
 }
 
-/// Where AE's default camera is: in front of the comp's middle, `zoom` away.
-fn default_place(comp: &CompInfo, zoom: f64) -> [[f64; 4]; 4] {
-    let mut mat = [[0.0; 4]; 4];
-    for (i, row) in mat.iter_mut().enumerate() {
-        row[i] = 1.0;
-    }
-    let [x, y] = [comp.width, comp.height].map(|n| f64::from(n) / 2.0);
-    mat[3] = [x, y, -zoom, 1.0];
-    mat
-}
-
 /// The camera layer AE (26.2.1) gives an effect on a 3D layer of a comp without a
 /// camera: a hidden one with an id of its own, where the default camera is.
 fn default_camera(frame: &FrameCall) -> CompSlot {
     let comp = frame_comp(frame);
-    let zoom = default_zoom(&comp);
+    let camera = default_of(&comp);
     let ids = frame.comp.iter().map(|s| s.when.layer.id);
     let id = ids.chain([frame.when.layer.id]).max().unwrap_or(0) + 1;
-    let [x, y] = [comp.width, comp.height].map(|n| f64::from(n) / 2.0);
     let one = |v: f64| [v, 0.0, 0.0, 0.0];
+    let point = |[x, y, z]: [f64; 3]| [x, y, z, 0.0];
+    let [x, y, z, _] = camera.to_world[3];
     let streams = [
         // What it looks at.
-        (ae::AEGP_LayerStream_ANCHORPOINT, [x, y, 0.0, 0.0]),
-        (ae::AEGP_LayerStream_POSITION, [x, y, -zoom, 0.0]),
+        (
+            ae::AEGP_LayerStream_ANCHORPOINT,
+            point(camera.point_of_interest),
+        ),
+        (ae::AEGP_LayerStream_POSITION, point([x, y, z])),
         (ae::AEGP_LayerStream_SCALE, [100.0, 100.0, 100.0, 0.0]),
         (ae::AEGP_LayerStream_ROTATION, one(0.0)),
         (ae::AEGP_LayerStream_OPACITY, one(100.0)),
         (ae::AEGP_LayerStream_ROTATE_X, one(0.0)),
         (ae::AEGP_LayerStream_ROTATE_Y, one(0.0)),
         (ae::AEGP_LayerStream_ORIENTATION, one(0.0)),
-        (ae::AEGP_LayerStream_ZOOM, one(zoom)),
-        (ae::AEGP_LayerStream_DEPTH_OF_FIELD, one(0.0)),
-        (ae::AEGP_LayerStream_FOCUS_DISTANCE, one(zoom)),
-        (ae::AEGP_LayerStream_APERTURE, one(DEFAULT_APERTURE)),
-        (ae::AEGP_LayerStream_BLUR_LEVEL, one(100.0)),
+        (ae::AEGP_LayerStream_ZOOM, one(camera.zoom)),
+        (
+            ae::AEGP_LayerStream_DEPTH_OF_FIELD,
+            one(f64::from(u8::from(camera.depth_of_field))),
+        ),
+        (
+            ae::AEGP_LayerStream_FOCUS_DISTANCE,
+            one(camera.focus_distance),
+        ),
+        (ae::AEGP_LayerStream_APERTURE, one(camera.aperture)),
+        (ae::AEGP_LayerStream_BLUR_LEVEL, one(camera.blur_level)),
         (ae::AEGP_LayerStream_IRIS_SHAPE, one(1.0)),
         (ae::AEGP_LayerStream_IRIS_ROTATION, one(0.0)),
         (ae::AEGP_LayerStream_IRIS_ROUNDNESS, one(0.0)),
@@ -107,7 +128,7 @@ fn default_camera(frame: &FrameCall) -> CompSlot {
                 adjustment: false,
                 three_d: true,
                 bounds: [f64::NAN; 4],
-                to_world: Some(default_place(&comp, zoom)),
+                to_world: Some(camera.to_world),
                 kind: LayerKind::Camera,
                 id,
                 ..frame.when.layer
@@ -128,7 +149,10 @@ fn default_camera(frame: &FrameCall) -> CompSlot {
         facts: Some(LayerFacts {
             enabled: true,
             active: true,
-            auto_orient: "towards_point_of_interest".into(),
+            auto_orient: match camera.two_node {
+                true => "towards_point_of_interest".into(),
+                false => "off".into(),
+            },
             frame_blending: "off".into(),
             quality: "best".into(),
             ..LayerFacts::default()
@@ -212,25 +236,48 @@ pub(super) unsafe extern "C" fn effect_camera_matrix(
         Some(slot) => {
             let zoom = super::places::ZOOM;
             let now = slot.streams.iter().find(|s| s.which == zoom);
-            let then_zoom = at.and_then(|t| super::places::stream_at(slot, zoom, t));
-            if at.is_some() && then_zoom.is_none() {
-                wants_keys = slot.keys.is_none();
-                if !wants_keys {
-                    crate::gaps::as_now("a camera's zoom with an expression");
-                }
+            let mut then_zoom = at.and_then(|t| super::places::stream_at(slot, zoom, t));
+            // (What an expression gives comes with the keyframes.)
+            let expression = now.and_then(|s| s.expression.as_ref());
+            let untold = expression.is_some_and(|e| e.value.is_none());
+            let now = now.map(|s| {
+                s.expression
+                    .as_ref()
+                    .and_then(|e| e.value)
+                    .unwrap_or(s.value)
+            });
+            let (world, id) = (slot.when.layer.to_world, slot.when.layer.id);
+            wants_keys = slot.keys.is_none() && (untold || at.is_some() && then_zoom.is_none());
+            if let (Some(t), None, false) = (at, then_zoom, wants_keys) {
+                let then = frame.then_at(t, "a camera's zoom with an expression");
+                then_zoom = then.and_then(|m| {
+                    let streams = &m.slot(id)?.streams;
+                    let stream = streams.iter().find(|s| s.which == zoom)?;
+                    stream
+                        .expression
+                        .as_ref()
+                        .map_or(Some(stream.value), |e| e.value)
+                });
             }
-            let zoom = then_zoom.or(now.map(|s| s.value)).map(|v| v[0]);
-            let (Some(world), Some(zoom)) = (slot.when.layer.to_world, zoom) else {
+            let zoom = then_zoom.or(now).map(|v| v[0]);
+            let (Some(world), Some(zoom)) = (world, zoom) else {
                 return unsupported(call, "the camera's placement ahead of time");
             };
             m.mat = then.unwrap_or(world);
             *d = zoom;
         }
         None => {
-            let zoom = default_zoom(&comp);
-            m.mat = default_place(&comp, zoom);
-            *d = zoom;
+            let camera = match frame.when.layer.three_d {
+                true => default_of(&comp),
+                false => own_default(&comp),
+            };
+            m.mat = camera.to_world;
+            *d = camera.zoom;
         }
+    }
+    // Its pixels are square, the comp's may not be (AE 26.2.1).
+    if id.is_some() || frame.when.layer.three_d {
+        m.mat[0] = m.mat[0].map(|v| v / comp.pixel_aspect);
     }
     if wants_keys {
         // The frame is drawn again with the keyframes.
@@ -285,7 +332,7 @@ unsafe extern "C" fn default_distance(
     // SAFETY: the plug-in's comp handle and out value.
     match unsafe { (super::comp::info(comp), fresh(distance)) } {
         (Some(c), Some(out)) => {
-            *out = default_zoom(&c);
+            *out = own_default(&c).zoom;
             ok()
         }
         _ => bad(),
@@ -548,6 +595,83 @@ mod tests {
                         assert_eq!(m.mat[3], [160.0, 90.0, -zoom, 1.0]);
                         assert_eq!(d, zoom);
                     }
+                }
+            });
+        }
+    }
+
+    /// A comp that keeps a default camera of its own, as AE 26.2.1 tells effects of it: on a 3D
+    /// layer that one, on a 2D layer AE's own for the comp's size.
+    #[test]
+    fn the_default_camera_the_comp_keeps() {
+        let turned = [
+            [0.5858 * 1.5, 0.4258 * 1.5, 0.2157 * 1.5, 0.0],
+            [-0.2738, 0.9048, -0.1129, 0.0],
+            [-0.1622, 0.0106, 0.9699, 0.0],
+            [700.0, 200.0, -1100.0, 1.0],
+        ];
+        let kept = DefaultCamera {
+            to_world: turned,
+            zoom: 900.0,
+            point_of_interest: [450.0, 420.0, 50.0],
+            two_node: true,
+            depth_of_field: false,
+            focus_distance: 900.0,
+            aperture: DEFAULT_APERTURE,
+            blur_level: 100.0,
+        };
+        for three_d in [false, true] {
+            let mut pixels = [0u8; 64];
+            let mut input = World {
+                width: 4,
+                height: 4,
+                depth: Depth::Eight,
+                origin: [0, 0],
+                pixels: &mut pixels,
+            };
+            let mut when = when();
+            when.layer.three_d = three_d;
+            let info = CompInfo {
+                width: 1000,
+                height: 800,
+                pixel_aspect: 1.5,
+                default_camera: Some(kept),
+                ..super::super::comp::alone(&when)
+            };
+            Call::running_frame(when, &mut input, &mut [], &comp(false), true, |call| {
+                call.frame.as_mut().unwrap().comp_info = Some(info);
+                let effect_ref: ae::PF_ProgPtr = std::ptr::from_mut(call).cast();
+                let t = ae::A_Time {
+                    value: 15,
+                    scale: 30,
+                };
+                // SAFETY: the running frame's call; out values are locals.
+                unsafe {
+                    let mut m: ae::A_Matrix4 = std::mem::zeroed();
+                    let (mut d, mut w, mut h) = (0.0, 0, 0);
+                    let err = effect_camera_matrix(effect_ref, &t, &mut m, &mut d, &mut w, &mut h);
+                    assert_eq!((err, w, h), (ok(), 1000, 800));
+                    let near = |got: [f64; 4], want: [f64; 4]| {
+                        let mut both = got.iter().zip(want);
+                        assert!(both.all(|(a, b)| (a - b).abs() < 1e-3), "{got:?} {want:?}");
+                    };
+                    let (row, place, zoom) = match three_d {
+                        true => ([0.5858, 0.4258, 0.2157, 0.0], turned[3], 900.0),
+                        false => (IDENTITY[0], [500.0, 400.0, -2083.3333, 1.0], 2083.3333),
+                    };
+                    near(m.mat[0], row);
+                    near(m.mat[3], place);
+                    assert!((d - zoom).abs() < 1e-3);
+                    let mut camera = std::ptr::null_mut();
+                    assert_eq!(effect_camera(effect_ref, &t, &mut camera), ok());
+                    assert_eq!(camera.is_null(), !three_d);
+                }
+                if three_d {
+                    let slot = call.frame.as_ref().unwrap().slot(6).unwrap();
+                    let of = |n: i32| slot.streams.iter().find(|s| s.which == n).unwrap().value;
+                    assert_eq!(of(0), [450.0, 420.0, 50.0, 0.0]);
+                    assert_eq!(of(1), [700.0, 200.0, -1100.0, 0.0]);
+                    assert_eq!(of(11)[0], 900.0);
                 }
             });
         }

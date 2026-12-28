@@ -673,6 +673,10 @@ fn pard(kind: u8, p: Option<&EffectParamDef>, size: [f64; 2]) -> ([u8; 148], Opt
             word(&mut d, 56, dflt as u32);
             d[60] = dflt as u8;
             text = Some(String::new());
+            if let Some(p) = p.filter(|p| p.flags.nameless) {
+                d[16..48].fill(0);
+                text = Some(p.name.clone());
+            }
         }
         COLOR => {
             if let Some(Value::Color([r, g, b, a])) = p.and_then(|p| p.default.as_ref()) {
@@ -882,10 +886,10 @@ impl Chunks {
         let stage = |id: u32| {
             let attr = bae_model::effect::param_attr(layer_stage_id(id));
             let said = effect.spec.attrs.get(attr.as_str());
-            let menu = match said.and_then(|a| a.value.as_ref()) {
-                Some(Value::Int(n)) => *n,
-                _ => super::super::first_stage(mn, id),
-            };
+            // (An exported parameter is a float.)
+            let menu = said.and_then(|a| a.value.as_ref()?.as_f64());
+            let first = || super::super::first_stage(mn, id);
+            let menu = menu.map_or_else(first, |n| n.round() as i64);
             let mut known = super::super::STAGES.iter();
             known.find(|(n, _)| *n == menu).map_or(0, |(_, ae)| *ae)
         };
@@ -1007,7 +1011,7 @@ impl Chunks {
         stream.list(b"tdgp", props.end());
         let state = arbitrary_map::data(mn, &effect.spec.attrs).or(state);
         match value(effect, bae_model::effect::STATE_ATTR) {
-            Some(Value::Bytes(kept)) => stream.leaf(b"sdat", state.as_ref().unwrap_or(kept)),
+            Some(Value::Bytes(kept)) => stream.leaf(b"sdat", state.as_deref().unwrap_or(kept)),
             _ => {
                 if let Some(state) = state.or_else(|| defs.new_state(mn)) {
                     stream.leaf(b"sdat", &state);
@@ -1031,7 +1035,7 @@ impl Chunks {
         (size, sourced): ([f64; 3], bool),
         layer_id: &dyn Fn(&str) -> Option<u32>,
         defs: &Definitions<'_>,
-        marks: bool,
+        (marks, defaults): (bool, bool),
     ) -> Result<()> {
         let effects = children(&t.children, "effects");
         if effects.is_empty() {
@@ -1047,9 +1051,7 @@ impl Chunks {
                 (size, sourced),
                 layer_id,
                 defs,
-                // Into a file that has definitions of its own, with other
-                // defaults than BAE's.
-                marks,
+                defaults,
             );
             let name = string(effect, "match_name").map(ae_name);
             let (mn, stream) = match (written, name) {
@@ -1083,6 +1085,7 @@ pub(in crate::aep) fn on_own_layer(name: &str, own: &[u8]) -> Option<Vec<u8>> {
         base: field(b"tdb4", 12)?,
         start: 0.,
         stretch: 1.,
+        preset: false,
     };
     let mut out = Chunks(Vec::new());
     out.reference(name, timing, b"tdpi", field(b"tdpi", 0)?);
@@ -1351,6 +1354,7 @@ mod tests {
             base: 24,
             start: 0.,
             stretch: 1.,
+            preset: false,
         };
         let defs = |m: &str| (m == def.match_name).then(|| def.clone());
         let nothing = Interchange::new(crate::format::Generator {
@@ -1365,7 +1369,7 @@ mod tests {
             ([100.; 3], true),
             &|_| None,
             &defs,
-            false,
+            (false, false),
         )
         .unwrap();
         fn references(chunks: &[Chunk<'_>], out: &mut Vec<(String, Option<u32>)>) {
@@ -1448,11 +1452,12 @@ mod tests {
                 base: 24,
                 start: 0.,
                 stretch: 1.,
+                preset: false,
             };
             let mut out = Chunks(Vec::new());
             let defs = Definitions::new(&doc, &defs);
             let size = ([100.; 3], true);
-            out.effects(&layer, timing, 1, size, &|_| None, &defs, false)
+            out.effects(&layer, timing, 1, size, &|_| None, &defs, (false, false))
                 .unwrap();
             fn names(chunks: &[crate::aep::Chunk<'_>], out: &mut Vec<String>) {
                 for c in chunks {
@@ -1526,11 +1531,12 @@ mod tests {
                 base: 24,
                 start: 0.,
                 stretch: 1.,
+                preset: false,
             };
             let mut out = Chunks(Vec::new());
             let defs = Definitions::new(&nothing, &defs);
             let size = ([100.; 3], true);
-            out.effects(&layer, timing, 1, size, &|_| None, &defs, false)
+            out.effects(&layer, timing, 1, size, &|_| None, &defs, (false, false))
                 .unwrap();
             fn names(chunks: &[Chunk<'_>], out: &mut Vec<String>) {
                 for c in chunks {

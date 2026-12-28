@@ -174,12 +174,9 @@ pub(super) fn as_ae_keeps(effect: &PrimTree) -> Cow<'_, PrimTree> {
         let keys = a.keyframes.values_mut().map(|k| &mut k.value);
         for value in a.value.iter_mut().chain(keys) {
             let Value::Bytes(b) = value else { continue };
-            let aes = as_read.as_ref().filter(|(grid, _)| grid == b);
-            if let Some(mesh) = aes
-                .map(|(_, b)| (*b).clone())
-                .or_else(|| aes_mesh(b, cells))
-            {
-                *value = Value::Bytes(mesh);
+            let aes = as_read.as_ref().filter(|(grid, _)| grid[..] == b[..]);
+            if let Some(mesh) = aes.map(|(_, b)| b.to_vec()).or_else(|| aes_mesh(b, cells)) {
+                *value = Value::Bytes(mesh.into());
             }
         }
     }

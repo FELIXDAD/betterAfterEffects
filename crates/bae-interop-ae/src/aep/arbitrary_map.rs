@@ -28,7 +28,7 @@ pub(crate) fn show(match_name: &str, attrs: &mut AttrMap) {
     let Some(Value::Bytes(state)) = state.filter(|_| match_name == EFFECT) else {
         return;
     };
-    if state.len() != TABLES * LEVELS || *state == unchanged() {
+    if state.len() != TABLES * LEVELS || state[..] == unchanged() {
         return;
     }
     let tables = state.as_chunks::<LEVELS>().0.iter().zip(0..=u8::MAX);
@@ -72,13 +72,13 @@ mod tests {
         state[..LEVELS].reverse();
         state[4 * LEVELS + 7] = 200;
         let mut attrs = AttrMap::default();
-        let kept = AttrSpec::with_value(Value::Bytes(state.clone()));
+        let kept = AttrSpec::with_value(Value::Bytes(state.clone().into()));
         attrs.insert(STATE_ATTR.into(), kept);
         show(EFFECT, &mut attrs);
         assert_eq!(data(EFFECT, &attrs), Some(state));
         // What changes nothing is not worth a value.
         let mut attrs = AttrMap::default();
-        let kept = AttrSpec::with_value(Value::Bytes(unchanged()));
+        let kept = AttrSpec::with_value(Value::Bytes(unchanged().into()));
         attrs.insert(STATE_ATTR.into(), kept);
         show(EFFECT, &mut attrs);
         assert!(attrs.get(&param_attr(PARAM)).is_none());

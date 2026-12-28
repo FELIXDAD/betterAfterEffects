@@ -373,11 +373,7 @@ fn native_node(
             }
         }
         Node::Submenu(_) => {}
-        Node::Effects => {
-            for c in catalog::effect_categories() {
-                out.push(Item::tagged(tr(c), false, *c));
-            }
-        }
+        Node::Effects => out.extend(crate::effects::native_layer_menu(cx, enabled)),
     }
 }
 
@@ -398,11 +394,15 @@ fn native_catalog_item(
     } else {
         serde_json::from_str(it.params).ok()
     };
-    out.push(bae_ui::native_menu::Item::command(
+    let item = bae_ui::native_menu::Item::command(
         tr(crate::timeline::menus::menu_title(it.title)),
         enabled && item_runs(cx, it, menu),
         catalog_invocation(it, params),
-    ));
+    );
+    out.push(match crate::menus::is_checked(cx.stage, cx.resources, it) {
+        Some(on) => item.checked(on),
+        None => item,
+    });
 }
 
 fn show_entries(

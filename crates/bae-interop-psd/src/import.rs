@@ -7,7 +7,10 @@ use crate::{
     layer_key,
     styles::Patterns,
 };
-use bae_model::{BezierPath, TextDocument, Value, psd::LayerKey};
+use bae_model::{
+    BezierPath, TextDocument, Value,
+    psd::{LayerKey, NO_LAYER},
+};
 use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
 use std::collections::BTreeMap;
@@ -18,10 +21,50 @@ pub struct Document {
     pub merged: bool,
     /// Bottom to top, as stored by Photoshop.
     pub layers: Vec<Layer>,
+    /// The file as it was before it changed, where that is known: which layer an item is
+    /// that only has its place in that one.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub before: Option<Before>,
+}
+/// What an item shows of the file as it was.
+#[derive(Clone, Copy, Debug)]
+pub struct Was<'a> {
+    pub key: LayerKey,
+    pub name: Option<&'a str>,
+    /// Unless it has the canvas's.
+    pub size: Option<[u32; 2]>,
+    /// The ids of the file `key` is a place in ([`Before::ids`]).
+    pub before: &'a [Option<u32>],
+    /// The layers are where they were, as far as their names say ([`Document::in_place`]).
+    pub in_place: bool,
+}
+
+impl<'a> Was<'a> {
+    pub fn new(key: LayerKey, name: Option<&'a str>) -> Self {
+        Self {
+            key,
+            name,
+            size: None,
+            before: &[],
+            in_place: false,
+        }
+    }
+}
+
+/// A file's layers at an earlier time.
+#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+pub struct Before {
+    /// When it was written, in milliseconds since 1970.
+    pub time: i64,
+    /// Photoshop's ids of its layer records, in their order.
+    pub ids: Vec<Option<u32>>,
 }
 #[derive(Clone, Debug, Serialize, Deserialize, JsonSchema)]
 pub struct Layer {
     pub key: LayerKey,
+    /// Its place among the file's layer records, which [`LayerKey::Index`] names it by.
+    #[serde(default)]
+    pub index: Option<u32>,
     pub name: String,
     pub origin: [i32; 2],
     pub size: [u32; 2],
@@ -62,7 +105,13 @@ pub fn describe(file: &PsdFile) -> format::Result<Document> {
         size,
         merged: file.has_real_merged_data() != Some(false),
         layers,
+        before: None,
     })
+}
+
+/// Photoshop's ids of `file`'s layer records, in their order ([`Before::ids`]).
+pub fn ids(file: &PsdFile) -> Vec<Option<u32>> {
+    file.layers().iter().map(LayerRecord::layer_id).collect()
 }
 
 impl Document {
@@ -80,22 +129,67 @@ impl Document {
         visit(&self.layers, &mut leaves);
         leaves
     }
-    /// Photoshop IDs survive renaming and stacking changes. Older files may only
-    /// have record indices, so match their previous name before trusting an index.
-    pub fn replacement(&self, key: LayerKey, name: Option<&str>) -> Option<LayerKey> {
+    /// The layer an item is. Photoshop's ids survive renaming and stacking changes. Older files,
+    /// and all layers of an After Effects project, only have their places: those say which one
+    /// it is where nothing moved, or by the ids of the file as it was.
+    pub fn replacement(&self, was: &Was<'_>) -> Option<LayerKey> {
         let layers = self.leaves();
-        let same = layers.iter().find(|l| l.key == key);
-        if matches!(key, LayerKey::Id(_)) && same.is_some() {
-            return Some(key);
-        }
-        let mut named = layers.iter().filter(|l| Some(l.name.as_str()) == name);
-        if let Some(first) = named.next()
-            && named.next().is_none()
+        let place = match was.key {
+            LayerKey::Index(place) => Some(place),
+            LayerKey::Id(_) => None,
+        };
+        let there = |l: &Layer| place.is_some_and(|place| l.index == Some(place));
+        let id = match place {
+            None => Some(was.key),
+            Some(place) => {
+                let id = was.before.get(place as usize).copied().flatten();
+                id.map(LayerKey::Id)
+            }
+        };
+        if let Some(id) = id
+            && layers.iter().any(|l| l.key == id)
         {
-            return Some(first.key);
+            return Some(id);
         }
-        same.filter(|l| Some(l.name.as_str()) == name)
-            .map(|l| l.key)
+        if was.in_place
+            && id.is_none()
+            && let Some(same) = layers.iter().find(|l| there(l))
+        {
+            return Some(same.key);
+        }
+        let named: Vec<_> = (layers.into_iter())
+            .filter(|l| Some(l.name.as_str()) == was.name)
+            .collect();
+        if let [one] = named[..] {
+            // (Not one that was there before, beside it: this one was deleted.)
+            let another = matches!(one.key, LayerKey::Id(id) if was.before.contains(&Some(id)));
+            return (!another).then_some(one.key);
+        }
+        // Several of one name. One Photoshop had an id for is none of them; of the others
+        // some moved, and which they are their sizes say.
+        if id.is_some() {
+            return None;
+        }
+        let alike = |l: &Layer| was.size.is_none_or(|size| l.size == size);
+        let mut alike_ones = named.iter().filter(|l| alike(l));
+        let only = alike_ones.next().filter(|_| alike_ones.next().is_none());
+        let same = named.iter().find(|l| there(l) && alike(l)).or(only);
+        same.map(|l| l.key)
+    }
+    /// Whether each of `items`, which are layers of the file as it was, has its name at its place:
+    /// then none was moved, added below others or taken away, whatever was painted.
+    pub fn in_place<'a>(
+        &self,
+        items: impl IntoIterator<Item = (LayerKey, Option<&'a str>)>,
+    ) -> bool {
+        let layers = self.leaves();
+        items.into_iter().all(|(key, name)| match (key, name) {
+            // (One that was gone before has no place.)
+            (LayerKey::Index(NO_LAYER) | LayerKey::Id(_), _) | (_, None) => true,
+            (LayerKey::Index(place), Some(name)) => {
+                (layers.iter()).any(|l| l.index == Some(place) && l.name == name)
+            }
+        })
     }
     pub fn find(&self, key: LayerKey) -> Option<&Layer> {
         self.leaves().into_iter().find(|l| l.key == key)
@@ -147,6 +241,7 @@ fn describe_node(
     }
     Ok(Layer {
         key: layer_key(rec, index),
+        index: u32::try_from(index).ok(),
         name: rec.name(),
         origin,
         size: extent,

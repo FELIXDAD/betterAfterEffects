@@ -10,11 +10,11 @@
 use std::sync::Mutex;
 
 use after_effects_sys as ae;
-use bae_aex_host::ipc::{CompInfo, FrameTime, LayerInfo, LayerKind};
+use bae_aex_host::ipc::{CompInfo, FrameTime, LayerInfo, LayerKind, Marker, TimeDisplay};
 use serde_json::Value as Json;
 
-use super::script::{idle_comp, idle_stamp, item_handle, run_script};
-use super::{bad, fresh, ok};
+use super::script::{idle_comp, idle_stamp, item_handle, moved_on, run_script};
+use super::{bad, fresh, locked, ok};
 use crate::host::{When, running};
 
 /// A layer handle given out in idle time.
@@ -41,13 +41,6 @@ static LAYERS: Mutex<Vec<Box<IdleLayer>>> = Mutex::new(Vec::new());
 /// Comps read through scripts, with the project's timestamp they were read
 /// at.
 static COMPS: Mutex<Vec<(u64, CompInfo)>> = Mutex::new(Vec::new());
-
-/// Outside idle time (while the plug-in runs a command): AE refuses changes
-/// to the project while it renders.
-fn rendering() -> bool {
-    // SAFETY: called while the plug-in runs a command or an idle hook.
-    unsafe { running() }.is_some()
-}
 
 /// Runs `source` in BAE: its result, or (logged) why it failed. `None`
 /// outside idle time.
@@ -83,16 +76,19 @@ pub(super) fn comp_expr(id: u32) -> String {
     format!("app.project.itemByID({id})")
 }
 
-/// Frames per second as a ratio: whole, NTSC (×1000/1001) or thousandths.
-fn ratio(fps: f64) -> [u32; 2] {
-    let ntsc = fps * 1.001;
-    if (fps - fps.round()).abs() < 1e-6 {
-        [fps.round() as u32, 1]
-    } else if (ntsc - ntsc.round()).abs() < 1e-4 {
-        [ntsc.round() as u32 * 1000, 1001]
-    } else {
-        [(fps * 1000.0).round() as u32, 1000]
+/// Frames per second as AE's units of time: how many are a second, how many a frame. As
+/// BAE says of a frame's comp (29.97 is just that, and as fine as fits 15 bits).
+pub(super) fn ratio(fps: f64) -> [u32; 2] {
+    let (mut second, mut frame) = ((fps * 1000.0).round().max(1.0) as u32, 1000);
+    let (mut a, mut b) = (second, frame);
+    while b != 0 {
+        (a, b) = (b, a % b);
     }
+    (second, frame) = (second / a, frame / a);
+    while second * 2 <= i16::MAX as u32 {
+        (second, frame) = (second * 2, frame * 2);
+    }
+    [second, frame]
 }
 
 /// What comp `id` is: the active comp as BAE said while the project is as
@@ -113,7 +109,8 @@ pub(super) fn comp(id: u32) -> Option<CompInfo> {
          c.duration, c.bgColor, c.workAreaStart, c.workAreaDuration, c.displayStartTime, \
          c.shutterAngle, c.shutterPhase, c.motionBlur, c.motionBlurSamplesPerFrame, \
          c.motionBlurAdaptiveSampleLimit, c.frameBlending, c.draft3d, c.hideShyLayers, \
-         c.preserveNestedResolution, c.resolutionFactor[0], c.preserveNestedFrameRate, c.label, c.comment]); }})()",
+         c.preserveNestedResolution, c.resolutionFactor[0], c.preserveNestedFrameRate, c.label, c.comment, \
+         c.dropFrame, app.project.timeDisplayType === TimeDisplayType.FRAMES]); }})()",
         comp_expr(id)
     );
     let facts: Vec<Json> = serde_json::from_str(&run(&source).ok()?).ok()?;
@@ -122,7 +119,6 @@ pub(super) fn comp(id: u32) -> Option<CompInfo> {
     let bg = facts.get(6).and_then(Json::as_array);
     let channel = |i: usize| bg.and_then(|b| b.get(i)).and_then(Json::as_f64);
     let info = CompInfo {
-        project: None,
         id,
         name: facts.first().and_then(Json::as_str)?.to_owned(),
         width: f(1) as u32,
@@ -149,9 +145,66 @@ pub(super) fn comp(id: u32) -> Option<CompInfo> {
             .and_then(Json::as_str)
             .unwrap_or("")
             .to_owned(),
+        display: TimeDisplay {
+            drop_frame: on(23),
+            frames: on(24),
+        },
+        // (They are asked for on their own: [`markers`].)
+        markers: Vec::new(),
+        colors: idle_comp().and_then(|c| c.colors),
+        project: None,
+        // (A script cannot tell; BAE says that of the comp the user works in.)
+        default_camera: idle_comp()
+            .filter(|c| c.id == id)
+            .and_then(|c| c.default_camera),
     };
     cache.push((stamp.now, info.clone()));
     Some(info)
+}
+
+/// The markers of what the ExtendScript expression `of` gives, a comp's or a layer's marker
+/// property.
+pub(super) fn markers(of: &str) -> Result<Vec<Marker>, ae::A_Err> {
+    let source = format!(
+        "(function () {{ {TO_JSON} var p = {of}, all = [], i, k, m, n, q; if (!p) return '[]'; \
+         for (i = 1; i <= p.numKeys; i++) {{ m = p.keyValue(i); q = m.getParameters(); n = []; \
+         for (k in q) if (q.hasOwnProperty(k)) n.push([k, String(q[k])]); \
+         all.push([p.keyTime(i), m.duration, m.comment, m.chapter, m.url, m.frameTarget, m.cuePointName, \
+         m.label || 0, !!m.eventCuePoint, !!m.protectedRegion, n]); }} return j(all); }})()"
+    );
+    let odd = |_| crate::gaps::refused(ae::A_Err_GENERIC as ae::A_Err);
+    let all: Vec<Vec<Json>> = serde_json::from_str(&run(&source)?).map_err(odd)?;
+    let read = |f: Vec<Json>| {
+        let seconds = |i: usize| f.get(i).and_then(Json::as_f64).unwrap_or(0.0);
+        let text = |i: usize| {
+            f.get(i)
+                .and_then(Json::as_str)
+                .unwrap_or_default()
+                .to_owned()
+        };
+        let on = |i: usize| f.get(i).and_then(Json::as_bool).unwrap_or(false);
+        let named = f.get(10).and_then(Json::as_array).into_iter().flatten();
+        let named = named.filter_map(|p| {
+            Some((
+                p.get(0)?.as_str()?.to_owned(),
+                p.get(1)?.as_str()?.to_owned(),
+            ))
+        });
+        let time = bae_model::Time::from_seconds;
+        Marker {
+            time: time(seconds(0)),
+            duration: [
+                time(seconds(1)).flicks(),
+                bae_model::Time::FLICKS_PER_SECOND,
+            ],
+            texts: [2, 3, 4, 5, 6].map(text),
+            parameters: named.collect(),
+            label: seconds(7) as i32,
+            navigation: !on(8),
+            protected: on(9),
+        }
+    };
+    Ok(all.into_iter().map(read).collect())
 }
 
 /// The script function reading a layer's facts (`l`) as JSON (with
@@ -165,8 +218,18 @@ const FACTS: &str = "function (l) { if (!l) return ''; var c = l.containingComp;
     l.nullLayer, l.autoOrient, l.label]); }";
 
 /// A handle to the layer the ExtendScript expression `layer` gives (`c`
-/// is comp `comp` in it, `None` for none); null if it gives no layer.
+/// is comp `comp` in it, `None` for none); null if it gives no layer. One of the frame that is
+/// open while the user works with the plug-in keeps the handle it has: plug-ins compare them.
 pub(super) fn layer_handle(comp: Option<u32>, layer: &str) -> Result<ae::AEGP_LayerH, ae::A_Err> {
+    let made = idle_handle(comp, layer)?;
+    // SAFETY: called while the plug-in runs a command or an idle hook.
+    let frame = unsafe { running() }.and_then(|c| c.frame.as_mut());
+    let of_frame = known(made).and_then(|l| frame?.layer_handle(l.when.layer.id));
+    Ok(of_frame.unwrap_or(made))
+}
+
+/// [`layer_handle`], of idle time whatever is open.
+fn idle_handle(comp: Option<u32>, layer: &str) -> Result<ae::AEGP_LayerH, ae::A_Err> {
     let c = comp.map_or(String::new(), |id| format!("var c = {};", comp_expr(id)));
     let source = format!("(function () {{ {TO_JSON} {c} return ({FACTS})({layer}); }})()");
     let text = run(&source)?;
@@ -269,8 +332,55 @@ fn read(f: &[Json]) -> Option<IdleLayer> {
     })
 }
 
-/// The idle layer `layer` is, if it is one.
+/// The idle layer `layer` is, if it is one; a frame's layer read again once the plug-in had
+/// the project changed while the user works with it.
 pub(super) fn layer(layer: ae::AEGP_LayerH) -> Option<&'static IdleLayer> {
+    known(layer).or_else(|| known(read_again(layer)?))
+}
+
+/// The frame's layer `layer` as it is in the project now.
+fn read_again(layer: ae::AEGP_LayerH) -> Option<ae::AEGP_LayerH> {
+    /// The stamp of the project they are of, and the layers by id.
+    static AGAIN: Mutex<(u64, Vec<(u32, usize)>)> = Mutex::new((0, Vec::new()));
+    if layer.is_null() || !moved_on() {
+        return None;
+    }
+    // SAFETY: layer handles are `When`s first.
+    let id = unsafe { layer.cast::<When>().as_ref() }?.layer.id;
+    let now = idle_stamp()?.now;
+    let mut again = AGAIN.lock().unwrap_or_else(|e| e.into_inner());
+    if again.0 != now {
+        *again = (now, Vec::new());
+    }
+    if let Some((_, at)) = again.1.iter().find(|(l, _)| *l == id) {
+        return Some(*at as ae::AEGP_LayerH);
+    }
+    let read = idle_handle(None, &format!("app.project.layerByID({id})")).ok()?;
+    again.1.push((id, read as usize));
+    Some(read)
+}
+
+/// The frame's layer `layer` was changed: its times and switches are now others.
+fn changed(layer: ae::AEGP_LayerH) {
+    let Some(now) = read_again(layer).and_then(known) else {
+        return;
+    };
+    // SAFETY: a frame's layer handle is its `When`, which nobody else reads meanwhile.
+    if let Some(when) = unsafe { layer.cast::<When>().as_mut() } {
+        when.layer = LayerInfo {
+            start: now.when.layer.start,
+            in_point: now.when.layer.in_point,
+            out_point: now.when.layer.out_point,
+            stretch: now.when.layer.stretch,
+            adjustment: now.when.layer.adjustment,
+            three_d: now.when.layer.three_d,
+            ..when.layer
+        };
+    }
+}
+
+/// The idle layer the handle `layer` is of.
+fn known(layer: ae::AEGP_LayerH) -> Option<&'static IdleLayer> {
     let layers = LAYERS.lock().unwrap_or_else(|e| e.into_inner());
     let found = layers
         .iter()
@@ -281,32 +391,69 @@ pub(super) fn layer(layer: ae::AEGP_LayerH) -> Option<&'static IdleLayer> {
     Some(unsafe { &*at })
 }
 
+/// The timing of idle layer `id`, once a plug-in has a handle of it.
+pub(super) fn when_of(id: u32) -> Option<When> {
+    let layers = LAYERS.lock().unwrap_or_else(|e| e.into_inner());
+    layers
+        .iter()
+        .find(|l| l.when.layer.id == id)
+        .map(|l| l.when)
+}
+
+/// The ExtendScript expression for the layer `layer` is a handle of, one of idle time or of
+/// the frame that is open while the user works with the plug-in.
+pub(super) fn expr_of(layer: ae::AEGP_LayerH) -> Option<String> {
+    // SAFETY: called while the plug-in runs a command or an idle hook.
+    let frame = unsafe { running() }.and_then(|c| c.frame.as_ref());
+    let of_frame = || {
+        // SAFETY: layer handles are `When`s first.
+        let id = unsafe { layer.cast::<When>().as_ref() }?.layer.id;
+        frame?.slot(id)?;
+        Some(format!("app.project.layerByID({id})"))
+    };
+    known(layer).map(layer_expr).or_else(of_frame)
+}
+
 /// The ExtendScript expression for idle layer `l`.
 pub(super) fn layer_expr(l: &IdleLayer) -> String {
     format!("app.project.layerByID({})", l.when.layer.id)
 }
 
 /// Runs the ExtendScript `body` (a function body; `l` the layer, `c` its
-/// comp) on layer `layer` in idle time, then reads the layer again; AE
-/// refuses changes while it renders. What the body returns.
+/// comp) on layer `layer`, then reads the layer again; AE refuses changes while it
+/// renders. What the body returns.
 pub(super) fn change_layer(layer: ae::AEGP_LayerH, body: &str) -> Result<String, ae::A_Err> {
-    if rendering() {
-        return Err(crate::gaps::refused(ae::A_Err_GENERIC as ae::A_Err));
+    if super::draws() {
+        return Err(locked());
     }
-    let l = self::layer(layer).ok_or_else(bad)?;
+    let Some(l) = self::layer(layer) else {
+        // One of the frame that is open while the user works with the plug-in.
+        // SAFETY: layer handles are `When`s first.
+        let when = unsafe { running().and(layer.cast::<When>().as_ref()) };
+        let out = ask_layer_of(when.ok_or_else(bad)?.layer.id, body)?;
+        changed(layer);
+        return Ok(out);
+    };
     let out = ask_layer(l, body)?;
-    let expr = layer_expr(l);
-    layer_handle(None, &expr)?;
+    if known(layer).is_some() {
+        idle_handle(None, &layer_expr(l))?;
+    } else {
+        changed(layer);
+    }
     Ok(out)
 }
 
 /// Runs the ExtendScript `body` (a function body; `l` the layer, `c` its
 /// comp) on idle layer `l`: what it returns.
 pub(super) fn ask_layer(l: &IdleLayer, body: &str) -> Result<String, ae::A_Err> {
+    ask_layer_of(l.when.layer.id, body)
+}
+
+/// [`ask_layer`] of the layer with that id.
+fn ask_layer_of(id: u32, body: &str) -> Result<String, ae::A_Err> {
     let source = format!(
-        "(function () {{ var l = {}; if (!l) throw new Error('the layer is gone'); \
-         var c = l.containingComp; {body} }})()",
-        layer_expr(l)
+        "(function () {{ var l = app.project.layerByID({id}); if (!l) throw new Error('the layer is gone'); \
+         var c = l.containingComp; {body} }})()"
     );
     run(&source)
 }
@@ -314,8 +461,8 @@ pub(super) fn ask_layer(l: &IdleLayer, body: &str) -> Result<String, ae::A_Err> 
 /// Runs the ExtendScript `body` (a function body; `c` the comp) on comp
 /// `id` in idle time: what it returns. AE refuses changes while it renders.
 pub(super) fn on_comp(id: u32, body: &str) -> Result<String, ae::A_Err> {
-    if rendering() {
-        return Err(crate::gaps::refused(ae::A_Err_GENERIC as ae::A_Err));
+    if super::draws() {
+        return Err(locked());
     }
     let source = format!(
         "(function () {{ var c = {}; if (!(c instanceof CompItem)) throw new Error('not a comp'); {body} }})()",

@@ -183,6 +183,7 @@ fn paint_effect(
     }
     let camera = view_camera.or_else(|| {
         let of_comp = comp.camera.and_then(|c| comp.layers.get(c)?.camera);
+        let of_comp = of_comp.or(comp.default_camera.filter(|_| layer.switches.three_d));
         match of_comp {
             Some(c) => Some(Camera::new(c.world_matrix, c.zoom)),
             // What the effect sees a 3D layer through then.

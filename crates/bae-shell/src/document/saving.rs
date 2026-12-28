@@ -539,7 +539,8 @@ impl Document {
         let mut saves = running.into_iter().chain(waiting);
         let last = saves.rfind(|(_, kind)| *kind == Kind::Project);
         let there = last.map(|(target, _)| target.clone());
-        there.or_else(|| self.project.location().map(Path::to_owned))
+        let here = self.project.location().filter(|_| self.recovered.is_none());
+        there.or_else(|| here.map(Path::to_owned))
     }
 
     /// Begins the save asked for next; it, if it did not even begin.
@@ -910,6 +911,7 @@ impl Document {
         if written.saved.lost_files {
             self.notices.push(SharingNotice::FootageLeftBehind);
         }
+        self.recovered = None;
         self.folder = written.folder;
         self.assets = written.assets;
         self.note_footage(false, Some(written.place));

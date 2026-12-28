@@ -12,7 +12,7 @@ use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 
 use bae_update::signature::{Statement, measure, public_key, to_hex};
-use bae_update::{Product, Status, Then, Updater, Version};
+use bae_update::{Problem, Product, Status, Then, Updater, Version};
 
 const SEED: [u8; 32] = [7; 32];
 const EXE: &str = std::env::consts::EXE_SUFFIX;
@@ -770,6 +770,64 @@ fn it_makes_room_while_bae_is_busy() {
     until(&|status| *status == Status::Idle);
     updater.look(true, false);
     until(&|status| *status == Status::Found(new));
+}
+
+/// BPR, BAI and BPS have this code and folders like BAE's. There is a new BAE, and it is no new
+/// version of theirs: nobody is asked for one, by itself or by “Check for Updates…”, and nothing
+/// is downloaded or put into their folder.
+#[test]
+fn another_program_is_never_updated_to_bae() {
+    let releases = Releases::new("v0.2.7");
+    let maker = Computer::new();
+    releases.publish(&maker.package("0.2.7", ""), "0.2.7");
+    for name in ["bpr", "bai", "bps", "bae-cli"] {
+        let computer = Computer::new();
+        let folder = computer.install("0.1.0");
+        let exe = folder.join(format!("{name}{EXE}"));
+        std::fs::rename(program(&folder), &exe).unwrap();
+        // (Somebody put them into one folder with BAE.)
+        for beside in [false, true] {
+            if beside {
+                std::fs::copy(&exe, program(&folder)).unwrap();
+            }
+            let before = contents(&folder);
+            let product = Product {
+                version: Version(0, 1, 0),
+                releases: vec![releases.url.clone()],
+                package: "BAE-{version}.zip".into(),
+                keys: vec![public_key(SEED)],
+                ..Product::bae("0.1.0")
+            };
+            assert_eq!(
+                bae_update::newest(&product, &exe),
+                Err(Problem::NotAPackage)
+            );
+            let dirs = bae_platform::AppDirs::under_root(computer.at("home"));
+            let updater = Updater::new(product, exe.clone(), &dirs, || {});
+            for (asked, says) in [
+                (false, Status::Idle),
+                (
+                    true,
+                    Status::Failed {
+                        version: None,
+                        problem: Problem::NotAPackage,
+                    },
+                ),
+            ] {
+                updater.look(asked, true);
+                let began = Instant::now();
+                while updater.status() == Status::Looking {
+                    assert!(began.elapsed() < Duration::from_secs(60));
+                    std::thread::sleep(Duration::from_millis(10));
+                }
+                assert_eq!(updater.status(), says, "{name}, asked: {asked}");
+            }
+            assert_eq!(contents(&folder), before, "{name}");
+            assert!(!folder.join(".update").exists(), "{name}");
+        }
+    }
+    let asked = releases.asked.lock().unwrap();
+    assert!(asked.is_empty(), "{asked:?}");
 }
 
 /// A place that does not answer, and one that has other files: the next one is asked.

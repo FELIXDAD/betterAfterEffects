@@ -76,11 +76,11 @@ impl Flat {
             through,
         } = drawn;
         let label = Some(look.label);
-        use wgpu::util::DeviceExt;
+        use bae_gpu::BufferInit as _;
         let rt = gpu::runtime(target.gpu());
         let made = self.pipelines(look, &rt.device)?;
         let bytes: Vec<u8> = sprites.iter().flat_map(|v| v.to_ne_bytes()).collect();
-        let buffer = (rt.device).create_buffer_init(&wgpu::util::BufferInitDescriptor {
+        let buffer = (rt.device).buffer_init(&wgpu::util::BufferInitDescriptor {
             label,
             contents: if bytes.is_empty() { &[0; 256] } else { &bytes },
             usage: wgpu::BufferUsages::VERTEX,

@@ -925,6 +925,17 @@ Conventions used below: "AE" means the current After Effects release (26.x/27.0,
     nominal_rate = most common frame interval of the stream (fallback: frame_count / duration)
     frame_at(t) = the last frame whose PTS <= t + half_frame_epsilon   (PTS relative to first frame)
   ```
+  - **GIF** has a time for each picture and is not treated so (verified in AE 26.2.1 on macOS, 2026-12-27, about 80 files): every picture is shown equally long.
+    ```
+    seconds   = delay_1 * 0.01 + delay_2 * 0.01 + ...      (added up in double precision)
+    all       = floor(seconds * 100)
+    each      = floor(all / pictures);  0 (no times): 33
+    rate      = 100 / each                                 (6 pictures of 0.1 s: 10 fps; no times: 3.03 fps)
+    frames    = floor(all / each);      without times: the number of pictures
+    ```
+    What the sum lacks to a whole number is lost: 50 pictures of 0.05 s play at 25 fps, 6 of them at 20. When there are more frames than pictures the last one stays. One picture: a still. The loop count in the file does nothing (`loop` is 1); the pixel aspect in it neither (square). Alpha is always there, straight.
+    Pictures are drawn by the GIF standard: a place that is cleared is transparent, whatever background colour the file names; before the first picture with a transparent colour, black is where nothing is.
+    At some rates (0.03, 0.06, 0.07, 0.11, 0.12, 0.15, 0.4 s) AE shows the pictures one or two frames late, so that the first stays longer and the last never comes. BAE shows picture `n` in frame `n`.
 - **Priority:** P1 — very common source today; wrong handling causes A/V drift.
 - **Owner:** bae-media
 - **Notes:** UNVERIFIED: AE version that started detecting VFR and warning about it. Implementation hint: build a PTS index at import (keyframe scan) so random access is O(log n).
@@ -1751,7 +1762,7 @@ Conventions used below: "AE" means the current After Effects release (26.x/27.0,
   - Lengthening: previously hidden parts reappear. Layers whose source is a still, solid, text, shape, null, camera, light or adjustment layer are NOT extended automatically; their outPoint stays where it was. UNVERIFIED: AE does not auto-extend layers that ended exactly at the old comp end.
   - Work area: clamped into `[0, duration]`; if it ended at the old end, it now ends at the new end UNVERIFIED.
   - CTI: clamped to `duration - frameDuration` if past the end.
-  - Precomp layers that use this comp keep their in/out points; if the nested comp became shorter than the precomp layer's span, frames beyond the nested comp's end render transparent (no hold) unless time remapping holds them.
+  - Precomp layers that use this comp keep their in/out points, but end with it: AE 26.2.1 shows, uses and reports (`outPoint`) the nested comp's end as theirs, at their stretch, and theirs again once it is longer. A layer trimmed to start past that end has both points there. With Time Remapping on nothing is cut.
 - **Priority:** P0
 - **Owner:** bae-model (+ bae-motion)
 - **Notes:** Lottie: layer `ip`/`op` may extend beyond root `op`; players clip. BAE decision: offer an optional "extend layers that ended at the comp end" checkbox (off by default for AE parity).
@@ -2132,6 +2143,7 @@ Conventions used below: "AE" means the current After Effects release (26.x/27.0,
   - It still evaluates (expressions may reference it; it can still be a parent).
   - Used as a track matte (AE 26.2.1): where the guide is not drawn (output, with Guide Layers at Current Settings too, and nested) the matte is empty and the layer that uses it is gone.
   - A guide adjustment layer adjusts nothing where it is not drawn; a soloed guide layer still hides the other layers there (AE 26.2.1).
+  - Its sound goes by the same rule (AE 26.2.1, render queue to AIFF): silent in output and in the comps it is nested in, heard in output with Guide Layers at Current Settings when it is in the top-level comp. Soloed, it silences the other layers although it is not heard itself.
   - Timeline shows a guide-layer icon next to the layer name.
 - **Priority:** P1
 - **Owner:** bae-model (+ bae-render)

@@ -66,20 +66,25 @@ pub fn font_menu_sample(fonts: &mut FontSystem, family: &str, width: u16, height
 /// the font. `None` with per-character styles or a colour or bitmap font
 /// (Vello bakes the transform into those glyphs' paths).
 fn glyph_fragment(text: &TextLayout) -> Option<vello::Scene> {
-    use skrifa::MetadataProvider as _;
-    use skrifa::raw::TableProvider as _;
-    if !text.styles.is_empty() {
+    if !text.styles.is_empty() || text.runs.iter().any(has_own_colors) {
         return None;
-    }
-    for run in &text.runs {
-        let font = skrifa::FontRef::from_index(run.font.data.as_ref(), run.font.index).ok()?;
-        if (font.colr().is_ok() && font.cpal().is_ok()) || !font.bitmap_strikes().is_empty() {
-            return None;
-        }
     }
     let mut scene = vello::Scene::new();
     encode_clipped(&mut scene, text, Affine::IDENTITY, None);
     Some(scene)
+}
+
+/// Whether the run's font may draw its glyphs in colours of its own, or as pictures: they are
+/// larger than their outlines (or it does not parse).
+fn has_own_colors(run: &GlyphRun) -> bool {
+    use skrifa::MetadataProvider as _;
+    use skrifa::raw::TableProvider as _;
+    match skrifa::FontRef::from_index(run.font.data.as_ref(), run.font.index) {
+        Ok(font) => {
+            (font.colr().is_ok() && font.cpal().is_ok()) || !font.bitmap_strikes().is_empty()
+        }
+        Err(_) => true,
+    }
 }
 
 fn encode_clipped(
@@ -589,6 +594,11 @@ impl VectorDraw for TextLayout {
         encode_clipped(scene, self, transform, Some(viewport));
     }
 
+    fn encode_part(&self, scene: &mut vello::Scene, transform: Affine, viewport: Rect) {
+        let part = self.shown_in(transform, viewport, has_own_colors);
+        encode_clipped(scene, &part, transform, Some(viewport));
+    }
+
     fn draw_cpu(&self, ctx: &mut vello_cpu::RenderContext, transform: Affine) {
         draw_cpu(ctx, self, transform);
     }
@@ -709,6 +719,10 @@ impl VectorDraw for PlacedText {
             Some(fragment) => scene.append(fragment, Some(transform)),
             None => self.layout.encode(scene, transform, viewport),
         }
+    }
+
+    fn encode_part(&self, scene: &mut vello::Scene, to_texels: Affine, viewport: Rect) {
+        (self.layout).encode_part(scene, to_texels * self.transform, viewport);
     }
 
     fn draw_cpu(&self, ctx: &mut vello_cpu::RenderContext, to_texels: Affine) {

@@ -9,7 +9,7 @@ use std::path::PathBuf;
 const SCRIPTS: &[(&str, &[&str])] = &[
     ("bridge.js.deflate", &["src/bridge.js"]),
     ("cep.js.deflate", &["src/cep.js"]),
-    ("node.js.deflate", &["src/node.js"]),
+    ("node.js.deflate", &["src/node.js", "src/node_more.js"]),
 ];
 
 fn main() {

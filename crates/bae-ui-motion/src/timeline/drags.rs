@@ -12,6 +12,8 @@ pub(super) struct Hits<'a> {
     pub(super) layer_rows: &'a [(Rect, PrimPath)],
     /// The other rows (properties, groups …) and their layers.
     pub(super) content_rows: &'a [(Rect, PrimPath)],
+    /// The groups' rows, their layers and row ids.
+    pub(super) group_rows: &'a [(Rect, PrimPath, String)],
     /// Property rows (an effect or a mask as a whole: empty attribute).
     pub(super) prop_rows: &'a [(Rect, PrimPath, String)],
 }
@@ -33,6 +35,7 @@ impl TimelinePanel {
             bars,
             layer_rows,
             content_rows,
+            group_rows,
             prop_rows,
         } = hits;
         let pointer = ui.input(|i| i.pointer.interact_pos());
@@ -136,7 +139,9 @@ impl TimelinePanel {
                 }
             }
             Some(Drag::LayerMarquee { origin, mode, base }) => {
-                if let Some(p) = pointer {
+                // (Held for long without moving there is no box: the row under
+                // the pointer is not selected.)
+                if let Some(p) = pointer.filter(|p| p.distance(origin) > 3.0) {
                     let r = Rect::from_two_pos(origin, p);
                     if !released {
                         let shown = r.intersect(rows_area);
@@ -176,9 +181,18 @@ impl TimelinePanel {
                         })
                         .map(|(_, path, attr)| (path.clone(), attr.clone()))
                         .collect();
+                    let locked = |id: &str| {
+                        crate::session::group_prim(id)
+                            .is_some_and(|p| crate::masks::locked(stage, &p))
+                    };
+                    let groups: Vec<String> = group_rows
+                        .iter()
+                        .filter(|(row, l, id)| covered(row) && unlocked(l) && !locked(id))
+                        .map(|(.., id)| id.clone())
+                        .collect();
                     let mut s = session.lock();
                     let before = MarqueeBase::of(&s);
-                    base.apply_outline(&mut s, stage, mode, layers, owners, props);
+                    base.apply_outline(&mut s, stage, mode, layers, owners, props, groups);
                     if MarqueeBase::of(&s) != before {
                         ui.ctx().request_repaint();
                     }

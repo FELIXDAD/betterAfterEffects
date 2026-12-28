@@ -39,30 +39,60 @@ fn ae_prefs_root() -> Option<PathBuf> {
     }
 }
 
-/// `<root>/<version>/Adobe After Effects <version> Prefs.txt` of the highest
-/// version that has one.
-fn newest_prefs_file(root: &Path) -> Option<PathBuf> {
-    std::fs::read_dir(root)
-        .ok()?
-        .flatten()
+/// The preferences files of the highest version that has any. (AE makes a version's
+/// folder also for other things.)
+fn newest_prefs_files(root: &Path) -> Vec<PathBuf> {
+    let versions = std::fs::read_dir(root).into_iter().flatten().flatten();
+    let mut versions: Vec<(Vec<u32>, String, PathBuf)> = versions
         .filter_map(|entry| {
             let version = entry.file_name().to_str()?.to_owned();
-            let number: Vec<u32> = version
-                .split('.')
-                .map(str::parse)
-                .collect::<Result<_, _>>()
-                .ok()?;
-            let file = entry
-                .path()
-                .join(format!("Adobe After Effects {version} Prefs.txt"));
-            file.is_file().then_some((number, file))
+            let number = version.split('.').map(str::parse);
+            let number = number.collect::<Result<_, _>>().ok()?;
+            Some((number, version, entry.path()))
         })
-        .max_by(|a, b| a.0.cmp(&b.0))
-        .map(|(_, file)| file)
+        .collect();
+    versions.sort_unstable_by(|a, b| b.cmp(a));
+    let files = |(_, version, folder): (_, String, PathBuf)| prefs_files(&folder, &version);
+    versions
+        .into_iter()
+        .map(files)
+        .find(|f| !f.is_empty())
+        .unwrap_or_default()
 }
 
-/// The value of `key` in the "Main Pref Section v2" section of an After
-/// Effects preferences file (`"1"` or the byte form `01`).
+/// The preferences files in `folder`, that of After Effects `version`: the main one,
+/// `Adobe After Effects 26.2 Prefs.txt`, and the others it is split into
+/// (`… Prefs-indep-general.txt`). AE writes the word "Prefs" in its own language
+/// (`… 设置.txt` in Chinese). Of the sets of two languages the one written last counts.
+fn prefs_files(folder: &Path, version: &str) -> Vec<PathBuf> {
+    let begins = format!("Adobe After Effects {version} ");
+    let entries = std::fs::read_dir(folder).into_iter().flatten().flatten();
+    let all: Vec<(String, PathBuf)> = entries
+        .filter_map(|entry| {
+            let name = entry.file_name().to_str()?.strip_suffix(".txt")?.to_owned();
+            name.starts_with(&begins).then(|| (name, entry.path()))
+        })
+        .collect();
+    let is_part = |name: &str, of: &str| {
+        let more = name.strip_prefix(of);
+        more.is_some_and(|more| more.starts_with('-'))
+    };
+    let main = all
+        .iter()
+        .filter(|(name, _)| !all.iter().any(|(of, _)| is_part(name, of)))
+        .max_by_key(|(_, path)| path.metadata().and_then(|m| m.modified()).ok());
+    let Some((main, _)) = main else {
+        return Vec::new();
+    };
+    let set = all
+        .iter()
+        .filter(|(name, _)| name == main || is_part(name, main));
+    set.map(|(_, path)| path.clone()).collect()
+}
+
+/// The value of `key` in the "Main Pref Section v2" section of After Effects
+/// preferences files (`"1"` or the byte form `01`). The section is in two of
+/// them, each with keys of its own.
 fn main_pref(text: &str, key: &str) -> Option<bool> {
     let quoted = format!("\"{key}\" = ");
     let mut in_main = false;
@@ -76,7 +106,7 @@ fn main_pref(text: &str, key: &str) -> Option<bool> {
     None
 }
 
-/// Sets BAE's scripting preferences from After Effects' preferences file text.
+/// Sets BAE's scripting preferences from the text of After Effects' preferences files.
 fn apply(prefs: &mut bae_prefs::Preferences, text: &str) -> bool {
     let mut changed = false;
     for (key, ae_key, opposite) in SCRIPTING {
@@ -89,15 +119,19 @@ fn apply(prefs: &mut bae_prefs::Preferences, text: &str) -> bool {
 
 /// Called when BAE starts without a preferences file of its own.
 pub fn import_scripting(store: &bae_prefs::PrefsStore) {
-    let Some(file) = ae_prefs_root().and_then(|root| newest_prefs_file(&root)) else {
+    let Some(root) = ae_prefs_root() else {
         return;
     };
-    let Ok(bytes) = std::fs::read(&file) else {
-        return;
-    };
+    let mut text = String::new();
+    for file in newest_prefs_files(&root) {
+        match std::fs::read(&file) {
+            Ok(bytes) => text += &(String::from_utf8_lossy(&bytes) + "\n"),
+            Err(error) => tracing::warn!("cannot read {}: {error}", file.display()),
+        }
+    }
     let mut prefs = (*store.current()).clone();
-    if apply(&mut prefs, &String::from_utf8_lossy(&bytes)) {
-        tracing::info!("scripting preferences taken over from {}", file.display());
+    if apply(&mut prefs, &text) {
+        tracing::info!("scripting preferences taken over from After Effects");
         if let Err(error) = store.set(prefs) {
             tracing::warn!("cannot save preferences: {error}");
         }
@@ -109,28 +143,59 @@ mod tests {
     use super::*;
 
     const AE_26_2: &str = "# Text File Version 1.1\r# After Effects Preferences\r\r[\"Extendscript\"]\r\t\"Pref_SCRIPTING_FILE_NETWORK_SECURITY\" = \"0\"\r\r[\"Main Pref Section v2\"]\r\t\"Disable ScriptUI\" = \"0\"\r\t\"Pref_DISABLE_SCRIPTS_PROGRESS_DIALOG\" = 01\r\t\"Pref_SCRIPTING_FILE_NETWORK_SECURITY\" = \"1\"\r\r[\"Misc Section\"]\r";
+    const GENERAL: &str = "# Text File Version 1.1\r# After Effects Preferences\r\r[\"Main Pref Section v2\"]\r\t\"Pref_JAVASCRIPT_DEBUGGER\" = \"1\"\r";
+
+    /// Writes a preferences file; `age`: how many hours ago.
+    fn put(root: &Path, version: &str, rest: &str, text: &str, age: u64) {
+        let folder = root.join(version);
+        std::fs::create_dir_all(&folder).unwrap();
+        let file = folder.join(format!("Adobe After Effects {version} {rest}"));
+        std::fs::write(&file, text).unwrap();
+        let file = std::fs::File::options().write(true).open(file).unwrap();
+        let hours = std::time::Duration::from_secs(age * 3600);
+        let then = std::time::SystemTime::now() - hours;
+        file.set_modified(then).unwrap();
+    }
+
+    fn found(root: &Path) -> Vec<String> {
+        let files = newest_prefs_files(root);
+        let names = files.iter().map(|f| f.file_name().unwrap().to_str());
+        let mut names: Vec<_> = names.map(|n| n.unwrap().to_owned()).collect();
+        names.sort_unstable();
+        names
+    }
 
     #[test]
-    fn the_scripting_preferences_of_the_newest_after_effects() {
+    fn the_preferences_of_the_newest_after_effects_in_any_language() {
         let root = tempfile::tempdir().unwrap();
-        for version in ["25.6", "26.2", "26.10"] {
-            std::fs::create_dir(root.path().join(version)).unwrap();
+        let root = root.path();
+        assert!(found(root).is_empty());
+        // (Folders that are none of a version's, or have no preferences yet.)
+        for folder in ["Scripts", "26.10"] {
+            std::fs::create_dir(root.join(folder)).unwrap();
         }
-        std::fs::create_dir(root.path().join("Scripts")).unwrap();
-        for version in ["25.6", "26.2"] {
-            std::fs::write(
-                root.path()
-                    .join(format!("{version}/Adobe After Effects {version} Prefs.txt")),
-                AE_26_2,
-            )
-            .unwrap();
-        }
-        assert_eq!(
-            newest_prefs_file(root.path()).unwrap(),
-            root.path().join("26.2/Adobe After Effects 26.2 Prefs.txt"),
-            "26.10 has no preferences file"
-        );
+        put(root, "25.6", "Prefs.txt", AE_26_2, 1);
+        assert_eq!(found(root), ["Adobe After Effects 25.6 Prefs.txt"]);
+        put(root, "26.2", "Prefs.txt", AE_26_2, 9);
+        put(root, "26.2", "Prefs-indep-general.txt", GENERAL, 9);
+        put(root, "26.2", "MC Prefs", "<xml/>", 0);
+        let english = [
+            "Adobe After Effects 26.2 Prefs-indep-general.txt",
+            "Adobe After Effects 26.2 Prefs.txt",
+        ];
+        assert_eq!(found(root), english);
+        // Since then it runs in Chinese.
+        put(root, "26.2", "设置.txt", AE_26_2, 2);
+        put(root, "26.2", "设置-indep-general.txt", GENERAL, 2);
+        let chinese = [
+            "Adobe After Effects 26.2 设置-indep-general.txt",
+            "Adobe After Effects 26.2 设置.txt",
+        ];
+        assert_eq!(found(root), chinese);
+    }
 
+    #[test]
+    fn the_scripting_preferences_are_taken_over() {
         let mut prefs = bae_prefs::Preferences::default();
         assert!(apply(&mut prefs, AE_26_2));
         assert!(prefs.bool("scripting_expressions.allow_scripts_to_write_files"));
@@ -139,5 +204,8 @@ mod tests {
         assert!(prefs.bool("scripting_expressions.warn_user_when_executing_files"));
         assert!(!prefs.bool("scripting_expressions.enable_javascript_debugger"));
         assert!(!apply(&mut prefs, AE_26_2), "nothing left to change");
+        // The debugger's is in another of the files, in a section of the same name.
+        assert!(apply(&mut prefs, &format!("{AE_26_2}\n{GENERAL}")));
+        assert!(prefs.bool("scripting_expressions.enable_javascript_debugger"));
     }
 }

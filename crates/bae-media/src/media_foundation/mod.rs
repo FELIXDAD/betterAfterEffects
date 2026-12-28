@@ -116,6 +116,8 @@ struct Source {
     display: crate::orientation::Display,
     rate: FrameRate,
     start: i64,
+    /// The first picture is shown from before `start` on ([`crate::mp4::Fragments`]).
+    waits: bool,
     next: Option<i64>,
     /// Only the current decoder output. Released before asking for another
     /// sample; half/full requests for this index share the native pixels.
@@ -276,11 +278,19 @@ impl Source {
             } else {
                 pair(native.GetUINT64(&MF_MT_FRAME_SIZE)?)
             };
-            let (num, den) = pair(native.GetUINT64(&MF_MT_FRAME_RATE)?);
-            let rate = FrameRate::new(num, den);
-            if !crate::time::is_valid_rate(rate) {
+            let fragments = moov
+                .as_deref()
+                .and_then(|moov| crate::mp4::fragments(path, moov));
+            let rate = match fragments {
+                Some(fragments) => crate::time::frame_rate_from_f64(fragments.rate()),
+                None => {
+                    let (num, den) = pair(native.GetUINT64(&MF_MT_FRAME_RATE)?);
+                    Some(FrameRate::new(num, den))
+                }
+            };
+            let Some(rate) = rate.filter(|&rate| crate::time::is_valid_rate(rate)) else {
                 return Err(MediaError::decode(path, "missing video frame rate"));
-            }
+            };
             // Measured in 100 ns: some rates come out a little off.
             let rate = crate::time::common_rate(rate.as_f64()).unwrap_or(rate);
             let orientation = moov
@@ -291,8 +301,10 @@ impl Source {
                         native.GetUINT32(&MF_MT_VIDEO_ROTATION).unwrap_or(0),
                     )
                 });
-            let (start, duration) = match moov.as_deref().and_then(crate::mp4::video_range) {
+            let range = moov.as_deref().and_then(crate::mp4::video_range);
+            let (start, duration) = match range {
                 Some(range) => range,
+                None if fragments.is_some() => (0, 0),
                 None => (
                     0,
                     i64::try_from(&reader.GetPresentationAttribute(
@@ -301,7 +313,14 @@ impl Source {
                     )?)?,
                 ),
             };
-            let count = frame_index(duration, rate);
+            let count = match fragments {
+                Some(fragments) => fragments.samples as i64,
+                None => frame_index(duration, rate),
+            };
+            // The first picture of such a movie waits for the sound's encoder: the others are
+            // counted from there.
+            let wait = fragments.map_or(0, |fragments| fragments.wait(10_000_000));
+            let start = start + wait;
             let (x, y) = pair(native.GetUINT64(&MF_MT_PIXEL_ASPECT_RATIO).unwrap_or(0));
             let hevc = moov.as_deref().and_then(crate::mp4::hevc_layout);
             // Avoid interpreting YUY2, AYUV or Y410 buffers as NV12.
@@ -341,6 +360,7 @@ impl Source {
                 info,
                 rate,
                 start,
+                waits: wait > 0,
                 next: Some(0),
                 current: None,
                 shared_picture: None,
@@ -681,7 +701,10 @@ impl Source {
                     saving = None;
                 }
                 if let Some(sample) = sample {
-                    let n = frame_index(pts - self.start, self.rate);
+                    let mut n = frame_index(pts - self.start, self.rate);
+                    if self.waits {
+                        n = n.max(0);
+                    }
                     // Skip the rest of the GOP before touching the GPU cache.
                     // Include the target only if we passed pictures on the way:
                     // ordinary sequential reads never start a run.
@@ -846,7 +869,7 @@ fn audio_streams(reader: &IMFSourceReader, path: &Path) -> windows::core::Result
             };
             let sample_rate = ty.GetUINT32(&MF_MT_AUDIO_SAMPLES_PER_SECOND).unwrap_or(0);
             let frame_count = if streams.is_empty() {
-                crate::mp4::audio_trim(path, sample_rate).and_then(|trim| trim.valid)
+                crate::mp4::audio_trim(path, sample_rate).and_then(|trim| trim.frames(None))
             } else {
                 None
             };

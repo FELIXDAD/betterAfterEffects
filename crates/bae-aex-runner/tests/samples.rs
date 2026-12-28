@@ -8,6 +8,7 @@ use std::path::{Path, PathBuf};
 use bae_aex_host::ipc::{
     Depth, Frame, FrameContext, FrameTime, IDENTITY, LayerInfo, LayerKind, LayerTime, Rect, Runner,
 };
+use bae_aex_host::layers::CompList;
 use bae_aex_host::params::{ParamKind, ParamValue};
 use bae_aex_runner::host::{Module, When, World};
 
@@ -173,7 +174,7 @@ fn simplest_renders_in_the_runner_process() {
                 frame,
                 &input(depth),
                 &[],
-                &[],
+                &CompList::default(),
                 &FrameContext::default(),
             )
             .unwrap();

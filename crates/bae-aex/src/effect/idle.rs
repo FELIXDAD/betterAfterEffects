@@ -26,6 +26,10 @@ const BRIEF: Duration = Duration::from_millis(8);
 const SLOW: Duration = Duration::from_millis(250);
 const SAID_FOR: Duration = Duration::from_secs(60);
 
+/// How long a plug-in that asks for its next idle time at once waits for it: AE's come some
+/// thirty times a second.
+const AGAIN: Duration = Duration::from_millis(33);
+
 /// Hooks that did not come to an end so many times in a row are not run again.
 const FAILURES: u8 = 3;
 
@@ -37,6 +41,8 @@ pub(super) struct Idles {
     awaited: AtomicBool,
     /// So was what plans a frame, which is not to be drawn as it is planned then.
     unplanned: AtomicBool,
+    /// When it asked for more idle time, if it did the last time.
+    again: Mutex<Option<Instant>>,
     /// How long the log said last that the hooks took, and when.
     said: Mutex<Option<(Duration, Instant)>>,
 }
@@ -72,7 +78,12 @@ impl Plugin {
                 && state.idle_failures < FAILURES
                 && state.runner.as_ref().is_some_and(|r| r.alive())
         });
-        if !wants || self.idles.now.swap(true, SeqCst) {
+        let soon = self
+            .idles
+            .again
+            .lock()
+            .is_some_and(|at| at.elapsed() < AGAIN);
+        if !wants || soon || self.idles.now.swap(true, SeqCst) {
             return;
         }
         let (plugin, comp) = (self.clone(), comp.cloned());
@@ -81,6 +92,9 @@ impl Plugin {
             .spawn(move || {
                 plugin.have_idle_time(comp.as_ref(), stamp);
                 plugin.idles.now.store(false, SeqCst);
+                if plugin.idles.again.lock().is_some() {
+                    std::thread::sleep(AGAIN);
+                }
                 if plugin.idles.awaited.swap(false, SeqCst) {
                     bae_gpu::warm_up::request_redraw();
                 }
@@ -112,9 +126,14 @@ impl Plugin {
         });
         let took = began.elapsed();
         self.say_if_slow(took, in_scripts);
+        let again = runner.wants_idle_again();
         let comp = comp.map(|c| c.id);
         match done {
-            Ok(after) => (state.idled, state.idle_failures) = (Some((comp, after)), 0),
+            Ok(after) => {
+                *self.idles.again.lock() = again.then(Instant::now);
+                let had = (!again).then_some((comp, after));
+                (state.idled, state.idle_failures) = (had, 0);
+            }
             // The user wants to see what it asks: it starts again where they are, and asks in its
             // next idle time. (Nobody else gets hold of it before.)
             Err(RunnerError::Unseen) => {

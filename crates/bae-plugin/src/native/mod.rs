@@ -126,6 +126,8 @@ pub enum NoticeKind {
     /// The plugin process took more memory than there is room for and was stopped; the
     /// detail says how much.
     TooMuchMemory,
+    /// The plugin has something to tell the user: the detail.
+    Says,
 }
 
 /// A message about a plugin for the user.
@@ -148,6 +150,7 @@ impl Notice {
             NoticeKind::Crashed => "crashed and will be restarted",
             NoticeKind::Disabled => "stopped working and was disabled for this session",
             NoticeKind::TooMuchMemory => "took too much memory and was stopped",
+            NoticeKind::Says => "says",
         };
         format!("Plugin {} {what}: {}", self.plugin, self.detail)
     }

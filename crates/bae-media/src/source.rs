@@ -9,7 +9,7 @@ use std::sync::Arc;
 
 use bae_gpu::GpuError;
 
-use crate::compact::Compact;
+use crate::compact::{Compact, Part};
 use crate::frame::{CpuFrame, FrameRequest, GpuFrame};
 use crate::gpu::MediaGpu;
 use crate::meta::{MediaInfo, MediaKind};
@@ -181,6 +181,14 @@ pub trait MediaSource: Send {
     /// The still picture as [`MediaGpu::upload`] takes it, for a source whose
     /// [`Self::decode_gpu`] does just that: it can be uploaded again without decoding it.
     fn decode_picture(&mut self, full: bool) -> Option<Result<CpuFrame, MediaError>> {
+        let _ = full;
+        None
+    }
+
+    /// [`Self::decode_picture`] of only a part of the picture: outside that there is nothing,
+    /// nor in its outermost pixels, unless the picture ends there. `None`: the source has no
+    /// such part to tell of. (These are drawn from half floats, as deeper pictures are.)
+    fn decode_part(&mut self, full: bool) -> Option<Result<(CpuFrame, Part), MediaError>> {
         let _ = full;
         None
     }

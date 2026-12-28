@@ -51,6 +51,7 @@ fn pick(h: &Harness, id: &str) -> PanelRequests {
 fn a_custom_output_is_kept_as_my_custom_rgb() {
     const CUSTOM: &str = "menu.view.simulate_output.custom";
     const MINE: &str = "menu.view.simulate_output.my_custom_rgb";
+    let _alone = display_color::testing::changes();
     let dir = tempfile::tempdir().unwrap();
     let file = dir.path().join("dialogs.json");
     let mut h = Harness::new();

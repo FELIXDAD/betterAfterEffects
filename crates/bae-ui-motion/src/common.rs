@@ -1265,6 +1265,17 @@ pub(crate) fn submenu(ui: &mut Ui, title: &str, add: &mut dyn FnMut(&mut Ui)) {
     widgets::menu_button(ui, title, |ui| add(ui));
 }
 
+/// [`submenu`] for a list that may be longer than the window: it scrolls then.
+pub(crate) fn long_submenu(ui: &mut Ui, title: &str, add: &mut dyn FnMut(&mut Ui)) {
+    submenu(ui, title, &mut |ui| {
+        let margin = ui.spacing().menu_margin.sum().y;
+        let room = ui.ctx().content_rect().height() - margin - 16.0;
+        egui::ScrollArea::vertical()
+            .max_height(room.max(80.0))
+            .show(ui, |ui| add(ui));
+    });
+}
+
 /// Values displayed by the three text panels over the viewer selection.
 pub(crate) struct SelectedStyles<'a> {
     pub doc: &'a bae_model::TextDocument,

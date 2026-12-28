@@ -1,67 +1,514 @@
-# BAI、BPR 做了多少
+# BAI、BPR、BPS 做了多少
 
 > `python3 tools/packs/progress.py --write` 从代码里数出来的，不要手改。
 > 怎么在代码里标，见 [packs.md](packs.md) 第 8 节；每天并 `dev` 的时候更新一次。
 
 | 清单 | 条数 | 做完 | 一部分 | 没做 | 不做 |
 |---|---:|---:|---:|---:|---:|
-| Illustrator 菜单命令 | 629 | 0 | 18 | 605 | 6 |
-| Illustrator 工具 | 91 | 0 | 0 | 91 | 0 |
-| Illustrator 面板 | 52 | 0 | 0 | 52 | 0 |
+| Illustrator 菜单命令 | 629 | 0 | 86 | 527 | 16 |
+| Illustrator 工具 | 91 | 1 | 26 | 64 | 0 |
+| Illustrator 面板 | 52 | 0 | 16 | 34 | 2 |
 | Illustrator 效果 | 119 | 0 | 0 | 119 | 0 |
 | Illustrator 脚本属性 | 779 | 0 | 0 | 779 | 0 |
 | Illustrator 脚本方法 | 231 | 0 | 0 | 231 | 0 |
-| Premiere 功能条目 | 228 | 0 | 20 | 208 | 0 |
-| Premiere 菜单命令 | 还没采 | | | | |
-| Premiere 工具 | 还没采 | | | | |
-| Premiere 面板 | 还没采 | | | | |
+| Premiere 功能条目 | 228 | 1 | 89 | 138 | 0 |
+| Premiere 菜单命令 | 393 | 0 | 101 | 262 | 30 |
+| Premiere 工具 | 23 | 0 | 12 | 10 | 1 |
+| Premiere 面板 | 32 | 0 | 25 | 2 | 5 |
+| Photoshop 菜单命令 | 782 | 0 | 32 | 725 | 25 |
+| Photoshop 工具 | 110 | 0 | 6 | 98 | 6 |
+| Photoshop 面板 | 49 | 0 | 3 | 41 | 5 |
+| Photoshop 滤镜和调整 | 146 | 0 | 0 | 145 | 1 |
 
 ## 做了一部分的，差什么
 
-- `ai:menu/ReArrange Artboards`（对象 ▸ 画板 ▸ 重新排列画板）：the command only, no menu item and dialog
-- `ai:menu/Transform3`（对象 ▸ 变换 ▸ 分别变换...）：the command only, no dialog
-- `ai:menu/group`（对象 ▸ 编组）：the command only, no menu item
-- `ai:menu/hide`（对象 ▸ 隐藏 ▸ 所选对象）：the command only, no menu item
-- `ai:menu/lock`（对象 ▸ 锁定 ▸ 所选对象）：the command only, no menu item
-- `ai:menu/makeMask`（对象 ▸ 剪切蒙版 ▸ 建立）：the command only, no menu item
-- `ai:menu/new`（文件 ▸ 新建...）：the command only, no dialog and no presets
-- `ai:menu/releaseMask`（对象 ▸ 剪切蒙版 ▸ 释放）：the command only, no menu item
-- `ai:menu/sendBackward`（对象 ▸ 排列 ▸ 后移一层）：the command only, no menu item
-- `ai:menu/sendForward`（对象 ▸ 排列 ▸ 前移一层）：the command only, no menu item
-- `ai:menu/sendToBack`（对象 ▸ 排列 ▸ 置于底层）：the command only, no menu item
-- `ai:menu/sendToFront`（对象 ▸ 排列 ▸ 置于顶层）：the command only, no menu item
-- `ai:menu/transformmove`（对象 ▸ 变换 ▸ 移动...）：the command only, no dialog
-- `ai:menu/transformreflect`（对象 ▸ 变换 ▸ 镜像...）：the command only, no dialog
-- `ai:menu/transformrotate`（对象 ▸ 变换 ▸ 旋转...）：the command only, no dialog
-- `ai:menu/transformscale`（对象 ▸ 变换 ▸ 缩放...）：the command only, no dialog
-- `ai:menu/transformshear`（对象 ▸ 变换 ▸ 倾斜...）：the command only, no dialog
-- `ai:menu/ungroup`（对象 ▸ 取消编组）：the command only, no menu item
+- `ai:menu/Add Anchor Points2`（对象 ▸ 路径 ▸ 添加锚点）：not compared in a window yet
+- `ai:menu/Adobe Advanced Toolbar Menu`（窗口 ▸ 工具栏 ▸ 高级）：only the selection tools, the pen and the anchor tools, scissors, pencil and paintbrush, the shape builder, shapes, the tools that turn and scale, the eyedropper, artboards, type, hand and zoom do something, the basic toolbar and toolbars of one's own are missing
+- `ai:menu/Area Text Objects menu item`（选择 ▸ 对象 ▸ 区域文字对象）：not compared in a window yet
+- `ai:menu/Clipping Masks menu item`（选择 ▸ 对象 ▸ 剪切蒙版）：not compared in a window yet
+- `ai:menu/Find Appearance menu item`（选择 ▸ 相同 ▸ 外观）：not compared in a window yet
+- `ai:menu/Find Blending Mode menu item`（选择 ▸ 相同 ▸ 混合模式）：not compared in a window yet
+- `ai:menu/Find Fill & Stroke menu item`（选择 ▸ 相同 ▸ 填色和描边）：not of the letters of a text apart
+- `ai:menu/Find Fill Color menu item`（选择 ▸ 相同 ▸ 填充颜色）：not of the letters of a text apart
+- `ai:menu/Find Opacity menu item`（选择 ▸ 相同 ▸ 不透明度）：not compared in a window yet
+- `ai:menu/Find Reselect menu item`（选择 ▸ 重新选择）：not compared in a window yet
+- `ai:menu/Find Stroke Color menu item`（选择 ▸ 相同 ▸ 描边颜色）：not of the letters of a text apart
+- `ai:menu/Find Stroke Weight menu item`（选择 ▸ 相同 ▸ 描边粗细）：not compared in a window yet
+- `ai:menu/Horizontal Align Center`（对象 ▸ 对齐 ▸ 水平居中对齐）：not compared in a window yet
+- `ai:menu/Horizontal Align Left`（对象 ▸ 对齐 ▸ 水平左对齐）：not compared in a window yet
+- `ai:menu/Horizontal Align Right`（对象 ▸ 对齐 ▸ 水平右对齐）：not compared in a window yet
+- `ai:menu/Horizontal Distribute Center`（对象 ▸ 分布 ▸ 水平居中分布）：not compared in a window yet
+- `ai:menu/Horizontal Distribute Left`（对象 ▸ 分布 ▸ 水平左分布）：not compared in a window yet
+- `ai:menu/Horizontal Distribute Right`（对象 ▸ 分布 ▸ 水平右分布）：not compared in a window yet
+- `ai:menu/Inverse menu item`（选择 ▸ 反向）：not compared in a window yet
+- `ai:menu/Knife Tool2`（对象 ▸ 路径 ▸ 分割下方对象）：not of texts and pictures, not compared in a window yet
+- `ai:menu/Live Rasterize Effect Setting`（效果 ▸ 文档栅格效果设置...）：the resolution only
+- `ai:menu/OffsetPath v22`（对象 ▸ 路径 ▸ 轮廓化描边）：not of texts, not compared in a window yet
+- `ai:menu/OffsetPath v23`（对象 ▸ 路径 ▸ 偏移路径...）：not of open paths as Illustrator, not compared with it yet
+- `ai:menu/Point Text Objects menu item`（选择 ▸ 对象 ▸ 点状文字对象）：not compared in a window yet
+- `ai:menu/ReArrange Artboards`（对象 ▸ 画板 ▸ 重新排列画板）：the command only, no menu item and dialog；not compared with Illustrator in a window yet
+- `ai:menu/Remove Anchor Points menu`（对象 ▸ 路径 ▸ 移去锚点）：not compared in a window yet
+- `ai:menu/Reverse Path Direction`（对象 ▸ 路径 ▸ 反转路径方向）：not compared in a window yet
+- `ai:menu/Selection Hat 3`（选择 ▸ 对象 ▸ 同一图层上的所有对象）：not compared in a window yet
+- `ai:menu/Selection Hat 8`（选择 ▸ 上方的下一个对象）：not compared in a window yet
+- `ai:menu/Selection Hat 9`（选择 ▸ 下方的下一个对象）：not compared in a window yet
+- `ai:menu/Snapomatic on-off menu item`（视图 ▸ 智能参考线）：edges, middles, anchors and how far it went; no angles, no even spacing, no outlines under the pointer
+- `ai:menu/Stray Points menu item`（选择 ▸ 对象 ▸ 游离点）：not compared in a window yet
+- `ai:menu/Text Objects menu item`（选择 ▸ 对象 ▸ 所有文本对象）：not compared in a window yet
+- `ai:menu/Transform3`（对象 ▸ 变换 ▸ 分别变换...）：the command only, no dialog；corners are not scaled, no random, no reference point, not compared with Illustrator yet
+- `ai:menu/Vertical Align Bottom`（对象 ▸ 对齐 ▸ 垂直底对齐）：not compared in a window yet
+- `ai:menu/Vertical Align Center`（对象 ▸ 对齐 ▸ 垂直居中对齐）：not compared in a window yet
+- `ai:menu/Vertical Align Top`（对象 ▸ 对齐 ▸ 垂直顶对齐）：not compared in a window yet
+- `ai:menu/Vertical Distribute Bottom`（对象 ▸ 分布 ▸ 垂直底分布）：not compared in a window yet
+- `ai:menu/Vertical Distribute Center`（对象 ▸ 分布 ▸ 垂直居中分布）：not compared in a window yet
+- `ai:menu/Vertical Distribute Top`（对象 ▸ 分布 ▸ 垂直顶分布）：not compared in a window yet
+- `ai:menu/actualsize`（视图 ▸ 实际大小）：not compared with Illustrator in a window yet
+- `ai:menu/average`（对象 ▸ 路径 ▸ 平均...）：not compared in a window yet
+- `ai:menu/clear`（编辑 ▸ 清除）：not compared in a window yet
+- `ai:menu/clearguide`（视图 ▸ 参考线 ▸ 清除参考线）：not compared with Illustrator in a window yet, their color cannot be chosen
+- `ai:menu/compoundPath`（对象 ▸ 复合路径 ▸ 建立）：not compared in a window yet
+- `ai:menu/copy`（编辑 ▸ 复制）：not for other programs, whole paths where only some anchors are selected
+- `ai:menu/cut`（编辑 ▸ 剪切）：not for other programs, whole paths where only some anchors are selected
+- `ai:menu/deselectall`（选择 ▸ 取消选择）：not compared in a window yet
+- `ai:menu/document`（文件 ▸ 文档设置...）：units and bleed only
+- `ai:menu/fitall`（视图 ▸ 全部适合窗口大小）：not compared with Illustrator in a window yet
+- `ai:menu/fitin`（视图 ▸ 画板适合窗口大小）：not compared with Illustrator in a window yet
+- `ai:menu/group`（对象 ▸ 编组）：the command only, no menu item；undo has another name
+- `ai:menu/hide`（对象 ▸ 隐藏 ▸ 所选对象）：the command only, no menu item；not compared in a window yet
+- `ai:menu/join`（对象 ▸ 路径 ▸ 连接）：not of texts, not compared in a window yet
+- `ai:menu/lock`（对象 ▸ 锁定 ▸ 所选对象）：the command only, no menu item；not compared in a window yet
+- `ai:menu/lockguide`（视图 ▸ 参考线 ▸ 锁定参考线）：not compared with Illustrator in a window yet, their color cannot be chosen
+- `ai:menu/makeMask`（对象 ▸ 剪切蒙版 ▸ 建立）：the command only, no menu item；undo has another name
+- `ai:menu/makeguide`（视图 ▸ 参考线 ▸ 建立参考线）：not compared with Illustrator in a window yet, their color cannot be chosen
+- `ai:menu/new`（文件 ▸ 新建...）：the command only, no dialog and no presets；size, artboards, units, bleed, color mode and resolution; the lists of presets are missing
+- `ai:menu/noCompoundPath`（对象 ▸ 复合路径 ▸ 释放）：not compared in a window yet
+- `ai:menu/open`（文件 ▸ 打开...）：.ai files and projects, not the other formats Illustrator reads
+- `ai:menu/paste`（编辑 ▸ 粘贴）：within the project, not from other programs
+- `ai:menu/pasteBack`（编辑 ▸ 贴在后面）：within the project, not from other programs
+- `ai:menu/pasteFront`（编辑 ▸ 贴在前面）：within the project, not from other programs
+- `ai:menu/pasteInPlace`（编辑 ▸ 就地粘贴）：within the project, not from other programs
+- `ai:menu/releaseMask`（对象 ▸ 剪切蒙版 ▸ 释放）：the command only, no menu item；undo has another name
+- `ai:menu/releaseguide`（视图 ▸ 参考线 ▸ 释放参考线）：not compared with Illustrator in a window yet, their color cannot be chosen
+- `ai:menu/ruler`（视图 ▸ 标尺 ▸ 显示标尺）：not compared with Illustrator in a window yet
+- `ai:menu/selectall`（选择 ▸ 全部）：not compared in a window yet
+- `ai:menu/selectallinartboard`（选择 ▸ 现用画板上的全部对象）：not compared in a window yet
+- `ai:menu/sendBackward`（对象 ▸ 排列 ▸ 后移一层）：the command only, no menu item；undo has another name
+- `ai:menu/sendForward`（对象 ▸ 排列 ▸ 前移一层）：the command only, no menu item；undo has another name
+- `ai:menu/sendToBack`（对象 ▸ 排列 ▸ 置于底层）：the command only, no menu item；undo has another name
+- `ai:menu/sendToFront`（对象 ▸ 排列 ▸ 置于顶层）：the command only, no menu item；undo has another name
+- `ai:menu/showAll`（对象 ▸ 显示全部）：not compared in a window yet
+- `ai:menu/showguide`（视图 ▸ 参考线 ▸ 显示参考线）：not compared with Illustrator in a window yet, their color cannot be chosen
+- `ai:menu/snappoint`（视图 ▸ 对齐点）：anchors and middles, not guides
+- `ai:menu/transformmove`（对象 ▸ 变换 ▸ 移动...）：the command only, no dialog；not compared with Illustrator in a window yet
+- `ai:menu/transformreflect`（对象 ▸ 变换 ▸ 镜像...）：the command only, no dialog；not compared with Illustrator in a window yet
+- `ai:menu/transformrotate`（对象 ▸ 变换 ▸ 旋转...）：the command only, no dialog；not compared with Illustrator in a window yet
+- `ai:menu/transformscale`（对象 ▸ 变换 ▸ 缩放...）：the command only, no dialog；corners are not scaled, no random, no reference point, not compared with Illustrator yet
+- `ai:menu/transformshear`（对象 ▸ 变换 ▸ 倾斜...）：the command only, no dialog；corners are not scaled, no random, no reference point, not compared with Illustrator yet
+- `ai:menu/ungroup`（对象 ▸ 取消编组）：the command only, no menu item；undo has another name
+- `ai:menu/unlockAll`（对象 ▸ 全部解锁）：not compared in a window yet
+- `ai:menu/zoomin`（视图 ▸ 放大）：not compared with Illustrator in a window yet
+- `ai:menu/zoomout`（视图 ▸ 缩小）：not compared with Illustrator in a window yet
+- `ai:panel/Adobe Artboard Palette`（画板）：new, delete, order, convert and options; no duplicating and dragging, names are written in the options, not compared with Illustrator in a window yet
+- `ai:panel/Adobe Color Palette`（颜色）：no warning for colors that inks cannot have, not compared with Illustrator in a window yet
+- `ai:panel/Adobe Gradient Palette`（渐变）：linear and radial, no freeform, presets and gradients along strokes, not compared with Illustrator in a window yet
+- `ai:panel/Adobe Property Palette`（属性）：place, color, weight, opacity and aligning of the selection, units and rulers of the document
+- `ai:panel/Adobe Stroke Palette`（描边）：weight, cap, corner, limit, side and dashes; no arrowheads and profiles
+- `ai:panel/Adobe Swatches Menu Item`（色板）：no libraries, no ASE files, no search, no merging, options of one at a time, not compared with Illustrator in a window yet
+- `ai:panel/Adobe Transparency Palette Menu Item`（透明度）：opacity, blending and isolation; no masks and knockout groups
+- `ai:panel/AdobeAlignObjects2`（对齐）：to the selection and to the first artboard, no key object, not by what texts cover
+- `ai:panel/AdobeLayerPalette1`（图层）：no thumbnails, no search, New Layer asks nothing first, no isolation, merging, collecting and releasing, not compared with Illustrator in a window yet
+- `ai:panel/AdobePathfinderPalette1`（路径查找器）：no Outline, no compound shapes, no options and trap
+- `ai:panel/AdobeTransformObjects1`（变换）：size without strokes, corners of a kind are one for all four
+- `ai:panel/DocInfo1`（文档信息）：document, objects, colors, fonts and pictures; no styles, brushes, repeats, details of fonts and no saving, not compared with Illustrator in a window yet
+- `ai:panel/Style Palette`（外观）：no effects, no thumbnail, no styles, opacity of an item without its blending, not compared with Illustrator in a window yet
+- `ai:panel/internal palettes posing as plug-in menus-character`（字符）：no rotation, aki, underline, language, anti-aliasing and glyph snapping, not compared with Illustrator in a window yet
+- `ai:panel/internal palettes posing as plug-in menus-info`（信息）：no distance and angle while something is dragged, no density under the eyedropper, not compared with Illustrator in a window yet
+- `ai:panel/internal palettes posing as plug-in menus-paragraph`（段落）：no lists, kinsoku, mojikumi and hyphens, not compared with Illustrator in a window yet
+- `ai:tool/Adobe Add Anchor Point Tool`（Adobe Add Anchor Point Tool）：not compared with Illustrator in a window yet
+- `ai:tool/Adobe Anchor Point Tool`（Adobe Anchor Point Tool）：not compared with Illustrator in a window yet
+- `ai:tool/Adobe Brush Tool`（Adobe Brush Tool）：a plain stroke, no brush along it
+- `ai:tool/Adobe Crop Tool`（Adobe Crop Tool）：one at a time, no copy with Alt, nothing snaps, artwork always goes along, not compared with Illustrator in a window yet
+- `ai:tool/Adobe Delete Anchor Point Tool`（Adobe Delete Anchor Point Tool）：not compared with Illustrator in a window yet
+- `ai:tool/Adobe Direct Select Tool`（Adobe Direct Select Tool）：no copy of a piece with Alt, no corner widgets, nothing snaps
+- `ai:tool/Adobe Ellipse Shape Tool`（Adobe Ellipse Shape Tool）：not compared with Illustrator in a window yet
+- `ai:tool/Adobe Eyedropper Tool`（Adobe Eyedropper Tool）：the first fill and stroke, opacity and blending; no pixels of pictures, no styles of text, its options are missing, not compared with Illustrator in a window yet
+- `ai:tool/Adobe Freehand Tool`（Adobe Freehand Tool）：new paths, no changing of the selected one, no smoothing with Alt, its options are missing, not compared with Illustrator in a window yet
+- `ai:tool/Adobe Gradient Vector Tool`（Adobe Gradient Vector Tool）：no stops on the line, one gradient for each object, not compared with Illustrator in a window yet
+- `ai:tool/Adobe Line Tool`（Adobe Line Tool）：not compared with Illustrator in a window yet
+- `ai:tool/Adobe Pen Tool`（Adobe Pen Tool）：no adding and deleting of anchors on the way, no moving of what is there, not compared with Illustrator in a window yet
+- `ai:tool/Adobe Rectangle Shape Tool`（Adobe Rectangle Shape Tool）：not compared with Illustrator in a window yet
+- `ai:tool/Adobe Reflect Tool`（Adobe Reflect Tool）：not compared with Illustrator in a window yet
+- `ai:tool/Adobe Rotate Tool`（Adobe Rotate Tool）：not compared with Illustrator in a window yet
+- `ai:tool/Adobe Rounded Rectangle Tool`（Adobe Rounded Rectangle Tool）：not compared with Illustrator in a window yet
+- `ai:tool/Adobe Scale Tool`（Adobe Scale Tool）：not compared with Illustrator in a window yet
+- `ai:tool/Adobe Scissors Tool`（Adobe Scissors Tool）：not compared with Illustrator in a window yet, which of the two parts is above is not known
+- `ai:tool/Adobe Scroll Tool`（Adobe Scroll Tool）：not compared with Illustrator in a window yet
+- `ai:tool/Adobe Shape Builder Tool`（Adobe Shape Builder Tool）：no gaps, no straight line and no frame with Shift, strokes are not split, its options are missing, not compared with Illustrator in a window yet
+- `ai:tool/Adobe Shape Construction Regular Polygon Tool`（Adobe Shape Construction Regular Polygon Tool）：not compared with Illustrator in a window yet
+- `ai:tool/Adobe Shape Construction Star Tool`（Adobe Shape Construction Star Tool）：not compared with Illustrator in a window yet
+- `ai:tool/Adobe Shear Tool`（Adobe Shear Tool）：only across and down, not compared with Illustrator in a window yet
+- `ai:tool/Adobe Type Tool`（Adobe Type Tool）：no placeholder text, not along paths and in outlines, no styles for a part of it, not compared with Illustrator in a window yet
+- `ai:tool/Adobe Vertical Type Tool`（Adobe Vertical Type Tool）：no placeholder text, not compared with Illustrator in a window yet
+- `ai:tool/Adobe Zoom Tool`（Adobe Zoom Tool）：not compared with Illustrator in a window yet, no frame around what is to be seen
+- `pr:feature/PR-AUD-004`（剪辑音量调整（Clip Volume））：no keys for louder and softer
+- `pr:feature/PR-AUD-005`（音频波形（Audio Waveforms））：one way to draw them
+- `pr:feature/PR-AUD-006`（音频剪辑混合器（Audio Clip Mixer））：no keyframes written while it plays
+- `pr:feature/PR-AUD-007`（音轨混合器（Audio Track Mixer））：no inputs and outputs, no effects and sends, no automation
+- `pr:feature/PR-AUD-010`（音频表（Audio Meters））：only stereo, no solo, no valleys
+- `pr:feature/PR-AUD-019`（淡入淡出与交叉淡化（Fades / Crossfades））：as transitions only
+- `pr:feature/PR-FX-001`（效果面板（Effects Panel））：no bins of one's own, no presets, only one of the filters
+- `pr:feature/PR-FX-002`（应用效果（Apply Effect））：on pictures only, not into Effect Controls and the monitor
+- `pr:feature/PR-FX-003`（效果控件面板（Effect Controls））：no presets, no masks, only one clip at a time
+- `pr:feature/PR-FX-004`（运动（Motion））：not in the picture
+- `pr:feature/PR-FX-005`（不透明度与混合模式（Opacity / Blend Mode））：no masks
+- `pr:feature/PR-FX-007`（效果顺序（Effect Order））：moved, doubled and deleted; not copied
+- `pr:feature/PR-FX-009`（效果开关与全局效果静音（fx Toggle / Global FX Mute））：one at a time, not those a clip always has
+- `pr:feature/PR-FX-010`（复制、粘贴与删除效果（Copy / Paste / Delete Effects））：moved, doubled and deleted; not copied
+- `pr:feature/PR-FX-016`（应用过渡（Apply Transition））：the command only, nobody is asked；at one zoom only as it was measured
+- `pr:feature/PR-FX-017`（默认过渡与默认持续时间（Default Transition / Default Duration））：how long one is cannot be set, and it is not kept
+- `pr:feature/PR-FX-018`（过渡对齐与调整（Alignment / Trimming Transitions））：the command only
+- `pr:feature/PR-FX-019`（单侧过渡与媒体不足（One-Sided Transition / Insufficient Media））：the command only, nobody is asked
+- `pr:feature/PR-FX-020`（过渡设置（Transition Settings in Effect Controls））：the command only
+- `pr:feature/PR-KF-001`（切换动画与添加关键帧（Toggle Animation / Add Keyframe））：no graphs, not copied
+- `pr:feature/PR-KF-002`（效果控件里的关键帧时间轴（Effect Controls Timeline））：no graphs, not copied
+- `pr:feature/PR-KF-003`（时间轴里的剪辑关键帧（Clip Keyframes in Timeline））：opacity and level only, no curves
+- `pr:feature/PR-KF-006`（选择、移动与复制关键帧（Select / Move / Copy Keyframes））：no graphs, not copied
+- `pr:feature/PR-MON-001`（源监视器（Source Monitor））：no list of what was open lately, no waveform of a sound
+- `pr:feature/PR-MON-002`（节目监视器（Program Monitor））：clips are not dragged in the picture
+- `pr:feature/PR-MON-003`（时间码显示与跳转（Timecode Display / Go to Time））：timecode only, no typing without a click first
+- `pr:feature/PR-MON-004`（播放与停止（Play / Stop Toggle））：to the end, in to out and in a loop only
+- `pr:feature/PR-MON-005`（J/K/L 穿梭（JKL Shuttle））：no sound but at once
+- `pr:feature/PR-MON-006`（逐帧与跳转（Step / Go to Edit / Home·End））：no ends of clips
+- `pr:feature/PR-MON-007`（入点和出点（Mark In / Mark Out））：not dragged in the timeline
+- `pr:feature/PR-MON-008`（标记剪辑与标记选择项（Mark Clip / Mark Selection））：a selected gap is not marked
+- `pr:feature/PR-MON-010`（四点编辑与"适合剪辑"（Four-Point Editing / Fit Clip））：no window that asks what gives way
+- `pr:feature/PR-MON-011`（从监视器插入和覆盖（Insert / Overwrite Buttons））：not dropped on the program monitor
+- `pr:feature/PR-MON-012`（提升与提取按钮（Lift / Extract））：not compared with Premiere yet
+- `pr:feature/PR-MON-013`（匹配帧与反向匹配帧（Match Frame / Reverse Match Frame））：not compared with Premiere yet
+- `pr:feature/PR-MON-014`（回放分辨率与暂停分辨率（Playback / Paused Resolution））：one resolution, playing or not
+- `pr:feature/PR-MON-015`（缩放级别（Zoom Level））：no keys, a larger picture is not moved
+- `pr:feature/PR-MON-016`（安全边距、参考线和标尺（Safe Margins / Guides / Rulers））：the safe areas only, no guides and rulers
+- `pr:feature/PR-MON-019`（修剪监视器（Trim Mode in Program Monitor））：no playing around the cut, no trimming on the pictures
+- `pr:feature/PR-MON-020`（按钮编辑器（Button Editor））：many of its buttons do nothing yet
+- `pr:feature/PR-MON-022`（在源监视器中打开序列（Open Sequence in Source Monitor））：its clips do not show
+- `pr:feature/PR-MRK-001`（添加标记（Add Marker））：of what is selected those under the playhead, not measured
+- `pr:feature/PR-MRK-004`（标记颜色（Marker Colors））：shown, not chosen
+- `pr:feature/PR-MRK-005`（范围标记（Duration Markers））：shown, not made
+- `pr:feature/PR-MRK-006`（标记导航与清除（Go to / Clear Markers））：not measured
+- `pr:feature/PR-MRK-007`（标记面板（Markers Panel））：the times are not written there
+- `pr:feature/PR-MRK-008`（剪辑标记（Clip Markers））：not moved on the clip
+- `pr:feature/PR-PRJ-007`（素材箱（Bin））：opens in place only
+- `pr:feature/PR-PRJ-008`（列表、图标、自由格式视图（List / Icon / Freeform View））：no freeform view
 - `pr:feature/PR-PRJ-022`（新建序列与序列预设（New Sequence / Sequence Presets））：no presets, no dialog
-- `pr:feature/PR-TL-002`（添加和删除轨道（Add / Delete Tracks））：no dialog, empty tracks are not found and removed together
-- `pr:feature/PR-TL-003`（轨道头开关（Track Header Controls））：the command only, no track headers yet
-- `pr:feature/PR-TL-008`（插入编辑（Insert））：the command only; what Premiere does with transitions on the way is not measured
-- `pr:feature/PR-TL-009`（覆盖编辑（Overwrite））：the command only; what Premiere does with transitions on the way is not measured
-- `pr:feature/PR-TL-011`（清除与波纹删除（Clear / Ripple Delete））：the command only; how far Premiere closes a gap when a track in step has no room is not measured
-- `pr:feature/PR-TL-013`（锁定轨道（Lock Track））：the command only
-- `pr:feature/PR-TL-015`（源修补（Source Patching））：one picture and one sound track, no more channels
-- `pr:feature/PR-TL-016`（同步锁定（Sync Lock））：the command only; how far Premiere closes a gap when a track in step has no room is not measured
+- `pr:feature/PR-PRJ-024`（从剪辑新建序列（New Sequence From Clip））：not in the folder the clip is in
+- `pr:feature/PR-PRJ-027`（多条序列与序列标签（Timeline Tabs））：one timeline panel only
+- `pr:feature/PR-TL-001`（时间轴面板与轨道（Timeline Panel / Tracks））：the mix only to be seen
+- `pr:feature/PR-TL-002`（添加和删除轨道（Add / Delete Tracks））：no dialog, empty tracks are not found and removed together；one at a time from the menu of a head, no window, no submix
+- `pr:feature/PR-TL-003`（轨道头开关（Track Header Controls））：the command only, no track headers yet；one track at a time, no recording
+- `pr:feature/PR-TL-004`（时间轴显示设置（Timeline Display Settings））：no badges, a picture at the beginning of a clip only
+- `pr:feature/PR-TL-005`（时间轴缩放与导航（Zoom / Navigate））：turns the page while it plays, does not go smoothly
+- `pr:feature/PR-TL-006`（选择（Selection））：no edit points of a track alone
+- `pr:feature/PR-TL-007`（对齐（Snap in Timeline））：not to markers and in and out points, not measured
+- `pr:feature/PR-TL-008`（插入编辑（Insert））：the command only; what becomes of transitions on the way is not measured
+- `pr:feature/PR-TL-009`（覆盖编辑（Overwrite））：the command only; what becomes of transitions on the way is not measured
+- `pr:feature/PR-TL-010`（拖放到时间轴（Drag and Drop to Timeline））：no files from outside
+- `pr:feature/PR-TL-011`（清除与波纹删除（Clear / Ripple Delete））：the command only
+- `pr:feature/PR-TL-012`（间隙（Gaps: Select / Close / Find））：one is selected at a time
+- `pr:feature/PR-TL-013`（锁定轨道（Lock Track））：the command only；all of them with one key not
+- `pr:feature/PR-TL-014`（轨道定位（Track Targeting））：not for what comes from the project panel
+- `pr:feature/PR-TL-015`（源修补（Source Patching））：one picture and one sound track, no more channels；one picture and one sound of a source
+- `pr:feature/PR-TL-016`（同步锁定（Sync Lock））：the command only；one track at a time
+- `pr:feature/PR-TL-017`（不同步指示与移入同步（Out of Sync Indicator / Move into Sync））：shown only, nothing is brought back into sync
 - `pr:feature/PR-TL-018`（常规修剪（Regular Trim with Selection Tool））：the command only, no tool yet
 - `pr:feature/PR-TL-019`（波纹编辑（Ripple Edit Tool, B））：the command only, no tool yet
 - `pr:feature/PR-TL-020`（滚动编辑（Rolling Edit Tool, N））：the command only, no tool yet
+- `pr:feature/PR-TL-021`（修剪到播放头（Ripple Trim / Extend to Playhead））：not compared with Premiere yet
+- `pr:feature/PR-TL-022`（修剪模式与键盘修剪（Trim Mode / Keyboard Trimming））：the kind of trimming is not switched with a key, no numbers are typed
 - `pr:feature/PR-TL-023`（外滑（Slip Tool, Y））：the command only, no tool yet
 - `pr:feature/PR-TL-024`（内滑（Slide Tool, U））：the command only, no tool yet
+- `pr:feature/PR-TL-025`（比率拉伸（Rate Stretch Tool, R））：what follows does not move along
 - `pr:feature/PR-TL-026`（剃刀与添加编辑（Razor Tool, C / Add Edit））：the command only, no tool yet
+- `pr:feature/PR-TL-027`（直通编辑点（Through Edit））：how one is drawn was not measured
 - `pr:feature/PR-TL-028`（移动与微移（Move / Nudge））：the command only, no dragging and no keys
 - `pr:feature/PR-TL-029`（插入移动与交换（Rearrange / Swap））：moves and makes room, does not swap
+- `pr:feature/PR-TL-030`（复制、粘贴与粘贴插入（Copy / Paste / Paste Insert））：no attributes alone
+- `pr:feature/PR-TL-031`（启用与禁用剪辑（Enable））：several of which only some are on were not measured
+- `pr:feature/PR-TL-033`（粘贴属性与删除属性（Paste Attributes / Remove Attributes））：no masks, no Vector Motion, no types of sounds
 - `pr:feature/PR-TL-034`（链接与链接选择项（Link / Unlink / Linked Selection））：the command only, no Linked Selection switch
+- `pr:feature/PR-TL-035`（编组（Group / Ungroup））：a group in a group is not one of its own
 - `pr:feature/PR-TL-036`（嵌套（Nest））：the command only, no dialog for the name
 - `pr:feature/PR-TL-038`（速度/持续时间（Speed/Duration））：the command only; no pitch, no frame interpolation
+- `pr:feature/PR-XCH-006`（读取 Pr 工程（Import .prproj））：what BAE has nothing for is named, not written back yet
+- `pr:menu/clip.audio-options.audio-gain`（音频增益）：not the two that have to listen first
+- `pr:menu/clip.enable`（启用）：not tried beside Premiere yet
+- `pr:menu/clip.group`（编组）：a group in a group is not one of its own
+- `pr:menu/clip.insert`（插入）：not tried beside Premiere yet
+- `pr:menu/clip.link`（链接）：not tried beside Premiere yet
+- `pr:menu/clip.nest`（嵌套）：not tried beside Premiere yet
+- `pr:menu/clip.overwrite`（覆盖）：not tried beside Premiere yet
+- `pr:menu/clip.speed-duration`（速度/持续时间）：no pitch, no interpolation, always linked
+- `pr:menu/clip.ungroup`（取消编组）：a group in a group is not one of its own
+- `pr:menu/clip.video-options.add-frame-hold`（添加帧定格）：PR-TIMELINE-276 to 282; which clip it is where none is selected was not measured
+- `pr:menu/clip.video-options.frame-hold-options`（帧定格选项）：no filters; what it says of a clip that holds a frame already was not measured
+- `pr:menu/clip.video-options.insert-frame-hold-segment`（插入帧定格分段）：PR-TIMELINE-276 to 282; which clip it is where none is selected was not measured
+- `pr:menu/clip.video-options.time-interpolation.frame-blending`（帧混合）：not tried beside Premiere yet
+- `pr:menu/clip.video-options.time-interpolation.frame-sampling`（帧采样）：not tried beside Premiere yet
+- `pr:menu/clip.video-options.time-interpolation.optical-flow`（光流法）：not tried beside Premiere yet
+- `pr:menu/edit.clear`（清除）：not tried beside Premiere yet
+- `pr:menu/edit.copy`（复制）：not tried beside Premiere yet
+- `pr:menu/edit.cut`（剪切）：not tried beside Premiere yet
+- `pr:menu/edit.deselect-all`（取消全选）：not tried beside Premiere yet
+- `pr:menu/edit.keyboard-shortcuts`（快捷键）：not tried beside Premiere yet
+- `pr:menu/edit.label.blue`（蓝色）：the colors are not measured
+- `pr:menu/edit.label.brown`（棕色）：the colors are not measured
+- `pr:menu/edit.label.caribbean`（加勒比海蓝色）：the colors are not measured
+- `pr:menu/edit.label.cerulean`（天蓝色）：the colors are not measured
+- `pr:menu/edit.label.forest`（森林绿色）：the colors are not measured
+- `pr:menu/edit.label.green`（绿色）：the colors are not measured
+- `pr:menu/edit.label.iris`（光圈）：the colors are not measured
+- `pr:menu/edit.label.lavender`（淡紫色）：the colors are not measured
+- `pr:menu/edit.label.magenta`（洋红色）：the colors are not measured
+- `pr:menu/edit.label.mango`（芒果黄色）：the colors are not measured
+- `pr:menu/edit.label.purple`（紫色）：the colors are not measured
+- `pr:menu/edit.label.rose`（玫瑰红）：the colors are not measured
+- `pr:menu/edit.label.select-label-group`（选择标签组）：the colors are not measured
+- `pr:menu/edit.label.tan`（棕黄色）：the colors are not measured
+- `pr:menu/edit.label.teal`（深青色）：the colors are not measured
+- `pr:menu/edit.label.violet`（紫色）：the colors are not measured
+- `pr:menu/edit.label.yellow`（黄色）：the colors are not measured
+- `pr:menu/edit.paste`（粘贴）：not tried beside Premiere yet
+- `pr:menu/edit.paste-insert`（粘贴插入）：not tried beside Premiere yet
+- `pr:menu/edit.redo`（重做）：not tried beside Premiere yet
+- `pr:menu/edit.ripple-delete`（波纹删除）：not tried beside Premiere yet
+- `pr:menu/edit.select-all`（全选）：not tried beside Premiere yet
+- `pr:menu/edit.undo`（撤消）：not tried beside Premiere yet
+- `pr:menu/file.close`（关闭）：not tried beside Premiere yet
+- `pr:menu/file.close-project`（关闭项目）：not tried beside Premiere yet
+- `pr:menu/file.exit`（退出）：not tried beside Premiere yet
+- `pr:menu/file.import`（导入）：not tried beside Premiere yet
+- `pr:menu/file.new.project`（项目）：not tried beside Premiere yet
+- `pr:menu/file.new.sequence`（序列）：its size, its rate and how many tracks only
+- `pr:menu/file.open-project`（打开项目）：not tried beside Premiere yet
+- `pr:menu/file.revert`（还原）：not tried beside Premiere yet
+- `pr:menu/file.save`（保存）：not tried beside Premiere yet
+- `pr:menu/file.save-a-copy`（保存副本）：not tried beside Premiere yet
+- `pr:menu/file.save-as`（另存为）：not tried beside Premiere yet
+- `pr:menu/help.about-premiere`（关于 Premiere）：not tried beside Premiere yet
+- `pr:menu/help.premiere-help`（Premiere 帮助）：not tried beside Premiere yet
+- `pr:menu/markers.add-marker`（添加标记）：not tried beside Premiere yet
+- `pr:menu/markers.clear-in`（清除入点）：not tried beside Premiere yet
+- `pr:menu/markers.clear-in-and-out`（清除入点和出点）：not tried beside Premiere yet
+- `pr:menu/markers.clear-markers`（清除标记）：not tried beside Premiere yet
+- `pr:menu/markers.clear-out`（清除出点）：not tried beside Premiere yet
+- `pr:menu/markers.clear-selected-marker`（清除所选标记）：not tried beside Premiere yet
+- `pr:menu/markers.edit-marker`（编辑标记）：no names and values of a cue point
+- `pr:menu/markers.go-to-in`（转到入点）：not tried beside Premiere yet
+- `pr:menu/markers.go-to-next-marker`（转到下一标记）：not tried beside Premiere yet
+- `pr:menu/markers.go-to-out`（转到出点）：not tried beside Premiere yet
+- `pr:menu/markers.go-to-previous-marker`（转到上一标记）：not tried beside Premiere yet
+- `pr:menu/markers.mark-clip`（标记剪辑）：from PR-TIMELINE-099 to 124; a selection only as far as its clips go
+- `pr:menu/markers.mark-in`（标记入点）：not tried beside Premiere yet
+- `pr:menu/markers.mark-out`（标记出点）：not tried beside Premiere yet
+- `pr:menu/markers.mark-selection`（标记选择项）：from PR-TIMELINE-099 to 124; a selection only as far as its clips go
+- `pr:menu/sequence.add-edit`（添加编辑）：not tried beside Premiere yet
+- `pr:menu/sequence.add-edit-to-all-tracks`（添加编辑到所有轨道）：not tried beside Premiere yet
+- `pr:menu/sequence.add-tracks`（添加轨道）：no kinds of tracks
+- `pr:menu/sequence.apply-audio-transition`（应用音频过渡）：not tried beside Premiere yet
+- `pr:menu/sequence.apply-default-transitions-to-selection`（应用默认过渡到选择项）：not tried beside Premiere yet
+- `pr:menu/sequence.apply-video-transition`（应用视频过渡）：not tried beside Premiere yet
+- `pr:menu/sequence.delete-tracks`（删除轨道）：no kinds of tracks
+- `pr:menu/sequence.linked-selection`（链接选择项）：not tried beside Premiere yet
+- `pr:menu/sequence.sequence-settings`（序列设置）：size, rate, pixels and sample rate only
+- `pr:menu/sequence.snap-in-timeline`（在时间轴中对齐）：not tried beside Premiere yet
+- `pr:menu/sequence.trim-edit`（修剪编辑）：no playing around the cut, no trimming on the pictures
+- `pr:menu/sequence.zoom-in`（放大）：not tried beside Premiere yet
+- `pr:menu/sequence.zoom-out`（缩小）：not tried beside Premiere yet
+- `pr:menu/window.audio-meters`（音频仪表）：not tried beside Premiere yet
+- `pr:menu/window.effect-controls`（效果控件）：not tried beside Premiere yet
+- `pr:menu/window.effects`（效果）：not tried beside Premiere yet
+- `pr:menu/window.history`（历史记录）：not tried beside Premiere yet
+- `pr:menu/window.info`（信息）：not tried beside Premiere yet
+- `pr:menu/window.markers`（标记）：not tried beside Premiere yet
+- `pr:menu/window.maximize-frame`（最大化框架）：not tried beside Premiere yet
+- `pr:menu/window.program-monitor`（节目监视器）：not tried beside Premiere yet
+- `pr:menu/window.projects`（项目）：not tried beside Premiere yet
+- `pr:menu/window.source-monitor`（源监视器）：not tried beside Premiere yet
+- `pr:menu/window.timecode`（时间码）：not tried beside Premiere yet
+- `pr:menu/window.timelines`（时间轴）：not tried beside Premiere yet
+- `pr:menu/window.tools`（工具）：not tried beside Premiere yet
+- `pr:menu/window.workspaces.edit-workspaces`（编辑工作区）：not tried beside Premiere yet
+- `pr:menu/window.workspaces.reset-to-saved-layout`（重置为保存的布局）：not tried beside Premiere yet
+- `pr:menu/window.workspaces.save-as-new-workspace`（另存为新工作区）：not tried beside Premiere yet
+- `pr:menu/window.workspaces.save-changes-to-this-workspace`（保存对此工作区所做的更改）：not tried beside Premiere yet
+- `pr:panel/audio-clip-effect-editor`（音频剪辑效果编辑器）：only to be seen
+- `pr:panel/audio-clip-mixer`（音频剪辑混合器）：no keyframes written while it plays
+- `pr:panel/audio-meters`（音频仪表）：no solo, no valleys
+- `pr:panel/audio-track-effect-editor`（音频轨道效果编辑器）：only to be seen
+- `pr:panel/audio-track-mixer`（音轨混合器）：no inputs and outputs, no effects and sends, no automation
+- `pr:panel/effect-controls`（效果控件）：no controls of the source
+- `pr:panel/effects`（效果）：no bins of one's own, no presets
+- `pr:panel/essential-sound`（基本声音）：only to be seen
+- `pr:panel/events`（事件）：only to be seen
+- `pr:panel/graphics-templates`（图形模板）：only to be seen
+- `pr:panel/lumetri-color`（Lumetri 颜色）：only to be seen
+- `pr:panel/lumetri-scopes`（Lumetri 范围）：only to be seen
+- `pr:panel/markers`（标记）：the times are not written there
+- `pr:panel/media-browser`（媒体浏览器）：only to be seen
+- `pr:panel/metadata`（元数据）：only to be seen
+- `pr:panel/program-monitor`（节目监视器）：no rulers and guides, its settings only to be seen
+- `pr:panel/progress`（进度）：only to be seen
+- `pr:panel/project`（项目）：no freeform view
+- `pr:panel/properties`（属性）：only to be seen
+- `pr:panel/search`（搜索）：only to be seen
+- `pr:panel/source-monitor`（源监视器）：no waveform of a sound, its settings only to be seen
+- `pr:panel/text`（文本）：only to be seen
+- `pr:panel/timecode`（时间码）：only this size, no presets
+- `pr:panel/timeline`（时间轴）：half of its menus is only to be seen
+- `pr:panel/tools`（工具）：no shapes, masks and text
+- `pr:tool/hand`（手形工具）：not tried beside Premiere by hand yet
+- `pr:tool/pen`（钢笔工具）：on the lines of the timeline only; no curves, no masks
+- `pr:tool/rate-stretch`（比率拉伸工具）：not tried beside Premiere by hand yet
+- `pr:tool/razor`（剃刀工具）：not tried beside Premiere by hand yet
+- `pr:tool/ripple-edit`（波纹编辑工具）：not tried beside Premiere by hand yet
+- `pr:tool/rolling-edit`（滚动编辑工具）：not tried beside Premiere by hand yet
+- `pr:tool/selection`（选择工具）：not tried beside Premiere by hand yet
+- `pr:tool/slide`（内滑工具）：not tried beside Premiere by hand yet
+- `pr:tool/slip`（外滑工具）：not tried beside Premiere by hand yet
+- `pr:tool/track-select-backward`（向后选择轨道工具）：not tried beside Premiere by hand yet
+- `pr:tool/track-select-forward`（向前选择轨道工具）：not tried beside Premiere by hand yet
+- `pr:tool/zoom`（缩放工具）：not tried beside Premiere by hand yet
+- `ps:menu/edit-1042`（填充...）：the command only, no dialog; colors only
+- `ps:menu/edit-106`（清除）：the command only, no menu item
+- `ps:menu/file-10`（新建...）：the command only, no dialog and no presets
+- `ps:menu/image-1031`（画布大小...）：the command only, no dialog
+- `ps:menu/layer-1099`（图层...）：the command only, no dialog
+- `ps:menu/layer-1100`（图层）：the command only, no menu item
+- `ps:menu/layer-1114`（隐藏图层）：the command only, no menu item
+- `ps:menu/layer-1156`（隐藏全部）：the command only, no menu item
+- `ps:menu/layer-1157`（显示全部）：the command only, no menu item
+- `ps:menu/layer-1159`（启用）：the command only, no menu item
+- `ps:menu/layer-1942`（背景图层...）：the command only, no dialog
+- `ps:menu/layer-2711`（置为顶层）：the command only, no menu item
+- `ps:menu/layer-2712`（前移一层）：the command only, no menu item
+- `ps:menu/layer-2713`（后移一层）：the command only, no menu item
+- `ps:menu/layer-2714`（置为底层）：the command only, no menu item
+- `ps:menu/layer-2956`（从图层建立组...）：the command only, no menu item
+- `ps:menu/layer-2957`（锁定图层...）：the command only, no menu item
+- `ps:menu/layer-2958`（图层编组）：the command only, no menu item
+- `ps:menu/layer-2959`（取消图层编组）：the command only, no menu item
+- `ps:menu/layer-2972`（创建剪贴蒙版）：the command only, no menu item
+- `ps:menu/layer-2976`（组...）：the command only, no dialog
+- `ps:menu/layer-2983`（重命名图层...）：the command only, no menu item
+- `ps:menu/layer-5059`（删除）：the command only, no menu item
+- `ps:menu/layer-5085`（链接）：the command only, no menu item
+- `ps:menu/layer-9220`（画板...）：the command only, no dialog
+- `ps:menu/select-1281`（存储选区...）：the command only, no dialog
+- `ps:menu/view-1002`（标尺）：not compared with Photoshop in a window yet
+- `ps:menu/view-1004`（放大）：not compared with Photoshop in a window yet
+- `ps:menu/view-1005`（缩小）：not compared with Photoshop in a window yet
+- `ps:menu/view-1190`（100%）：not compared with Photoshop in a window yet
+- `ps:menu/view-1192`（按屏幕大小缩放）：not compared with Photoshop in a window yet
+- `ps:menu/view-1299`（200%）：not compared with Photoshop in a window yet
+- `ps:panel/static.history`（历史记录）：no snapshots, no document from a state
+- `ps:panel/static.layers`（图层）：no filters, no styles, no linking, the menu does nothing yet
+- `ps:panel/static.properties`（属性）：of the document its size, resolution, mode and rulers; of layers the controls are there and do nothing yet
+- `ps:tool/eraserTool`（橡皮擦工具）：the command only, no tool
+- `ps:tool/handTool`（抓手工具）：not compared with Photoshop in a window yet
+- `ps:tool/moveTool`（移动工具）：the command only, no tool; not what is selected of a layer
+- `ps:tool/paintbrushTool`（画笔工具）：the command only, no tool
+- `ps:tool/rotateTool`（旋转视图工具）：not compared with Photoshop in a window yet
+- `ps:tool/zoomTool`（缩放工具）：not compared with Photoshop in a window yet
 
 ## 不做的
 
+- `ai:menu/Adobe Bridge Browse`（文件 ▸ 在 Bridge 中浏览...）：Bridge 是另一个程序，用我们自己的文件窗口
+- `ai:menu/Adobe CSXS Extension com.adobe.DesignLibraries.angularLibraries`（窗口 ▸ 库）：Adobe 的库，靠它的服务器
+- `ai:menu/Browse Add-Ons Menu`（窗口 ▸ 查找有关 Exchange 的扩展功能...）：Adobe Exchange 商店
+- `ai:menu/Browse Typekit Fonts Menu IllustratorUI`（文字 ▸ Adobe Fonts 提供更多字体与功能...）：Adobe Fonts
+- `ai:menu/Gen Expand Object Combine`（对象 ▸ 生成式 ▸ 生成式扩展 ▸ 合并）：生成式 AI，靠 Adobe 的服务器
+- `ai:menu/Gen Expand Object Make`（对象 ▸ 生成式 ▸ 生成式扩展 ▸ 建立）：生成式 AI，靠 Adobe 的服务器
 - `ai:menu/GenAIConsolidatedBleed`（对象 ▸ 生成式 ▸ 打印出血）：生成式 AI，靠 Adobe 的服务器
 - `ai:menu/GenAIConsolidatedGenerateVectors`（对象 ▸ 生成式 ▸ 生成矢量...）：生成式 AI，靠 Adobe 的服务器
 - `ai:menu/GenAIConsolidatedPatterns`（对象 ▸ 图案 ▸ 生成图案）：生成式 AI，靠 Adobe 的服务器
 - `ai:menu/GenAIConsolidatedRecolor`（对象 ▸ 生成式 ▸ 生成式重新着色）：生成式 AI，靠 Adobe 的服务器
 - `ai:menu/GenAIConsolidatedShapeFill`（对象 ▸ 生成式 ▸ 生成式形状填充…）：生成式 AI，靠 Adobe 的服务器
 - `ai:menu/GenAIConsolidatedVariations`（对象 ▸ 生成式 ▸ 生成历史记录）：生成式 AI，靠 Adobe 的服务器
+- `ai:menu/Generative Recolor Art Dialog`（编辑 ▸ 编辑颜色 ▸ 生成式重新着色）：生成式 AI，靠 Adobe 的服务器
+- `ai:menu/Invite People`（文件 ▸ 邀请编辑...）：Adobe 的云端审阅和邀请；我们用自己的多人协同
+- `ai:menu/Search Adobe Stock`（文件 ▸ 搜索 Adobe Stock...）：Adobe Stock、Express，靠 Adobe 的服务器
+- `ai:menu/Share For Review`（文件 ▸ 共享以供审阅...）：Adobe 的云端审阅和邀请；我们用自己的多人协同
+- `ai:panel/Adobe CSXS Extension com.adobe.DesignLibraries.angularLibraries`（库）：Adobe 的库，靠它的服务器
+- `ai:panel/Browse Add-Ons Menu`（查找有关 Exchange 的扩展功能...）：Adobe Exchange 商店
+- `pr:menu/edit.edit-in-adobe-audition.clip`（剪辑）：交给 Adobe Audition 编辑
+- `pr:menu/edit.edit-in-adobe-audition.sequence`（序列）：交给 Adobe Audition 编辑
+- `pr:menu/edit.preferences.ai-models`（AI 模型）：生成式 AI，靠 Adobe 的服务器
+- `pr:menu/edit.preferences.cloud-media-download`（云媒体下载）：Adobe 的云端存储和协作
+- `pr:menu/edit.preferences.collaboration`（协作）：Adobe 的云端存储和协作
+- `pr:menu/edit.team-project`（团队项目）：Adobe 的团队项目；我们用自己的多人协同
+- `pr:menu/file.brainstorm-in-firefly-boards`（在 Adobe Firefly Boards 中进行头脑风暴）：生成式 AI，靠 Adobe 的服务器
+- `pr:menu/file.close-production`（关闭作品）：Adobe 的作品（Productions）；我们用自己的多人协同
+- `pr:menu/file.create-in-adobe-firefly`（在 Adobe Firefly 中创建）：生成式 AI，靠 Adobe 的服务器
+- `pr:menu/file.export.send-to-adobe-media-encoder`（发送至 Adobe Media Encoder）：发送到 Adobe Media Encoder；我们用自己的渲染队列
+- `pr:menu/file.import-premiere-mobile-project`（导入 Premiere 移动版项目）：Premiere 移动版的工程，只有 Adobe 自己的程序会写
+- `pr:menu/file.new.production`（作品）：Adobe 的作品（Productions）；我们用自己的多人协同
+- `pr:menu/file.open-production`（打开作品）：Adobe 的作品（Productions）；我们用自己的多人协同
+- `pr:menu/file.production-settings.color`（颜色）：Adobe 的作品（Productions）；我们用自己的多人协同
+- `pr:menu/file.production-settings.general`（常规）：Adobe 的作品（Productions）；我们用自己的多人协同
+- `pr:menu/file.production-settings.ingest-settings`（收录设置）：Adobe 的作品（Productions）；我们用自己的多人协同
+- `pr:menu/file.production-settings.scratch-disks`（暂存盘）：Adobe 的作品（Productions）；我们用自己的多人协同
+- `pr:menu/file.search-adobe-stock`（搜索 Adobe Stock）：Adobe Stock，靠 Adobe 的服务器
+- `pr:menu/graphics-and-titles.add-fonts-from-adobe-fonts`（从 Adobe Fonts 添加字体）：Adobe Fonts
+- `pr:menu/help.manage-my-account`（管理我的帐户）：Adobe 帐户
+- `pr:menu/help.premiere-in-app-tutorials`（Premiere 应用程序内教程）：Adobe 的教程，靠它的服务器
+- `pr:menu/help.premiere-online-tutorials`（Premiere 在线教程）：Adobe 的教程，靠它的服务器
+- `pr:menu/help.sign-in`（登录）：Adobe 帐户
+- `pr:menu/window.find-extensions-on-exchange`（查找有关 Exchange 的扩展功能）：Adobe Exchange 商店
+- `pr:menu/window.frame-io.frame-io-legacy`（Frame.io（旧版））：Frame.io 的服务
+- `pr:menu/window.frame-io.frame-io-v4`（Frame.io V4）：Frame.io 的服务
+- `pr:menu/window.learn`（了解）：Adobe 的教程，靠它的服务器
+- `pr:menu/window.libraries`（库）：Adobe 的库，靠它的服务器
+- `pr:menu/window.new-adobe-stock`（全新 Adobe Stock）：Adobe Stock，靠 Adobe 的服务器
+- `pr:menu/window.productions`（作品）：Adobe 的作品（Productions）；我们用自己的多人协同
+- `pr:panel/frame-io-legacy`（Frame.io（旧版））：Frame.io 的服务
+- `pr:panel/frame-io-v4`（Frame.io V4）：Frame.io 的服务
+- `pr:panel/learn`（了解）：Adobe 的教程，靠它的服务器
+- `pr:panel/libraries`（库）：Adobe 的库，靠它的服务器
+- `pr:panel/productions`（作品）：Adobe 的作品（Productions）；我们用自己的多人协同
+- `pr:tool/generative-extend`（生成式扩展工具）：生成式 AI，靠 Adobe 的服务器
+- `ps:filter/filter-8820`（Neural Filters...）：Neural Filters 靠 Adobe 的服务器下载和计算
+- `ps:menu/edit-1750`（生成式填充...）：生成式 AI，靠 Adobe 的服务器
+- `ps:menu/edit-1771`（生成图像...）：生成式 AI，靠 Adobe 的服务器
+- `ps:menu/file-1520`（在 Bridge 中浏览...）：Adobe Bridge，另一个 Adobe 程序
+- `ps:menu/file-15201`（搜索 Adobe Stock...）：Adobe Stock、Express，靠 Adobe 的服务器
+- `ps:menu/file-15202`（搜索 Adobe Express 模板...）：Adobe Stock、Express，靠 Adobe 的服务器
+- `ps:menu/file-1530`（关闭并转到 Bridge...）：Adobe Bridge，另一个 Adobe 程序
+- `ps:menu/file-30900`（置入免费的 Adobe Stock 图像…）：Adobe Stock、Express，靠 Adobe 的服务器
+- `ps:menu/file-5959`（邀请...）：Adobe 的云端审阅和邀请；我们用自己的多人协同
+- `ps:menu/file-5966`（共享以供审阅）：Adobe 的云端审阅和邀请；我们用自己的多人协同
+- `ps:menu/file-5967`（邀请参与编辑...）：Adobe 的云端审阅和邀请；我们用自己的多人协同
+- `ps:menu/filter-1777`（AI 降噪…）：合作方的 AI 模型，靠 Adobe 的服务器
+- `ps:menu/filter-1778`（AI 锐化…）：合作方的 AI 模型，靠 Adobe 的服务器
+- `ps:menu/filter-8820`（Neural Filters...）：Neural Filters 靠 Adobe 的服务器下载和计算
+- `ps:menu/help-15019`（详细了解生成式积分）：生成式 AI，靠 Adobe 的服务器
+- `ps:menu/help-15020`（Adobe 生成式 AI 用户指南）：生成式 AI，靠 Adobe 的服务器
+- `ps:menu/help-15203`（实操教程...）：Adobe 的教程，靠它的服务器
+- `ps:menu/help-d764`（管理我的帐户...）：Adobe 帐户
+- `ps:menu/help-d765`（登录...）：Adobe 帐户
+- `ps:menu/image-1776`（生成式放大...）：生成式 AI，靠 Adobe 的服务器
+- `ps:menu/layer-3561`（生成式）：生成式 AI，靠 Adobe 的服务器
+- `ps:menu/layer-6341`（重新链接到库图形...）：Adobe 的库，靠它的服务器
+- `ps:menu/type-1522`（来自 Adobe Fonts 的更多字体...）：Adobe Fonts
+- `ps:menu/window-15200`（在 Exchange 上查找扩展（旧版）…）：Adobe Exchange 商店
+- `ps:menu/window-7785`（Content Credentials (Beta)）：Adobe 的内容凭据服务
+- `ps:menu/window-d875`（库）：Adobe 的库，靠它的服务器
+- `ps:panel/dynamic.swf.csxs.com.adobe.DesignLibraries.angular`（库）：Adobe 的库，靠它的服务器
+- `ps:panel/dynamic.uxp/com.adobe.cai.uxp/panel`（Content Credentials (Beta)）：Adobe 的内容凭据服务
+- `ps:panel/dynamic.uxp/com.adobe.cclibrariespanel/ccLibrariesPanel`（库）：Adobe 的库，靠它的服务器
+- `ps:panel/dynamic.uxp/com.adobe.ccx.sharesheet/invite`（Invite to Edit）：Adobe 的云端审阅和邀请；我们用自己的多人协同
+- `ps:panel/dynamic.uxp/com.adobe.ccx.sharesheet/review`（Share for Review）：Adobe 的云端审阅和邀请；我们用自己的多人协同
+- `ps:tool/neuralGalleryBrushTool`（取样画笔工具）：Neural Filters 靠 Adobe 的服务器下载和计算
+- `ps:tool/neuralGalleryHandTool`（抓手工具）：Neural Filters 靠 Adobe 的服务器下载和计算
+- `ps:tool/neuralGallerySelectionBrushTool`（添加到选区）：Neural Filters 靠 Adobe 的服务器下载和计算
+- `ps:tool/neuralGallerySelectionRemovalBrushTool`（从选区中减去）：Neural Filters 靠 Adobe 的服务器下载和计算
+- `ps:tool/neuralGalleryTool`（Neural Filters）：Neural Filters 靠 Adobe 的服务器下载和计算
+- `ps:tool/neuralGalleryZoomTool`（缩放工具）：Neural Filters 靠 Adobe 的服务器下载和计算

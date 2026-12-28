@@ -19,6 +19,16 @@ pub fn releases() -> Vec<[u8; 32]> {
     keys.filter_map(|key| key.try_into().ok()).collect()
 }
 
+/// Said in the log of such a program. `cargo xtask dist` looks for these words in what it packs:
+/// a package for everybody must not have them.
+pub const TRYING: Option<&str> = match (
+    option_env!("BAE_UPDATE_KEY"),
+    option_env!("BAE_UPDATE_RELEASES"),
+) {
+    (None, None) => None,
+    _ => Some("BAE built to try updates: it takes them from releases of its own"),
+};
+
 #[cfg(test)]
 mod tests {
     /// A key that is none would make every signature a wrong one.

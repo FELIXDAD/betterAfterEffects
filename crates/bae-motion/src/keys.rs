@@ -229,11 +229,75 @@ impl Command for SetAt {
         check_value(tx, &p.path, &p.attr, &p.value)?;
         let along = set_along(tx.stage(), &p.path, &p.attr, &p.value);
         for (attr, value) in std::iter::once((p.attr, p.value)).chain(along) {
+            if let Some(keys) = changed_keys(tx, &p.path, &attr, p.time, &value) {
+                for (time, keyframe) in keys {
+                    tx.apply(bae_model::Op::SetKeyframe {
+                        path: p.path.clone(),
+                        attr: attr.clone(),
+                        time,
+                        keyframe,
+                    })?;
+                }
+                continue;
+            }
             let spec = spec_with_value_at(tx.stage(), &p.path, &attr, p.time, value, p.auto_key);
             write_attr(tx, &p.path, &attr, spec)?;
         }
         Ok(())
     }
+}
+
+/// The keyframes that [`spec_with_value_at`] makes other than they are: the one at
+/// `time` and, where their automatic Beziers follow it, those next to it. A script sets
+/// thousands one after the other, and with the whole attribute copied and written for
+/// each that took minutes. `None` where more than those can change, or what is written
+/// is not the attribute as it is now (another sublayer decides it, or none yet).
+fn changed_keys(
+    tx: &Transaction<'_>,
+    path: &PrimPath,
+    attr: &str,
+    time: Time,
+    value: &Value,
+) -> Option<Vec<(Time, Keyframe)>> {
+    use std::ops::Bound::{Excluded, Unbounded};
+    let stage = tx.stage();
+    let spec = query::attr_spec(stage, path, attr)?;
+    let own = stage.sublayer(tx.target())?.attr(path, attr)?;
+    if !std::ptr::eq(own, spec) || !spec.is_animated() || is_liquify_mesh(stage, path, attr) {
+        return None;
+    }
+    // An automatic Bezier goes by the keyframes on both sides of it, so those next to the
+    // one that is set by the ones after them.
+    let keys = &spec.keyframes;
+    let before = keys.range(..time).rev().take(2);
+    let after = keys.range((Excluded(time), Unbounded)).take(2);
+    let mut near: std::collections::BTreeMap<Time, Keyframe> =
+        before.chain(after).map(|(t, k)| (*t, k.clone())).collect();
+    // Roving ones move, all between two that do not.
+    if near.values().any(|k| k.flags.roving) {
+        return None;
+    }
+    let key = match keys.get(&time) {
+        Some(k) if k.flags.roving => return None,
+        Some(k) => Keyframe {
+            value: value.clone(),
+            ..k.clone()
+        },
+        None => new_key(attr, spec, value.clone()),
+    };
+    near.insert(time, key);
+    let auto = |k: &Keyframe| k.flags.temporal_auto_bezier || k.flags.spatial_auto_bezier;
+    // (One alone has nothing to go by.)
+    if near.len() > 1 && near.values().any(auto) {
+        let kind = bae_anim::schema::curve_kind(attr, spec);
+        near = bae_anim::edit::update_auto_values(&near, kind);
+    }
+    let next = |t: Option<(&Time, &Keyframe)>| t.map(|(t, _)| *t);
+    let first = next(near.range(..time).next_back()).unwrap_or(time);
+    let last = next(near.range((Excluded(time), Unbounded)).next()).unwrap_or(time);
+    let changed = |t: &Time, k: &Keyframe| *t == time || keys.get(t) != Some(k);
+    let near = near.into_iter().filter(|(t, _)| (first..=last).contains(t));
+    Some(near.filter(|(t, k)| changed(t, k)).collect())
 }
 
 /// What AE sets along with `attr` of `path`: Keylight's Screen Balance goes with

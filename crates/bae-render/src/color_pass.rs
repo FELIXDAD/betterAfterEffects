@@ -13,8 +13,8 @@
 use std::sync::Arc;
 
 use bae_color::{ColorTransform, GpuSnippet};
+use bae_gpu::BufferInit as _;
 use bae_gpu::wgpu;
-use bae_gpu::wgpu::util::DeviceExt;
 use parking_lot::Mutex;
 use rustc_hash::FxHashMap;
 
@@ -53,7 +53,7 @@ impl Prepared {
     pub(crate) fn new(device: &wgpu::Device, queue: &wgpu::Queue, t: &ColorTransform) -> Self {
         let snippet = t.to_wgsl(PREFIX);
         Prepared {
-            uniform: device.create_buffer_init(&wgpu::util::BufferInitDescriptor {
+            uniform: device.buffer_init(&wgpu::util::BufferInitDescriptor {
                 label: Some("bae-render.input-color"),
                 contents: &snippet.params_bytes(),
                 usage: wgpu::BufferUsages::UNIFORM,

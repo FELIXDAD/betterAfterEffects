@@ -13,7 +13,7 @@
 use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
 
-use crate::binary::{read_plugin, registers_itself};
+use crate::binary::{made_by_adobe, read_plugin, registers_itself};
 use crate::pipl::{CodeArch, PluginDescriptor, PluginKind};
 
 /// The architecture BAE runs on.
@@ -250,20 +250,93 @@ fn year_of(major: u32) -> u32 {
     }
 }
 
-/// The animation presets that come with the newest After Effects that has
-/// any (an uninstalled one can leave its folder behind): its name ("After
-/// Effects 2026") and its Presets folder.
-pub fn ae_presets() -> Option<(String, PathBuf)> {
-    presets_of(installed_ae())
+/// A folder After Effects has animation presets (`.ffx`) in.
+#[derive(Clone, Debug, PartialEq, Eq, PartialOrd, Ord)]
+pub struct PresetFolder {
+    /// "After Effects 2026".
+    pub app: String,
+    /// The folder.
+    pub path: PathBuf,
+    /// The user's own (`User Presets` in the documents), not those that come
+    /// with the program.
+    pub own: bool,
 }
 
-fn presets_of(installed: Vec<AfterEffects>) -> Option<(String, PathBuf)> {
-    installed.into_iter().rev().find_map(|ae| {
-        let folder = ae.app.join(INNER).join("Presets");
-        folder
-            .is_dir()
-            .then(|| (format!("After Effects {}", ae.year), folder))
-    })
+/// Where every After Effects of this machine has its animation presets, the
+/// newest first: the user's own, then those that come with it.
+pub fn ae_preset_folders() -> Vec<PresetFolder> {
+    let own = documents().into_iter().map(|d| d.join("Adobe"));
+    let mut own: Vec<_> = own.flat_map(|d| user_presets_in(&d)).collect();
+    own.sort();
+    let own = own.into_iter().rev().map(|(_, folder)| folder);
+    own.chain(presets_of(installed_ae())).collect()
+}
+
+/// The `Presets` folders of `installed`, the newest first (an uninstalled one
+/// can leave its folder behind).
+fn presets_of(installed: Vec<AfterEffects>) -> Vec<PresetFolder> {
+    let folders = installed.into_iter().rev().map(|ae| PresetFolder {
+        app: format!("After Effects {}", ae.year),
+        path: ae.app.join(INNER).join("Presets"),
+        own: false,
+    });
+    folders.filter(|f| f.path.is_dir()).collect()
+}
+
+/// The names After Effects gives the folder of the user's presets.
+const USER_PRESETS: [&str; 2] = ["User Presets", "用户预设"];
+
+/// The user's presets of every version in the folder `adobe` of the documents
+/// (`After Effects 2026/User Presets`, `After Effects CC 2019/…`), with what
+/// to sort the version by. That After Effects need not be there any more.
+fn user_presets_in(adobe: &Path) -> Vec<(Vec<u32>, PresetFolder)> {
+    let entries = std::fs::read_dir(adobe).into_iter().flatten().flatten();
+    let versions = entries.filter_map(|e| {
+        let app = e.file_name().into_string().ok()?;
+        let version = app.strip_prefix("After Effects")?.trim();
+        // "2026", "CC 2015.3", "CS6"; CS is before CC.
+        let number = version.trim_start_matches(|c: char| !c.is_ascii_digit());
+        let mut order = vec![u32::from(!version.starts_with("CS"))];
+        order.extend(number.split('.').filter_map(|n| n.parse::<u32>().ok()));
+        Some((order, app, e.path()))
+    });
+    let folders = versions.flat_map(|(order, app, path)| {
+        USER_PRESETS.map(|name| {
+            let (app, path) = (app.clone(), path.join(name));
+            (
+                order.clone(),
+                PresetFolder {
+                    app,
+                    path,
+                    own: true,
+                },
+            )
+        })
+    });
+    folders.filter(|(_, f)| f.path.is_dir()).collect()
+}
+
+/// The user's documents: where the system says they are, and on Windows where
+/// they were before they were moved or given to OneDrive (what After Effects
+/// wrote there stays).
+fn documents() -> Vec<PathBuf> {
+    let mut found: Vec<PathBuf> = bae_platform::dirs::documents_dir().into_iter().collect();
+    if cfg!(windows) {
+        let places = [
+            "USERPROFILE",
+            "OneDrive",
+            "OneDriveConsumer",
+            "OneDriveCommercial",
+        ];
+        let places = places.into_iter().filter_map(std::env::var_os);
+        found.extend(
+            places.flat_map(|place| ["Documents", "文档"].map(|name| Path::new(&place).join(name))),
+        );
+    }
+    // (The same folder by another name counts once.)
+    let mut seen = std::collections::HashSet::new();
+    found.retain(|d| d.canonicalize().is_ok_and(|real| seen.insert(real)));
+    found
 }
 
 fn is_plugin(path: &Path) -> bool {
@@ -373,16 +446,22 @@ impl From<Vec<Installed>> for Found {
     }
 }
 
-/// Whether a plug-in lies where After Effects has those it comes with. Two hundred effects of
-/// them have no PiPL either: BAE has these itself and need not ask them. (What others put into
-/// `Plug-ins`, or into a folder of theirs in there, does not lie in one of these.)
-fn adobes_own(path: &Path) -> bool {
+/// Whether a plug-in lies where After Effects has those it comes with: Adobe's, which BAE has
+/// itself, and some of others'. (People put more in there; the file says who made it.)
+fn with_adobes_own(path: &Path) -> bool {
     let own = ["Effects", "Extensions", "Format", "Keyframe"];
     let mut folders = path.ancestors().skip(1);
     folders.any(|f| {
         own.iter()
             .any(|name| f.ends_with(Path::new("Plug-ins").join(name)))
     })
+}
+
+/// Whether plug-in `path` is one that After Effects comes with and Adobe made. The name of an
+/// effect does not say it, and on macOS neither does the file's maker alone: both may be left
+/// from the sample of the SDK that somebody began with.
+pub fn is_adobes(path: &Path) -> bool {
+    with_adobes_own(path) && made_by_adobe(path)
 }
 
 /// The effects in `folders`, without running any.
@@ -410,12 +489,14 @@ pub fn scan(folders: &[PathBuf]) -> Found {
             continue;
         }
         let file = match read_plugin(&path) {
-            Ok(f) if f.effects.is_empty() && !adobes_own(&path) => {
+            // (Two hundred of Adobe's have no PiPL: they need not be asked.)
+            Ok(f) if f.effects.is_empty() && !(f.by_adobe && with_adobes_own(&path)) => {
                 match registers_itself(&path) {
                     Some(_) => {
                         let in_ae = adobe(&path);
                         unread.push((path, in_ae));
                     }
+                    None if with_adobes_own(&path) => {}
                     None => skipped.push(format!("{}: no PiPL", path.display())),
                 }
                 continue;
@@ -431,6 +512,7 @@ pub fn scan(folders: &[PathBuf]) -> Found {
                 continue;
             }
         };
+        let adobes = file.by_adobe && with_adobes_own(&path);
         for (i, d) in file.effects.into_iter().enumerate() {
             let name = d.match_name.as_str().to_owned();
             if d.kind == PluginKind::Aegp
@@ -440,7 +522,7 @@ pub fn scan(folders: &[PathBuf]) -> Found {
                 general.push(path.clone());
             }
             if d.kind != PluginKind::Effect
-                || (name.starts_with("ADBE ") && adobe(&path))
+                || (adobes && name.starts_with("ADBE "))
                 || bae_model::effect::left_out(&name).is_some()
             {
                 continue;
@@ -475,31 +557,58 @@ pub fn scan(folders: &[PathBuf]) -> Found {
 mod preset_tests {
     use super::*;
 
-    /// The newest After Effects with a Presets folder; one that was removed
-    /// but left its folder is passed over.
+    /// Every After Effects with a Presets folder, the newest first; one that
+    /// was removed but left its folder is passed over.
     #[test]
-    fn presets_come_from_the_newest_after_effects_that_has_them() {
-        let root = std::env::temp_dir().join(format!("bae-ae-presets-{}", std::process::id()));
-        let _ = std::fs::remove_dir_all(&root);
-        std::fs::create_dir_all(&root).unwrap();
-        assert_eq!(presets_of(ae_in(&root)), None);
+    fn presets_come_from_every_after_effects_that_has_them() {
+        let root = tempfile::tempdir().unwrap();
+        assert!(presets_of(ae_in(root.path())).is_empty());
         let inner = if cfg!(windows) {
             r"Support Files\Presets"
         } else {
             "Presets"
         };
         for (app, presets) in [("2025", true), ("2026", true), ("2027", false)] {
-            let app = root.join(format!("Adobe After Effects {app}"));
+            let app = root.path().join(format!("Adobe After Effects {app}"));
             std::fs::create_dir_all(if presets { app.join(inner) } else { app }).unwrap();
         }
+        let found = presets_of(ae_in(root.path())).into_iter();
+        let found: Vec<_> = found.map(|f| (f.app, f.path)).collect();
+        let of = |year: &str| {
+            let app = root.path().join(format!("Adobe After Effects {year}"));
+            (format!("After Effects {year}"), app.join(inner))
+        };
+        assert_eq!(found, [of("2026"), of("2025")]);
+    }
+
+    /// The user's own presets are in the documents, by version, under a name
+    /// in the language of the After Effects that made the folder.
+    #[test]
+    fn the_users_presets_are_found_for_every_version() {
+        let adobe = tempfile::tempdir().unwrap();
+        for folder in [
+            "After Effects CS6/User Presets",
+            "After Effects CC 2015.3/用户预设",
+            "After Effects 2026/User Presets",
+            "After Effects 2026/User Libraries",
+            "After Effects CC 2019/User Presets",
+            "After Effects/AE 项目 日志",
+            "Premiere Pro/User Presets",
+        ] {
+            std::fs::create_dir_all(adobe.path().join(folder)).unwrap();
+        }
+        let mut found = user_presets_in(adobe.path());
+        found.sort();
+        let found: Vec<_> = found.iter().rev().map(|(_, f)| f.app.as_str()).collect();
         assert_eq!(
-            presets_of(ae_in(&root)),
-            Some((
-                "After Effects 2026".to_owned(),
-                root.join("Adobe After Effects 2026").join(inner)
-            ))
+            found,
+            [
+                "After Effects 2026",
+                "After Effects CC 2019",
+                "After Effects CC 2015.3",
+                "After Effects CS6"
+            ]
         );
-        std::fs::remove_dir_all(&root).unwrap();
     }
 
     /// Installed elsewhere its folder can have any name; the version says the year.
@@ -524,6 +633,7 @@ mod folder_tests {
     use super::*;
 
     /// A plug-in file of this system, empty.
+    #[cfg(any(windows, target_os = "macos"))]
     fn put(path: PathBuf) -> PathBuf {
         if cfg!(windows) {
             let path = path.with_extension("aex");
@@ -602,7 +712,7 @@ mod folder_tests {
             ("Effects/deeper/Levels.aex", true),
             ("Format/MP4.aex", true),
         ] {
-            assert_eq!(adobes_own(&plug_ins.join(file)), own, "{file}");
+            assert_eq!(with_adobes_own(&plug_ins.join(file)), own, "{file}");
         }
     }
 
@@ -649,6 +759,71 @@ mod cineware_tests {
         ] {
             assert_eq!(is_cineware(Path::new(file)), is, "{file}");
         }
+    }
+}
+
+#[cfg(all(test, any(windows, target_os = "macos")))]
+mod adobe_tests {
+    use super::*;
+    use crate::testing;
+
+    /// Puts an effect named `match_name` at `path` (without what the file's name ends with),
+    /// which Adobe made or somebody else.
+    fn put(path: &Path, match_name: &str, by_adobe: bool) {
+        let name = testing::pascal_bytes(match_name);
+        #[cfg(windows)]
+        {
+            let pipl = testing::pipl_props_windows(&[
+                (b"kind", b"TKFe".to_vec()),
+                (b"8664", b"EffectMain\0".to_vec()),
+                (b"eMNA", name),
+            ]);
+            let company = if by_adobe { "Adobe" } else { "Somebody" };
+            let resources = [("PIPL", pipl), ("#16", testing::version_resource(company))];
+            std::fs::create_dir_all(path.parent().unwrap()).unwrap();
+            std::fs::write(path.with_extension("aex"), testing::dll(&resources)).unwrap();
+        }
+        #[cfg(target_os = "macos")]
+        {
+            let path = path.with_extension("plugin");
+            let main = testing::pascal_bytes("EffectMain");
+            let pipl = testing::pipl_props(&[
+                (b"kind", b"eFKT".to_vec()),
+                (b"mi64", main.clone()),
+                (b"ma64", main),
+                (b"eMNA", name),
+            ]);
+            testing::bundle(&path, &pipl);
+            let company = if by_adobe { "adobe" } else { "somebody" };
+            let plist = format!("<string>com.{company}.AfterEffects.Effect</string>");
+            std::fs::write(path.join("Contents/Info.plist"), plist).unwrap();
+        }
+    }
+
+    /// An effect that began as one of the SDK's samples has a name like Adobe's own. It is in
+    /// BAE wherever it was put, Adobe's own are not: BAE has these itself.
+    #[test]
+    fn a_name_like_adobes_does_not_hide_an_effect() {
+        let root = tempfile::tempdir().unwrap();
+        let ae = root.path().join("Adobe After Effects 2026");
+        let plug_ins = match cfg!(windows) {
+            true => ae.join("Support Files").join("Plug-ins"),
+            false => ae.join("Plug-ins"),
+        };
+        put(&plug_ins.join("Checkout"), "ADBE Checkout", false);
+        put(&plug_ins.join("Somebody/Shadow"), "ADBE Shadow", false);
+        put(&plug_ins.join("Effects/Skeleton"), "ADBE Skeleton", false);
+        put(&plug_ins.join("Effects/Curves"), "ADBE CurvesCustom", true);
+        let found = scan(std::slice::from_ref(&plug_ins));
+        let names = |found: &Found| -> Vec<String> {
+            let name = |e: &Installed| e.descriptor.match_name.as_str().to_owned();
+            found.effects.iter().map(name).collect()
+        };
+        assert_eq!(
+            names(&found),
+            ["ADBE Checkout", "ADBE Shadow", "ADBE Skeleton"]
+        );
+        assert!(found.skipped.is_empty(), "{:?}", found.skipped);
     }
 }
 

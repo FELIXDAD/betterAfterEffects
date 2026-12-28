@@ -1351,6 +1351,17 @@
       value: { type: "string", value: JSON.stringify(list) } } });
     return this;
   };
+  // How much of its layer an effect's layer parameter reads: 1 its source, 2 with its
+  // masks, 3 with its masks and effects (the menu beside it in Effect Controls).
+  // BAE's own: After Effects' scripts cannot reach that menu.
+  Object.defineProperty(Property.prototype, "layerSource", {
+    configurable: true,
+    get: function () {
+      var n = H("layerSource", { path: this._p, attr: this._a });
+      return n === null ? undefined : n;
+    },
+    set: function (n) { H("layerSource", { path: this._p, attr: this._a, value: Number(n) }); },
+  });
   Property.prototype.keyLabel = function (i) { return keyData(this, i).label; };
   Property.prototype.setLabelAtKey = function (i, label) { editKey(this, i, { label: Number(label) }); };
   Property.prototype.isInterpolationTypeValid = function (type) {

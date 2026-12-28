@@ -20,7 +20,7 @@
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Arc, OnceLock};
 
-use bae_gpu::wgpu::util::DeviceExt as _;
+use bae_gpu::BufferInit as _;
 use bae_gpu::{GpuContext, GpuError, transfer, wgpu};
 
 use crate::Orientation;
@@ -1311,7 +1311,7 @@ impl MediaGpu {
             sub_y: sub[1],
         };
         let device = self.ctx.device();
-        let uniform = device.create_buffer_init(&wgpu::util::BufferInitDescriptor {
+        let uniform = device.buffer_init(&wgpu::util::BufferInitDescriptor {
             label: Some("bae.media.yuv.params"),
             contents: bytemuck::bytes_of(&params),
             usage: wgpu::BufferUsages::UNIFORM,
@@ -1433,7 +1433,7 @@ impl MediaGpu {
             matte: pass.matte,
         };
         let device = self.ctx.device();
-        let uniform = device.create_buffer_init(&wgpu::util::BufferInitDescriptor {
+        let uniform = device.buffer_init(&wgpu::util::BufferInitDescriptor {
             label: Some("bae.media.convert.params"),
             contents: bytemuck::bytes_of(&params),
             usage: wgpu::BufferUsages::UNIFORM,

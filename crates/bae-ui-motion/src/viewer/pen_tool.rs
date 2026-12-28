@@ -180,7 +180,8 @@ fn path_prim_of_group(stage: &bae_model::Stage, group: &PrimPath) -> Option<Prim
 }
 
 /// Pen-group input for one viewer frame. `tool` is the tool in effect (the Pen
-/// with Cmd/Ctrl held is the Selection tool and never gets here).
+/// with Cmd/Ctrl held is the Selection tool and never gets here). `on`: the layer of
+/// a Layer panel, whose masks these are.
 #[allow(clippy::too_many_arguments)]
 pub(super) fn frame(
     state: &mut PenState,
@@ -193,11 +194,15 @@ pub(super) fn frame(
     view: &View,
     tool: Tool,
     painter: &Painter,
+    on: Option<&PrimPath>,
 ) -> Option<PenCursor> {
     let stage = cx.stage;
     let tools = crate::tools::shared(cx.resources);
     let current = tools.lock().current();
-    let selected = session.lock().selected_layers.clone();
+    let selected = match on {
+        Some(layer) => vec![layer.clone()],
+        None => session.lock().selected_layers.clone(),
+    };
     let press_taken = std::mem::take(&mut state.press_taken);
     if let Some(path) = sync_open_path(state, stage, info, current, &selected) {
         super::select_tool::target_path(stage, &mut session.lock(), &path);
@@ -211,7 +216,7 @@ pub(super) fn frame(
     }
     let options = tools.lock().options.clone();
     let prefs = super::prefs::ViewerPrefs::current(cx.resources);
-    let paths = if session.lock().view_options.paths {
+    let paths = if on.is_some() || session.lock().view_options.paths {
         overlay::editable_paths(stage, comp, &selected, Some(prefs), Some(view))
     } else {
         Vec::new()
@@ -257,7 +262,7 @@ pub(super) fn frame(
         match (acting, path_hit) {
             (Tool::Pen, _) => {
                 session.lock().stop();
-                start_vertex(state, cx, session, info, comp, view, pos, shift);
+                start_vertex(state, cx, session, info, comp, view, pos, shift, on);
             }
             (Tool::AddVertex, Some(PathHit::Segment { path, segment, t })) => {
                 let p = &paths[path];
@@ -479,6 +484,7 @@ fn start_vertex(
     view: &View,
     pos: Pos2,
     shift: bool,
+    on: Option<&PrimPath>,
 ) {
     let mut at = view.to_comp(pos);
     if let Some(d) = state.drawing.as_mut() {
@@ -510,7 +516,10 @@ fn start_vertex(
     let tools = crate::tools::shared(cx.resources);
     let mask = tools.lock().options.creates_mask;
     let selected = session.lock().selected_layers.clone();
-    let target = Target::of(cx.stage, &info.path, &selected, mask);
+    let target = match on {
+        Some(layer) => Target::Mask(layer.clone()),
+        None => Target::of(cx.stage, &info.path, &selected, mask),
+    };
     let to_comp = shape_tool::target_matrix(info, comp, &target, view);
     let color = shape_tool::preview_color(cx, &target, info, session.lock().info.color);
     let center_new_anchor = matches!(target, Target::NewLayer)

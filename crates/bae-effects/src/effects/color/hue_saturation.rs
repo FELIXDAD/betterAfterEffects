@@ -418,7 +418,7 @@ mod tests {
         stored.values[1] = [90.0, -50.0, 20.0];
         let data = stored.to_bytes();
         assert_eq!(ChannelRange::from_bytes(&data), Some(stored.clone()));
-        let bytes = Value::Bytes(data);
+        let bytes = Value::Bytes(data.into());
         let (data, shown) = ChannelRange::switch(Some(&bytes), 0, [10.0, 0.0, 5.0], 1);
         assert_eq!(shown, [90.0, -50.0, 20.0]);
         // The data becomes AE's 45 numbers.

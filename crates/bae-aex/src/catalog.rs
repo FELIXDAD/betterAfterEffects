@@ -522,11 +522,7 @@ fn register_known(
     cache.general = general.into_iter().map(|(_, path, f)| (path, f)).collect();
     for (path, in_ae) in unread {
         match says_itself(&path, in_ae, &mut cache, &describe) {
-            // (BAE has Adobe's own effects itself.)
-            Ok(effects) => found.extend(
-                (effects.into_iter())
-                    .filter(|e| !(in_ae && e.descriptor.match_name.as_str().starts_with("ADBE "))),
-            ),
+            Ok(effects) => found.extend(effects),
             Err(e) => done.problems.push(e),
         }
     }

@@ -20,6 +20,7 @@
   var callbacks = {};
   var nextCallback = 1;
   var listeners = Object.create(null);
+  var told = Object.create(null);
   var vulcanEvent = "bae.cep.vulcan";
   var environment = BAE.hostEnvironment;
   var title = BAE.title;
@@ -101,6 +102,14 @@
       if (contextCallback) {
         contextCallback(id);
       }
+    },
+    // The page called what BAE has not: once for each name.
+    missing: function (name) {
+      if (told[name]) {
+        return;
+      }
+      told[name] = true;
+      post({ op: "pageError", message: "BAE has no " + name + ", which the page called" });
     },
   };
 
@@ -306,7 +315,7 @@
       scaleHandler = typeof handler === "function" ? handler : null;
     },
     getNetworkPreferences: function () {
-      return JSON.stringify({});
+      return JSON.stringify({ isAppOnline: true, isUserOnline: true, isAdminOnline: true });
     },
     getCurrentImsUserId: function () {
       return "";
@@ -389,6 +398,7 @@
           post({ op: "title", title: title });
           return "";
         default:
+          window.__bae_cep.missing("invokeSync(\"" + command + "\")");
           return "";
       }
     },
@@ -405,11 +415,28 @@
         post({ op: "contextMenu", menu: String(data), json: command === "setContextMenuByJSON" });
         return;
       }
+      window.__bae_cep.missing("invokeAsync(\"" + command + "\")");
       if (typeof callback === "function") {
         setTimeout(function () {
           callback("");
         }, 0);
       }
     },
+    // The system's own certificates decide, and the page is not asked.
+    registerInvalidCertificateCallback: function () {},
+    // AE's look follows its page by itself; BAE's pages hear of it in an event.
+    autoThemeColorChange: function () {},
+    analyticsLogging: function () {},
+    loadSnapshot: function () {},
   };
+  // Nobody is signed in to Adobe here: what asks for the account gets no answer.
+  [
+    "imsConnect", "imsDisconnect", "imsFetchAccessToken", "imsFetchAccounts", "imsSetProxyCredentials",
+    "nglImsFetchAccessToken", "nglImsFetchProfile", "showAAM",
+  ].forEach(function (name) {
+    window.__adobe_cep__[name] = function () {
+      window.__bae_cep.missing("__adobe_cep__." + name);
+      return "";
+    };
+  });
 })(BAE_CONSTANTS);

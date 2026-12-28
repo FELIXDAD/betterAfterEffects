@@ -912,9 +912,9 @@ impl FastEnv<'_, '_, '_> {
     }
 }
 
-/// The keyframes of a layer's property as an expression counts them: in the order
-/// they come in the comp, which a negative stretch turns around. One is found without
-/// the others: sound turned into keyframes has one for every frame.
+/// The keyframes of a layer's property as an expression counts them: in the layer's
+/// order, which on one with a negative stretch is the comp's from its end (AE 26.2.1).
+/// One is found without the others: sound turned into keyframes has one for every frame.
 struct CompKeys<'a> {
     curve: &'a Curve,
     timing: &'a crate::LayerTiming,
@@ -922,10 +922,6 @@ struct CompKeys<'a> {
 
 impl<'a> CompKeys<'a> {
     fn get(&self, index: usize) -> Option<(Time, &'a Value)> {
-        let index = match self.timing.stretch < 0.0 {
-            true => self.curve.len().checked_sub(index + 1)?,
-            false => index,
-        };
         let (t, v) = self.curve.key(index)?;
         Some((self.timing.comp_time(t), v))
     }
@@ -939,15 +935,20 @@ impl<'a> CompKeys<'a> {
         let (mut from, mut to) = (0, self.curve.len());
         while from < to {
             let middle = from + (to - from) / 2;
-            if at(middle) < t {
+            let passed = match self.timing.stretch < 0.0 {
+                true => at(middle) > t,
+                false => at(middle) < t,
+            };
+            if passed {
                 from = middle + 1;
             } else {
                 to = middle;
             }
         }
-        // `from` is the first that is not before `t`.
+        // `from` is the first that does not come before `t` in the layer.
+        let off = |i: usize| (at(i) - t).abs();
         match from.checked_sub(1) {
-            Some(before) if t - at(before) <= at(from) - t => Some(before),
+            Some(before) if off(before) <= off(from) => Some(before),
             _ => Some(from),
         }
     }
@@ -3631,15 +3632,9 @@ fn install_host<'js>(ctx: &Ctx<'js>) -> rquickjs::Result<()> {
                     .filter(|p| !matches!(p, crate::eval::Prop::Expr(_)))
                     .and_then(|_| layer.share(path, &attr));
                 if let Some(curve) = prop.and_then(|p| p.curve()) {
-                    let mut samples: Vec<_> = curve
-                        .keys()
-                        .map(|(t, v)| {
-                            let v = share.map_or_else(|| v.clone(), |s| s.shown(v.clone()));
-                            (layer.timing.comp_time(t), v)
-                        })
-                        .collect();
-                    samples.sort_by_key(|(t, _)| *t);
-                    for (i, (t, v)) in samples.into_iter().enumerate() {
+                    for (i, (t, v)) in curve.keys().enumerate() {
+                        let v = share.map_or_else(|| v.clone(), |s| s.shown(v.clone()));
+                        let t = layer.timing.comp_time(t);
                         keys.set(i, key_object(&ctx, layer, (path, &attr), t, &v)?)?;
                     }
                 }

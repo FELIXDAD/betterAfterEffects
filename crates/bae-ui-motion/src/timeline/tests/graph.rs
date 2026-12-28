@@ -380,6 +380,11 @@ fn clicks_marquee_and_alt_click_select_keys() {
     let p1 = key_pos(&mut tl, &k1, 0);
     h.click(&mut tl, p1, Modifiers::NONE);
     assert_eq!(h.session().lock().selected_keys, vec![k1.clone()]);
+    // With Shift or Cmd/Ctrl a click on empty graph space changes nothing (AE 26).
+    for mods in [Modifiers::SHIFT, cmd()] {
+        h.click(&mut tl, pos2(p1.x + 150.0, 120.0), mods);
+        assert_eq!(h.session().lock().selected_keys, vec![k1.clone()]);
+    }
     // Clicking empty graph space deselects.
     h.click(&mut tl, pos2(p1.x + 150.0, 120.0), Modifiers::NONE);
     assert!(h.session().lock().selected_keys.is_empty());
@@ -537,7 +542,7 @@ fn graph_editor_set_and_show_properties() {
         .insert(h.layer.clone(), crate::session::Reveal::Animated);
     h.frame(&mut tl, Vec::new(), Modifiers::NONE);
     let row_y = 34.0 + 20.0 + 19.0 + 9.5;
-    h.click(&mut tl, pos2(124.0 + 14.0 - 8.0, row_y), Modifiers::NONE);
+    h.click(&mut tl, pos2(133.0 + 14.0 + 22.0, row_y), Modifiers::NONE);
     assert_eq!(
         h.session().lock().graph_set,
         vec![(h.layer.clone(), ROT.to_owned())]

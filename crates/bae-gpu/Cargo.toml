@@ -39,8 +39,8 @@ libc.workspace = true
 wgpu-hal = { workspace = true, features = ["dx12"] }
 # `windows::core::Interface::as_raw` for D3D12 handles (same 0.62 line as wgpu-hal).
 # Also the warm-up thread priority (`warm_up::lower_priority`) and the device
-# removed reason (`GpuContext::removed_reason`).
-windows = { workspace = true, features = ["Win32_Foundation", "Win32_Graphics_Direct3D12", "Win32_Graphics_Dxgi_Common", "Win32_System_Threading"] }
+# removed reason (`GpuContext::removed_reason`), and the display a window is on (`display`).
+windows = { workspace = true, features = ["Win32_Devices_Display", "Win32_Foundation", "Win32_Graphics_Direct3D12", "Win32_Graphics_Dxgi_Common", "Win32_Graphics_Gdi", "Win32_System_Threading"] }
 
 [target.'cfg(not(any(target_vendor = "apple", windows)))'.dependencies]
 wgpu-hal.workspace = true

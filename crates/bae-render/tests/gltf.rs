@@ -938,13 +938,15 @@ mod bright_edge {
         };
         let frame = r.render_frame(&comp, &req).unwrap();
         assert!(!frame.incomplete && frame.warnings.is_empty());
-        output.submit(
-            &mut r,
-            &frame,
-            OutputAlpha::Over([0.; 3]),
-            ReadbackFormat::Rgba16Float,
-            0,
-        );
+        output
+            .submit(
+                &mut r,
+                &frame,
+                OutputAlpha::Over([0.; 3]),
+                ReadbackFormat::Rgba16Float,
+                0,
+            )
+            .unwrap();
         let picture = output.wait_next().unwrap().unwrap();
         Some(CpuFrame {
             width: w,

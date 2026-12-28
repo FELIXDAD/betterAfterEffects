@@ -4,12 +4,14 @@ use bae_render::{
     camera::{Camera, Projection},
 };
 
-/// The comp's camera. A 3D layer has AE's default one when the comp has none; `None`: a 2D
-/// layer then, for which an effect has a view of its own.
+/// The comp's camera. A 3D layer has the comp's default one when no camera layer is on; `None`:
+/// a 2D layer then, for which an effect has a view of its own.
 pub(crate) fn camera(p: &EffectParams<'_>) -> Option<Camera> {
     let scene = p.scene?;
     let [width, height] = scene.size;
-    (scene.camera).or_else(|| p.layer_3d.then(|| Camera::default_for(width, height, 1.0)))
+    let default =
+        || (scene.default_camera).unwrap_or_else(|| Camera::default_for(width, height, 1.0));
+    (scene.camera).or_else(|| p.layer_3d.then(default))
 }
 
 /// Its axes (right, down, away), each with where it stands along that axis of the comp from

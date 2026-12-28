@@ -56,6 +56,8 @@ pub(crate) struct Face {
     /// Of those that are not in `widths`.
     width: f64,
     pub vertical: Option<Down>,
+    /// How far down and up from the line its letters go, as the file says; for one em.
+    pub reach: [f64; 2],
     known: RefCell<HashMap<u32, Rc<BezPath>>>,
 }
 
@@ -116,6 +118,7 @@ impl Face {
             widths: HashMap::new(),
             width: 0.0,
             vertical: None,
+            reach: [-0.25, 0.75],
             known: RefCell::default(),
         };
         match pdf.dict_get(&font, b"Subtype").as_name() {
@@ -126,6 +129,15 @@ impl Face {
         Some(face)
     }
 
+    fn set_reach(&mut self, pdf: &PdfFile<'_>, descriptor: &Dict) {
+        let number = |key: &[u8]| pdf.dict_get(descriptor, key).as_f64();
+        if let (Some(down), Some(up)) = (number(b"Descent"), number(b"Ascent"))
+            && up > down
+        {
+            self.reach = [down / 1000.0, up / 1000.0];
+        }
+    }
+
     /// Whether its letters are in the file.
     pub fn is_there(&self) -> bool {
         !matches!(self.program, Program::None)
@@ -134,6 +146,7 @@ impl Face {
     fn simple(&mut self, pdf: &PdfFile<'_>, font: &Dict) {
         let descriptor = pdf.dict_get(font, b"FontDescriptor");
         let descriptor = descriptor.as_dict().cloned().unwrap_or_default();
+        self.set_reach(pdf, &descriptor);
         self.program = program(pdf, &descriptor);
         self.simple_widths(pdf, font, 0.001);
         self.width = pdf
@@ -195,7 +208,9 @@ impl Face {
             return;
         };
         let descriptor = pdf.dict_get(within, b"FontDescriptor");
-        self.program = program(pdf, descriptor.as_dict().unwrap_or(&Dict::default()));
+        let descriptor = descriptor.as_dict().cloned().unwrap_or_default();
+        self.set_reach(pdf, &descriptor);
+        self.program = program(pdf, &descriptor);
         let glyphs = match pdf.dict_get(within, b"CIDToGIDMap") {
             s @ Obj::Stream(_) => pdf.stream_data(&s).ok(),
             _ => None,

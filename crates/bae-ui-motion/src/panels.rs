@@ -603,6 +603,7 @@ impl EffectControlsPanel {
         // pointer (AE 26 marks nothing else); a drop applies it to the layer
         // shown.
         let area = ui.max_rect();
+        crate::import::drop_presets(ui);
         // Effects of this layer dragged here reorder (their headers and the
         // space below take them); others are applied or copied to it.
         if let Some(fx) = egui::DragAndDrop::payload::<crate::effects::EffectDrag>(ui.ctx())
@@ -610,7 +611,7 @@ impl EffectControlsPanel {
             && ui.rect_contains_pointer(area)
         {
             crate::drag_feedback::accept(ui.ctx());
-            if ui.input(|i| i.pointer.primary_released()) {
+            if crate::drag_feedback::released(ui.ctx()) {
                 crate::effects::drop_on(cx, std::slice::from_ref(&layer), &fx);
             }
         }
@@ -1041,6 +1042,7 @@ pub(crate) const ZH: &[(&str, &str)] = &[
     ("Path...", "路径..."),
     ("Contents", "内容"),
     ("Masks", "蒙版"),
+    ("Effects & Masks", "效果和蒙版"),
     ("Effects", "效果"),
     ("Anchor Point", "锚点"),
     ("Position", "位置"),

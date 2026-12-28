@@ -4804,10 +4804,14 @@ fn expression_errors_reach_the_session_banner_and_timeline() {
         "{text}"
     );
     // The timeline draws the row with its warning (no invocations).
-    h.session()
-        .lock()
-        .reveal
-        .insert(shape.clone(), crate::session::Reveal::Animated);
+    {
+        let session = h.session();
+        let mut s = session.lock();
+        s.reveal
+            .insert(shape.clone(), crate::session::Reveal::Animated);
+        s.open_expressions
+            .insert((shape.clone(), "transform:rotation".to_owned()));
+    }
     assert!(
         h.frame("timeline", &mut tl, Vec::new())
             .invocations
@@ -6649,12 +6653,20 @@ fn help_items_open_their_pages_without_launching_in_tests() {
     let mut viewer = CompositionViewer::new(None);
     let mut items: Vec<(&str, String)> = crate::actions::HELP_DOC_PAGES
         .iter()
-        .map(|(id, page)| (*id, format!("{}{page}", crate::actions::DOCS_URL)))
+        .map(|(id, page)| (*id, bae_platform::links::docs(page)))
         .collect();
     items.push((
         crate::actions::ids::FEEDBACK,
-        crate::actions::FEEDBACK_URL.to_owned(),
+        crate::actions::problem_report(&h.resources),
     ));
+    // (A report says these three, and nothing of who and where.)
+    let report = &items.last().unwrap().1;
+    for part in ["/issues/new?body=", bae_platform::VERSION] {
+        assert!(report.contains(part), "{report}");
+    }
+    let home = bae_platform::dirs::home_dir().unwrap();
+    let user = home.file_name().unwrap().to_string_lossy();
+    assert!(!report.contains(&*user), "{report}");
     for (id, url) in items {
         h.action(&mut viewer, Invocation::new(id));
         let launched = bae_platform::take_launches();

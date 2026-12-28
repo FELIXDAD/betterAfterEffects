@@ -596,6 +596,68 @@ unsafe extern "C" fn fill_out(world: ae::AEGP_WorldH, pf: *mut ae::PF_EffectWorl
     }
 }
 
+/// AEGP_FastBlur: AE's own blur, all of the picture and what is around it, nothing.
+unsafe extern "C" fn fast_blur(
+    radius: ae::A_FpLong,
+    mode: ae::PF_ModeFlags,
+    quality: ae::PF_Quality,
+    world: ae::AEGP_WorldH,
+) -> ae::A_Err {
+    let straight = mode as i32 & ae::PF_MF_Alpha_STRAIGHT as i32 != 0;
+    let draft = quality as i32 == ae::PF_Quality_LO as i32;
+    // SAFETY: a world.
+    unsafe { crate::host::blur_all(radius, straight, draft, world.cast()) }
+}
+
+/// AEGP_NewPlatformWorld: a world as those of AEGP_New, but known by another handle: the
+/// address of its pointer.
+unsafe extern "C" fn new_platform_world(
+    id: ae::AEGP_PluginID,
+    ty: ae::AEGP_WorldType,
+    width: ae::A_long,
+    height: ae::A_long,
+    out: *mut ae::AEGP_PlatformWorldH,
+) -> ae::A_Err {
+    let mut world = std::ptr::null_mut();
+    // SAFETY: the plug-in's out value; `world` is a local.
+    unsafe {
+        let Some(out) = fresh(out) else {
+            return bad();
+        };
+        let err = new_world(id, ty, width, height, &mut world);
+        if err == ok() {
+            *out = Box::into_raw(Box::new(world)).cast();
+        }
+        err
+    }
+}
+
+/// AEGP_DisposePlatformWorld: its pixels stay while a reference has them.
+unsafe extern "C" fn dispose_platform_world(platform: ae::AEGP_PlatformWorldH) -> ae::A_Err {
+    if platform.is_null() {
+        return bad();
+    }
+    // SAFETY: a box from `new_platform_world`, disposed of once.
+    unsafe { dispose_world(*Box::from_raw(platform.cast::<ae::AEGP_WorldH>())) }
+}
+
+/// AEGP_NewReferenceFromPlatformWorld: a world of the same pixels.
+unsafe extern "C" fn reference(
+    _: ae::AEGP_PluginID,
+    platform: ae::AEGP_PlatformWorldH,
+    out: *mut ae::AEGP_WorldH,
+) -> ae::A_Err {
+    // SAFETY: a box from `new_platform_world`; the plug-in's out value.
+    unsafe {
+        let world = platform.cast::<ae::AEGP_WorldH>().as_ref();
+        let (Some(world), Some(out)) = (world.and_then(|w| world_ref(*w)), fresh(out)) else {
+            return bad();
+        };
+        *out = Box::into_raw(Box::new(crate::host::share_world(world))).cast();
+    }
+    ok()
+}
+
 // ---------------------------------------------------------------- tables
 
 type NewFromLayer = unsafe extern "C" fn(
@@ -725,6 +787,25 @@ type GetType = unsafe extern "C" fn(ae::AEGP_WorldH, *mut ae::AEGP_WorldType) ->
 type GetSize = unsafe extern "C" fn(ae::AEGP_WorldH, *mut ae::A_long, *mut ae::A_long) -> ae::A_Err;
 type GetRowBytes = unsafe extern "C" fn(ae::AEGP_WorldH, *mut ae::A_u_long) -> ae::A_Err;
 type BaseAddr = unsafe extern "C" fn(ae::AEGP_WorldH, *mut *mut std::ffi::c_void) -> ae::A_Err;
+type NewPlatformWorld = unsafe extern "C" fn(
+    ae::AEGP_PluginID,
+    ae::AEGP_WorldType,
+    ae::A_long,
+    ae::A_long,
+    *mut ae::AEGP_PlatformWorldH,
+) -> ae::A_Err;
+type DisposePlatformWorld = unsafe extern "C" fn(ae::AEGP_PlatformWorldH) -> ae::A_Err;
+type Reference = unsafe extern "C" fn(
+    ae::AEGP_PluginID,
+    ae::AEGP_PlatformWorldH,
+    *mut ae::AEGP_WorldH,
+) -> ae::A_Err;
+type FastBlur = unsafe extern "C" fn(
+    ae::A_FpLong,
+    ae::PF_ModeFlags,
+    ae::PF_Quality,
+    ae::AEGP_WorldH,
+) -> ae::A_Err;
 type FillOut = unsafe extern "C" fn(ae::AEGP_WorldH, *mut ae::PF_EffectWorld) -> ae::A_Err;
 
 /// The World suite: version 3 added GetBaseAddr32 after GetBaseAddr16.
@@ -739,10 +820,19 @@ fn world_table(version: u32) -> [Stub; STUB_SLOTS] {
         (5, slot!(base_addr::<ARGB32>, BaseAddr)),
         (6, slot!(base_addr::<ARGB64>, BaseAddr)),
         (7 + float, slot!(fill_out, FillOut)),
+        (8 + float, slot!(fast_blur, FastBlur)),
     ];
     if float == 1 {
         slots.push((7, slot!(base_addr::<ARGB128>, BaseAddr)));
     }
+    slots.extend([
+        (9 + float, slot!(new_platform_world, NewPlatformWorld)),
+        (
+            10 + float,
+            slot!(dispose_platform_world, DisposePlatformWorld),
+        ),
+        (11 + float, slot!(reference, Reference)),
+    ]);
     table(stubs_of(ae::kAEGPWorldSuite), &slots)
 }
 

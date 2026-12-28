@@ -35,6 +35,7 @@ fn environment_of(
         projection: glam::DMat3::IDENTITY,
         light: None,
         camera,
+        default_camera: None,
         size: [640, 360],
         placement: glam::DAffine2::IDENTITY,
         layer_light: None,
@@ -174,6 +175,7 @@ fn cylinders_and_balls_are_seen_by_the_comp_s_camera() {
             projection: glam::DMat3::IDENTITY,
             light: None,
             camera,
+            default_camera: None,
             size: [640, 360],
             placement: glam::DAffine2::from_translation(glam::DVec2::new(380., 220.)),
             layer_light: None,
@@ -375,7 +377,7 @@ fn camera_points_render_the_selected_observations_into_the_image() {
             F32,
             fx,
             vec![
-                (DISPLAY_POINTS, Value::Bytes(rows.clone())),
+                (DISPLAY_POINTS, Value::Bytes(rows.clone().into())),
                 (406, Value::Bool(enabled)),
                 (405, Value::Int(mode)),
             ],
@@ -426,7 +428,7 @@ fn camera_points_over_each_other_keep_their_order() {
         F32,
         builtin("ADBE 3D Tracker"),
         vec![
-            (DISPLAY_POINTS, Value::Bytes(rows)),
+            (DISPLAY_POINTS, Value::Bytes(rows.into())),
             (406, Value::Bool(true)),
             (405, Value::Int(1)),
         ],

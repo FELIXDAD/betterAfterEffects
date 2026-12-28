@@ -7,6 +7,7 @@ pub mod copies;
 pub mod file_error;
 pub mod files;
 pub mod prefs;
+pub mod view;
 mod zh;
 
 pub use bae_import as import;

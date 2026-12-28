@@ -192,11 +192,11 @@ fn space_of(extended: ExtendedDisplay) -> ColorSpace {
 
 static EXTENDED: Mutex<Option<ExtendedDisplay>> = Mutex::new(None);
 
-/// The shell's window is in the display's extended range (`Some`) or SDR:
+/// A window of the shell is in its display's extended range (`Some`) or all are in SDR:
 /// viewers then render float frames in that space
-/// ([`bae_render::Renderer::set_extended_output`]).
-pub(crate) fn set_extended_display(space: Option<ExtendedDisplay>) {
-    *EXTENDED.lock().unwrap() = space;
+/// ([`bae_render::Renderer::set_extended_output`]). Whether that is new.
+pub(crate) fn set_extended_display(space: Option<ExtendedDisplay>) -> bool {
+    std::mem::replace(&mut *EXTENDED.lock().unwrap(), space) != space
 }
 
 /// The window's extended space, `None` in SDR.
@@ -321,6 +321,47 @@ pub(crate) fn current_extended() -> Option<Current> {
 /// The current transform and its key (0 before any viewer computed one).
 pub(crate) fn current() -> Current {
     cell().lock().unwrap().clone()
+}
+
+/// The viewers' colors are everybody's, also those of the tests that run at the same time:
+/// one that changes them does it alone, one that looks at pictures while they stay.
+#[cfg(test)]
+pub(crate) mod testing {
+    use std::cell::RefCell;
+    use std::rc::{Rc, Weak};
+    use std::sync::{PoisonError, RwLock, RwLockReadGuard, RwLockWriteGuard};
+
+    static TURN: RwLock<()> = RwLock::new(());
+
+    /// Until it is dropped; then the numbers are shown as they are again.
+    #[must_use]
+    pub(crate) struct Changes(#[expect(dead_code, reason = "held")] RwLockWriteGuard<'static, ()>);
+
+    impl Drop for Changes {
+        fn drop(&mut self) {
+            *super::cell().lock().unwrap_or_else(PoisonError::into_inner) = (0, None);
+        }
+    }
+
+    pub(crate) fn changes() -> Changes {
+        Changes(TURN.write().unwrap_or_else(PoisonError::into_inner))
+    }
+
+    pub(crate) type Stay = Rc<RwLockReadGuard<'static, ()>>;
+
+    /// Until all that this thread has of them are dropped.
+    pub(crate) fn stay() -> Stay {
+        thread_local! {
+            static HELD: RefCell<Weak<RwLockReadGuard<'static, ()>>> = const { RefCell::new(Weak::new()) };
+        }
+        HELD.with_borrow_mut(|held| {
+            held.upgrade().unwrap_or_else(|| {
+                let now = Rc::new(TURN.read().unwrap_or_else(PoisonError::into_inner));
+                *held = Rc::downgrade(&now);
+                now
+            })
+        })
+    }
 }
 
 #[cfg(test)]

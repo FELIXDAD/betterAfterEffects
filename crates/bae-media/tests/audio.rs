@@ -493,3 +493,89 @@ fn sound_that_loops_goes_on_at_the_next_sample() {
         assert!(steps(10_000..heard.len()) < usual * 1.01, "{stretch}");
     }
 }
+
+/// Movies whose picture and sound begin apart (`fixtures/generate_offsets.sh`): the source
+/// begins with the first picture, and the sound is where the movie has it (After Effects
+/// 26.2.1). One in fragments has its sound at all.
+#[test]
+fn sound_begins_where_the_movie_has_it() {
+    tone_begins("late-sound.mp4", 1.0, 1.6);
+    tone_begins("late-picture.mp4", 0.48, 1.58);
+    tone_begins("fragmented.mp4", 1.0, 1.6);
+    tone_begins("pieces.mp4", 1.0, 1.6);
+}
+
+/// An MP3 file with a varying bit rate that does not say its length: 3 s of silence, 3 of noise.
+#[test]
+fn an_mp3_without_a_length_is_counted() {
+    let fixtures = Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures");
+    let path = fixtures.join("no-length.mp3");
+    let mut source = FileAudio::open(&path).unwrap();
+    let info = source.info().clone();
+    let length = info.frame_count.unwrap() as f64 / f64::from(info.sample_rate);
+    assert!((6.0..6.2).contains(&length), "{length} s");
+    assert_eq!(audio::probe(&path)[0], info);
+    // The end is there.
+    let late = source
+        .read(u64::from(info.sample_rate) * 11 / 2, 2000)
+        .unwrap();
+    assert_eq!(late.frames(), 2000);
+    assert!(late.samples.iter().any(|v| v.abs() > 0.05));
+}
+
+/// The same where the system decodes the sound: HE-AAC, and on Windows Matroska and transport
+/// streams. (The HE-AAC encoder puts 65 ms more before the sound than these files say, of which
+/// 20 are known. After Effects 26.2.1 has the tones at 0.999 and 0.523 s; in the transport
+/// streams at 0.978 and 0.459, a packet before where they were.)
+#[cfg(any(windows, target_vendor = "apple"))]
+#[test]
+fn sound_of_the_system_begins_where_the_movie_has_it() {
+    let mut movies = vec![("late-sound-he.mp4", 1.044), ("late-picture-he.mp4", 0.524)];
+    if cfg!(windows) {
+        movies.extend([("late-sound.mkv", 1.0), ("late-picture.mkv", 0.48)]);
+        movies.extend([("late-sound.ts", 1.0), ("late-picture.ts", 0.48)]);
+    }
+    for (file, tone) in movies {
+        let mut source = FileAudio::open(&fixture(file)).unwrap();
+        assert_eq!(source.info().codec, "system", "{file}");
+        heard_at(file, &mut source, tone, 0.012);
+    }
+}
+
+fn fixture(file: &str) -> std::path::PathBuf {
+    let fixtures = Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures");
+    fixtures.join(file)
+}
+
+/// In the time of the source `file` the tone begins at `tone`, and the source is `length` long.
+fn tone_begins(file: &str, tone: f64, length: f64) {
+    let path = fixture(file);
+    let mut source = FileAudio::open(&path).unwrap();
+    assert_eq!(audio::probe(&path)[0], *source.info(), "{file}");
+    let frames = source.info().frame_count.unwrap() as f64 / f64::from(RATE);
+    assert!((frames - length).abs() < 0.03, "{file}: {frames} s");
+    heard_at(file, &mut source, tone, 0.005);
+}
+
+/// The tone in `source` begins at `tone`, give or take `near`, wherever it is read from.
+fn heard_at(file: &str, source: &mut FileAudio, tone: f64, near: f64) {
+    assert_eq!(source.info().sample_rate, RATE, "{file}");
+    // (Media Foundation has two channels of HE-AAC in one.)
+    let channels = usize::from(source.info().channels);
+    let whole = source.read(0, u64::from(RATE) * 3).unwrap().samples;
+    let heard = whole.iter().position(|v| v.abs() > 0.1);
+    let heard = heard.unwrap_or_else(|| panic!("{file} is silent")) / channels;
+    let heard = heard as f64 / f64::from(RATE);
+    assert!((heard - tone).abs() < near, "{file}: heard at {heard} s");
+    // (Windows' reader leaves out the last group of packets of a transport stream, here 0.32 s.)
+    let length = whole.len() / channels;
+    assert!(length > 60_000, "{file}: {length} samples");
+    // In the silence, across the beginning, after a jump back.
+    for start in [56_000, 100, 22_000, 47_000, 0, 30_000] {
+        let part = source.read(start, 4000).unwrap().samples;
+        let same = &whole[start as usize * channels..(start as usize + 4000) * channels];
+        let apart = |(a, b): (&f32, &f32)| (a - b).abs() > 2e-3;
+        assert_eq!(part.len(), 4000 * channels, "{file} at {start}");
+        assert!(!part.iter().zip(same).any(apart), "{file} at {start}");
+    }
+}

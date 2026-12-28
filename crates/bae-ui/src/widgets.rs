@@ -875,13 +875,25 @@ pub fn checkbox_width(ui: &Ui, label: &str) -> f32 {
 /// [`checkbox`] with its label `gap` pt after the box (AE's Effect Controls
 /// puts a checkbox parameter's name 4 pt after it).
 pub fn checkbox_spaced(ui: &mut Ui, checked: &mut bool, label: &str, gap: f32) -> Response {
+    checkbox_named(ui, checked, label, label, gap)
+}
+
+/// [`checkbox_spaced`] with `label` after the box and `name` for assistive
+/// technology: a box with its name before it has nothing after it.
+pub fn checkbox_named(
+    ui: &mut Ui,
+    checked: &mut bool,
+    label: &str,
+    name: &str,
+    gap: f32,
+) -> Response {
     crate::read_only::lockable(ui, |ui| {
         let (layout, mut resp) = Toggle::allocate(ui, label, gap);
         if resp.clicked() {
             *checked = !*checked;
             resp.mark_changed();
         }
-        let resp = resp.labeled_toggle(egui::WidgetType::Checkbox, label, *checked);
+        let resp = resp.labeled_toggle(egui::WidgetType::Checkbox, name, *checked);
         let on = *checked;
         layout.paint(ui, &resp, |p, b, ink| {
             if on {

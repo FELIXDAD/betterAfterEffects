@@ -429,3 +429,53 @@ fn a_legacy_pin_moves_only_its_part() {
         assert!(to.distance(*rest + by) < 1e-9, "{rest} went to {to}");
     }
 }
+
+/// The order is worked out once and Overlap pins start from it: it is the one
+/// that sorting every triangle by its part, what lifts it and how far right it
+/// rests gives.
+#[test]
+fn the_drawing_order_goes_by_part_lift_and_place() {
+    // Two parts, the second one with the pins.
+    let mut mesh = grid();
+    mesh.tris
+        .retain(|t| t.iter().all(|v| v % 21 < 8) || t.iter().all(|v| v % 21 > 12));
+    let held = pins(&[[185.0, 57.0]]);
+    let rig = Rig::legacy(&mesh, &held);
+    let mesh = &rig.mesh;
+    let whole = |n: usize| (0..n as u32).collect::<Vec<u32>>();
+    let part = |t: usize| mesh.rest[mesh.tris[t][0] as usize].x > 125.0;
+    let overlap = |x: f64, extent: f64, in_front: f64| Pin {
+        kind: PinKind::Overlap,
+        position: DVec2::new(x, 40.0),
+        extent,
+        in_front,
+        ..held[0]
+    };
+    let cases = [
+        vec![],
+        vec![overlap(160.0, 30.0, 0.0)],
+        vec![overlap(160.0, 30.0, 20.0), overlap(30.0, 25.0, -5.0)],
+        vec![overlap(150.0, 30.0, 7.5), overlap(165.0, 30.0, -2.5)],
+    ];
+    for over in cases {
+        let mut front = vec![0.0; mesh.tris.len()];
+        for p in &over {
+            for t in mesh.reached(p.position, p.extent) {
+                front[t] += p.in_front;
+            }
+        }
+        let right = |t: usize| mesh.tris[t].map(|v| mesh.rest[v as usize].x).iter().sum();
+        let mut want = whole(mesh.tris.len());
+        want.sort_by(|a, b| {
+            let of = |t: u32| -> (bool, f64, f64) {
+                (part(t as usize), front[t as usize], right(t as usize))
+            };
+            let (a, b) = (of(*a), of(*b));
+            (a.0.cmp(&b.0))
+                .then(a.1.total_cmp(&b.1))
+                .then(a.2.total_cmp(&b.2))
+        });
+        let pins: Vec<Pin> = held.iter().chain(&over).copied().collect();
+        assert_eq!(rig.drawing_order(&pins)[..], want[..], "{over:?}");
+    }
+}

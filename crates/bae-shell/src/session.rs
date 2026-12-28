@@ -12,12 +12,20 @@ use bae_platform::AppDirs;
 
 /// The marker of the running session.
 static MARKER: OnceLock<PathBuf> = OnceLock::new();
+/// See [`ended_badly`].
+static ENDED_BADLY: OnceLock<SystemTime> = OnceLock::new();
+
+/// When the last session began, if it did not end normally.
+pub(crate) fn ended_badly() -> Option<SystemTime> {
+    ENDED_BADLY.get().copied()
+}
 
 /// Marks this session as running; if the last one did not end normally,
 /// keeps the system's crash reports from it.
 pub(crate) fn begin(dirs: &AppDirs) {
     let marker = dirs.state_file("session-running");
     if let Ok(started) = std::fs::metadata(&marker).and_then(|m| m.modified()) {
+        let _ = ENDED_BADLY.set(started);
         let kept = system_reports()
             .map(|from| keep_reports(&from, &dirs.crash_reports, started))
             .unwrap_or_default();

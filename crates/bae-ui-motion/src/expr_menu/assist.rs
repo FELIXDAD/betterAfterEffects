@@ -4,11 +4,30 @@ use bae_app::Resources;
 use bae_ui::i18n::tr;
 use egui::text::{CCursor, CCursorRange, LayoutJob};
 use egui::text_edit::{TextEditOutput, TextEditState};
-use egui::{Id, Key, Modifiers, Rect, TextFormat, Ui};
+use egui::{Event, Id, Key, Modifiers, Rect, TextFormat, Ui};
 use std::ops::Range;
 use std::sync::Arc;
 
-fn signatures() -> impl Iterator<Item = &'static str> {
+/// What AE offers besides the language menu: the words of JavaScript, the
+/// methods of its text, arrays, numbers and dates, and names of a layer that the
+/// menu leaves out. A bracket: something that is called.
+const WORDS: &str = "\
+    Array Boolean Date Infinity Math NaN Number Object String \
+    Math.asin( Math.cbrt( Math.hypot( Math.log10( Math.log2( Math.sign( Math.trunc( \
+    break case catch const continue default do else false for function if in instanceof let new \
+    null of return switch this throw true try typeof undefined var while \
+    isFinite( isNaN( parseFloat( parseInt( \
+    at( charAt( charCodeAt( concat( endsWith( every( fill( filter( find( findIndex( flat( \
+    forEach( fromCharCode( includes( indexOf( join( lastIndexOf( length map( match( padEnd( \
+    padStart( pop( push( reduce( repeat( replace( replaceAll( reverse( search( shift( slice( \
+    some( sort( splice( split( startsWith( substr( substring( toFixed( toLowerCase( \
+    toPrecision( toString( toUpperCase( trim( trimEnd( trimStart( unshift( \
+    getDate( getDay( getFullYear( getHours( getMinutes( getMonth( getSeconds( getTime( \
+    toLocaleDateString( toLocaleString( toLocaleTimeString( \
+    animator( content( selector( selectorValue text textIndex textTotal transform";
+
+/// Everything the language menu writes, as it has it, then [`WORDS`].
+fn items() -> impl Iterator<Item = &'static str> {
     MENU.iter()
         .flat_map(|(_, group)| {
             let (top, subs) = match group {
@@ -19,17 +38,21 @@ fn signatures() -> impl Iterator<Item = &'static str> {
                 .chain(subs.iter().flat_map(|(_, list)| list.iter()))
         })
         .copied()
-        .filter(|s| s.contains('('))
+        .chain(WORDS.split_whitespace())
 }
 
-fn function_name(signature: &str) -> &str {
-    signature
-        .split_once('(')
-        .unwrap()
-        .0
-        .rsplit('.')
-        .next()
-        .unwrap()
+fn signatures() -> impl Iterator<Item = &'static str> {
+    items().filter(|s| s.ends_with(')'))
+}
+
+/// The item without its arguments: `Math.cos`, `thisComp`.
+fn path_of(item: &str) -> &str {
+    item.split_once('(').map_or(item, |(path, _)| path)
+}
+
+/// The name that is written: `cos`, `thisComp`.
+fn name_of(item: &str) -> &str {
+    path_of(item).rsplit('.').next().unwrap_or(item)
 }
 
 fn byte_at(text: &str, character: usize) -> usize {
@@ -48,6 +71,8 @@ fn ident(c: char) -> bool {
 struct Context<'a> {
     word: Range<usize>,
     prefix: &'a str,
+    /// After a dot.
+    member: bool,
     call: Option<(&'a str, usize)>,
 }
 
@@ -109,57 +134,203 @@ fn context(text: &str, caret: usize) -> Option<Context<'_>> {
     Some(Context {
         word: cursor - prefix.len()..cursor + suffix.len(),
         prefix,
+        member: before[..cursor - prefix.len()].ends_with('.'),
         call: stack.into_iter().rev().find(|(name, _)| !name.is_empty()),
     })
 }
 
+/// What the word before the cursor may become: the names that begin with it as
+/// it is written, those that do with other capitals, those that have it further
+/// inside, each by the alphabet. (AE has them all in one alphabet and opens the
+/// list at the first that begins with it: the same name is chosen.)
 fn candidates(cx: &Context<'_>, manual: bool) -> Vec<&'static str> {
-    if cx.prefix.is_empty() && !manual {
+    // (A number is no name, although `2` is in `atan2`.)
+    let number = cx.prefix.starts_with(|c: char| c.is_ascii_digit());
+    if number || (cx.prefix.is_empty() && !manual) {
         return Vec::new();
     }
-    let mut hits = Vec::new();
-    for signature in signatures() {
-        let name = function_name(signature);
-        if name.starts_with(cx.prefix) && !hits.iter().any(|&s| function_name(s) == name) {
-            hits.push(signature);
+    let prefix = cx.prefix.to_lowercase();
+    let mut hits: Vec<(u8, String, &'static str)> = Vec::new();
+    for item in items() {
+        let name = name_of(item);
+        let lower = name.to_lowercase();
+        let rank = if name.starts_with(cx.prefix) {
+            0
+        } else if lower.starts_with(&prefix) {
+            1
+        } else if lower.contains(&prefix) {
+            2
+        } else {
+            continue;
+        };
+        // Of an array it is a value, else the function of a vector.
+        let other_length = cx.member && item.starts_with("length(");
+        if !other_length && !hits.iter().any(|(.., s)| name_of(s) == name) {
+            hits.push((rank, lower, item));
         }
     }
-    hits
+    hits.sort();
+    hits.into_iter().map(|(.., item)| item).collect()
 }
 
-fn insert(buffer: &mut String, word: Range<usize>, signature: &str) -> usize {
-    let name = function_name(signature);
+/// Writes `item` in the place of `word`; the cursor's place afterwards: in the
+/// parentheses of a call, after a name.
+fn insert(buffer: &mut String, word: Range<usize>, item: &str) -> usize {
     // Qualify Math methods at a bare cursor and keep any receiver already typed.
-    let name = if (signature.starts_with("Math.") || signature.starts_with("style."))
+    let name = if (item.starts_with("Math.") || item.starts_with("style."))
         && !buffer[..word.start].ends_with('.')
     {
-        signature.split_once('(').unwrap().0
+        path_of(item)
     } else {
-        name
+        name_of(item)
     };
-    let has_parens = buffer[word.end..].starts_with('(');
-    let caret = buffer[..word.start].chars().count() + name.chars().count() + 1;
-    buffer.replace_range(
-        word,
-        &format!("{name}{}", if has_parens { "" } else { "()" }),
-    );
+    let call = item.contains('(');
+    let parens = if call && !buffer[word.end..].starts_with('(') {
+        "()"
+    } else {
+        ""
+    };
+    let caret = buffer[..word.start].chars().count() + name.chars().count() + usize::from(call);
+    buffer.replace_range(word, &format!("{name}{parens}"));
     caret
 }
 
 #[derive(Clone, Default)]
 struct State {
     selected: usize,
+    /// Asked for with Ctrl+Space: without a letter as well.
     manual: bool,
+    /// The text and the cursor the list is open for. Only writing opens it
+    /// (AE), so a cursor that was moved finds none and Enter is a new line.
+    open: Option<(String, usize)>,
+    /// Where Escape has closed what a call takes.
     dismissed: Option<(String, usize)>,
     popup: Option<Rect>,
+    /// The popup is the list, not what a call takes.
+    listed: bool,
+    /// Keys for the list that came in one frame with what was written before
+    /// them: they are for the list that is there once the field has that.
+    held: Vec<Event>,
 }
 
-fn set_caret(ui: &Ui, id: Id, caret: usize) -> CCursorRange {
-    let range = CCursorRange::one(CCursor::new(caret));
-    let mut state = TextEditState::load(ui.ctx(), id).unwrap_or_default();
-    state.cursor.set_char_range(Some(range));
-    state.store(ui.ctx(), id);
-    range
+fn is_at(place: Option<&(String, usize)>, text: &str, caret: usize) -> bool {
+    place.is_some_and(|(s, c)| s == text && *c == caret)
+}
+
+/// Whether the field shows a list: its Enter, the keypad's too, is for that.
+pub(crate) fn has_list(ui: &Ui, field: Id) -> bool {
+    ui.data(|d| d.get_temp::<State>(state_id(field)))
+        .is_some_and(|s| s.listed)
+}
+
+fn state_id(field: Id) -> Id {
+    field.with("expression hints")
+}
+
+impl State {
+    fn hits(&self, cx: &Context<'_>, text: &str, caret: usize) -> Vec<&'static str> {
+        if is_at(self.open.as_ref(), text, caret) {
+            candidates(cx, self.manual)
+        } else {
+            Vec::new()
+        }
+    }
+
+    /// Puts `chosen` in the place of `word`: one step of the field's own undo.
+    fn fill(
+        &mut self,
+        ui: &Ui,
+        id: Id,
+        buffer: &mut String,
+        word: Range<usize>,
+        chosen: &str,
+    ) -> CCursorRange {
+        let mut edit = TextEditState::load(ui.ctx(), id).unwrap_or_default();
+        let mut undoer = edit.undoer();
+        let before = edit.cursor.char_range().unwrap_or_default();
+        undoer.add_undo(&(before, buffer.clone()));
+        let caret = insert(buffer, word, chosen);
+        let after = CCursorRange::one(CCursor::new(caret));
+        undoer.add_undo(&(after, buffer.clone()));
+        edit.set_undoer(undoer);
+        edit.cursor.set_char_range(Some(after));
+        edit.store(ui.ctx(), id);
+        self.selected = 0;
+        self.manual = false;
+        self.open = None;
+        after
+    }
+}
+
+/// What the keys want of the list.
+#[derive(Debug, PartialEq)]
+enum Act {
+    Fill,
+    Close,
+}
+
+/// Takes the keys of the open list of `count` out of the events, in the order
+/// they were pressed: the arrows move `selected`, Enter and Tab fill, Escape
+/// closes. Without a list (`count` 0) they are the field's.
+fn list_keys(
+    events: &mut Vec<Event>,
+    held: &mut Vec<Event>,
+    mut count: usize,
+    selected: &mut usize,
+) -> Option<Act> {
+    let mut act = None;
+    let mut wrote = false;
+    let mut queue = std::mem::take(held);
+    queue.append(events);
+    for event in queue {
+        let key = match &event {
+            Event::Key {
+                key,
+                pressed: true,
+                modifiers,
+                ..
+            } => Some((*key, *modifiers)),
+            _ => None,
+        };
+        let of_list = key.is_some_and(|(key, with)| match key {
+            // (AE: with Shift as well.)
+            Key::Enter => with.is_none() || with == Modifiers::SHIFT,
+            Key::Tab | Key::Escape | Key::ArrowUp | Key::ArrowDown => with.is_none(),
+            _ => false,
+        });
+        let writes = matches!(event, Event::Text(_) | Event::Paste(_) | Event::Ime(_));
+        if (of_list && wrote) || (!held.is_empty() && (writes || key.is_some())) {
+            held.push(event);
+            continue;
+        }
+        if of_list && count > 0 {
+            match key.map(|(key, _)| key) {
+                Some(Key::ArrowDown) => *selected = (*selected + 1) % count,
+                Some(Key::ArrowUp) => *selected = (*selected + count - 1) % count,
+                Some(Key::Escape) => {
+                    act = Some(Act::Close);
+                    count = 0;
+                }
+                _ => {
+                    act = Some(Act::Fill);
+                    wrote = true;
+                }
+            }
+            continue;
+        }
+        wrote |= writes || key.is_some();
+        events.push(event);
+    }
+    act
+}
+
+/// Whether the event writes or deletes a letter: what opens the list.
+fn is_typing(event: &Event) -> bool {
+    match event {
+        Event::Text(_) | Event::Ime(_) => true,
+        Event::Key { key, pressed, .. } => *pressed && matches!(key, Key::Backspace | Key::Delete),
+        _ => false,
+    }
 }
 
 fn signature_label(ui: &mut Ui, signature: &str, arg: usize) {
@@ -216,7 +387,7 @@ pub(crate) fn show(
     let enabled = resources
         .get::<Arc<bae_prefs::PrefsStore>>()
         .is_none_or(|p| p.current().bool("scripting_expressions.expr_auto_complete"));
-    let state_id = id.with("expression hints");
+    let state_id = state_id(id);
     let mut state = ui
         .data(|d| d.get_temp::<State>(state_id))
         .unwrap_or_default();
@@ -231,76 +402,81 @@ pub(crate) fn show(
     }
     let previous_selection = state.selected;
     let has_focus = ui.memory(|m| m.has_focus(id));
-    if enabled
-        && has_focus
-        && let Some(range) = TextEditState::load(ui.ctx(), id).and_then(|s| s.cursor.char_range())
-        && range.is_empty()
-    {
-        let caret = range.primary.index.into();
-        if let Some(cx) = context(buffer, caret) {
-            if ui.input_mut(|i| i.consume_key(Modifiers::CTRL, Key::Space)) {
-                state.manual = true;
-                state.dismissed = None;
+    let mut typing = false;
+    if enabled && has_focus {
+        // (While an input method writes, what it wrote is selected: no list.)
+        let caret = TextEditState::load(ui.ctx(), id)
+            .and_then(|s| s.cursor.char_range())
+            .filter(CCursorRange::is_empty)
+            .map(|range| usize::from(range.primary.index));
+        let at = caret.and_then(|caret| Some((context(buffer, caret)?, caret)));
+        if let Some((_, caret)) = &at
+            && ui.input_mut(|i| i.consume_key(Modifiers::CTRL, Key::Space))
+        {
+            state.manual = true;
+            state.open = Some((buffer.clone(), *caret));
+            state.dismissed = None;
+        }
+        let hits =
+            (at.as_ref()).map_or_else(Vec::new, |(cx, caret)| state.hits(cx, buffer, *caret));
+        state.selected = state.selected.min(hits.len().saturating_sub(1));
+        let hint = hits.is_empty()
+            && (at.as_ref()).is_some_and(|(cx, caret)| {
+                cx.call.is_some() && !is_at(state.dismissed.as_ref(), buffer, *caret)
+            });
+        let act = ui.input_mut(|i| {
+            if hint && i.consume_key(Modifiers::NONE, Key::Escape) {
+                return Some(Act::Close);
             }
-            let hits = candidates(&cx, state.manual);
-            let visible = !state
-                .dismissed
-                .as_ref()
-                .is_some_and(|(s, c)| s == buffer && *c == caret);
-            if visible
-                && (!hits.is_empty() || cx.call.is_some())
-                && ui.input_mut(|i| i.consume_key(Modifiers::NONE, Key::Escape))
-            {
+            let State { held, selected, .. } = &mut state;
+            let act = list_keys(&mut i.events, held, hits.len(), selected);
+            typing = i.events.iter().any(is_typing);
+            act
+        });
+        if !state.held.is_empty() {
+            ui.ctx().request_repaint();
+        }
+        let word = at.map(|(cx, caret)| (cx.word, caret));
+        match (act, word) {
+            (Some(Act::Close), Some((_, caret))) => {
                 state.dismissed = Some((buffer.clone(), caret));
+                state.open = None;
                 state.manual = false;
-            } else if visible && !hits.is_empty() {
-                state.selected = state.selected.min(hits.len() - 1);
-                ui.input_mut(|i| {
-                    if i.consume_key(Modifiers::NONE, Key::ArrowDown) {
-                        state.selected = (state.selected + 1) % hits.len();
-                    }
-                    if i.consume_key(Modifiers::NONE, Key::ArrowUp) {
-                        state.selected = (state.selected + hits.len() - 1) % hits.len();
-                    }
-                });
-                if ui.input_mut(|i| {
-                    i.consume_key(Modifiers::NONE, Key::Tab)
-                        || (state.manual && i.consume_key(Modifiers::NONE, Key::Enter))
-                }) {
-                    let at = insert(buffer, cx.word, hits[state.selected]);
-                    set_caret(ui, id, at);
-                    state.manual = false;
-                    state.selected = 0;
-                }
             }
+            (Some(Act::Fill), Some((word, _))) => {
+                state.fill(ui, id, buffer, word, hits[state.selected]);
+            }
+            _ => {}
         }
     }
     let mut shown = super::field::show(ui, resources, rect, id, buffer, rows);
     let response = &shown.response.response;
     state.popup = None;
+    state.listed = false;
+    let range = (shown.cursor_range)
+        .or_else(|| shown.state.cursor.char_range())
+        .filter(CCursorRange::is_empty);
+    let here = range.map(|r| usize::from(r.primary.index));
+    if !response.changed() && !here.is_some_and(|c| is_at(state.open.as_ref(), buffer, c)) {
+        state.open = None;
+    }
     if enabled
         && (response.has_focus() || in_popup)
-        && let Some(range) = shown
-            .cursor_range
-            .or_else(|| shown.state.cursor.char_range())
-        && range.is_empty()
+        && let Some((range, caret)) = range.zip(here)
     {
-        let caret = range.primary.index.into();
         if response.changed() {
             state.selected = 0;
             state.manual = false;
             state.dismissed = None;
+            state.open = typing.then(|| (buffer.clone(), caret));
         }
-        if let Some(cx) = context(buffer, caret)
-            && !state
-                .dismissed
-                .as_ref()
-                .is_some_and(|(s, c)| s == buffer && *c == caret)
-        {
-            let hits = candidates(&cx, state.manual);
+        if let Some(cx) = context(buffer, caret) {
+            let hits = state.hits(&cx, buffer, caret);
+            let hint = !is_at(state.dismissed.as_ref(), buffer, caret);
             let overloads: Vec<_> = cx
                 .call
-                .map(|(name, _)| signatures().filter(|s| function_name(s) == name).collect())
+                .filter(|_| hint)
+                .map(|(name, _)| signatures().filter(|s| name_of(s) == name).collect())
                 .unwrap_or_default();
             let mut choice = None;
             if !hits.is_empty() || !overloads.is_empty() {
@@ -332,10 +508,8 @@ pub(crate) fn show(
                                 .max_height(150.0)
                                 .show(ui, |ui| {
                                     for (i, &s) in hits.iter().enumerate() {
-                                        let option = ui.selectable_label(
-                                            i == state.selected,
-                                            function_name(s),
-                                        );
+                                        let option =
+                                            ui.selectable_label(i == state.selected, name_of(s));
                                         if i == state.selected && previous_selection != i {
                                             option.scroll_to_me(None);
                                         }
@@ -345,8 +519,13 @@ pub(crate) fn show(
                                     }
                                 });
                             let s = hits[state.selected];
-                            ui.monospace(s);
-                            ui.label(tr(summary(function_name(s))));
+                            if s.ends_with(')') {
+                                ui.monospace(s);
+                            }
+                            let what = summary(name_of(s));
+                            if !what.is_empty() && s.ends_with(')') {
+                                ui.label(tr(what));
+                            }
                         } else if let Some((name, arg)) = cx.call {
                             for s in overloads {
                                 signature_label(ui, s, arg);
@@ -355,17 +534,16 @@ pub(crate) fn show(
                         }
                     });
                 state.popup = popup.map(|p| p.response.rect);
+                state.listed = !hits.is_empty();
                 if in_popup {
                     response.request_focus();
                 }
             }
             if let Some(s) = choice {
-                let at = insert(buffer, cx.word, s);
-                shown.cursor_range = Some(set_caret(ui, id, at));
+                let word = cx.word;
+                shown.cursor_range = Some(state.fill(ui, id, buffer, word, s));
                 shown.response.response.request_focus();
                 shown.response.response.mark_changed();
-                state.selected = 0;
-                state.manual = false;
             }
         }
     } else if !has_focus && !in_popup {
@@ -913,7 +1091,7 @@ mod tests {
         let c = context(src, src.chars().count()).unwrap();
         assert_eq!(c.call, Some(("linear", 3)));
         assert_eq!(c.prefix, "wig");
-        assert_eq!(function_name(candidates(&c, false)[0]), "wiggle");
+        assert_eq!(name_of(candidates(&c, false)[0]), "wiggle");
         assert!(context("a // wig", 8).is_none());
         let mut src = "猫.style.setFontSxyz(42)".to_owned();
         let word = context(&src, "猫.style.setFontS".chars().count())
@@ -927,7 +1105,128 @@ mod tests {
         assert_eq!(src, "猫.style.setFontSize(42)");
         assert_eq!(caret, "猫.style.setFontSize(".chars().count());
         for sig in signatures() {
-            assert!(!summary(function_name(sig)).is_empty(), "{sig}");
+            assert!(!summary(name_of(sig)).is_empty(), "{sig}");
+        }
+    }
+
+    fn key(key: Key) -> Event {
+        Event::Key {
+            key,
+            physical_key: None,
+            pressed: true,
+            repeat: false,
+            modifiers: Modifiers::NONE,
+        }
+    }
+
+    /// Keys that come in one frame with what was written before them are for the
+    /// list that is there afterwards (a slow frame, a fast hand).
+    #[test]
+    fn the_keys_of_the_list_are_taken_in_their_order() {
+        let text = |t: &str| Event::Text(t.into());
+        let mut held = Vec::new();
+        let mut selected = 0;
+        let mut events = vec![
+            key(Key::ArrowDown),
+            key(Key::ArrowDown),
+            key(Key::Enter),
+            text("2"),
+        ];
+        let act = list_keys(&mut events, &mut held, 5, &mut selected);
+        assert_eq!((act, selected), (Some(Act::Fill), 2));
+        assert_eq!(events, [text("2")], "written after the name");
+        // Written first: the keys wait.
+        let mut events = vec![text("o"), key(Key::ArrowUp), key(Key::Enter), text("2")];
+        let act = list_keys(&mut events, &mut held, 5, &mut selected);
+        assert_eq!((act, selected), (None, 2));
+        assert_eq!(events, [text("o")]);
+        let mut events = Vec::new();
+        selected = 0;
+        let act = list_keys(&mut events, &mut held, 3, &mut selected);
+        assert_eq!(
+            (act, selected),
+            (Some(Act::Fill), 2),
+            "up from the first: the last"
+        );
+        assert_eq!((events, held.len()), (vec![text("2")], 0));
+        // Escape closes the list, and Enter after it is a new line.
+        let mut events = vec![key(Key::Escape), key(Key::Enter)];
+        let act = list_keys(&mut events, &mut held, 3, &mut selected);
+        assert_eq!((act, events), (Some(Act::Close), vec![key(Key::Enter)]));
+        // No list: they are the field's.
+        let mut events = vec![key(Key::Enter)];
+        let act = list_keys(&mut events, &mut held, 0, &mut selected);
+        assert_eq!((act, events), (None, vec![key(Key::Enter)]));
+        // Shift+Enter fills too (AE); Shift+Tab takes an indent back.
+        let shifted = |k: Key| match key(k) {
+            Event::Key { key, .. } => Event::Key {
+                key,
+                physical_key: None,
+                pressed: true,
+                repeat: false,
+                modifiers: Modifiers::SHIFT,
+            },
+            other => other,
+        };
+        for (one, want) in [(Key::Enter, Some(Act::Fill)), (Key::Tab, None)] {
+            let act = list_keys(&mut vec![shifted(one)], &mut held, 3, &mut selected);
+            assert_eq!(act, want, "{one:?}");
+        }
+    }
+
+    /// The names AE 26.2 chooses (docs/reference/ae/interaction/expression-completion.md).
+    #[test]
+    fn the_first_of_the_list_is_what_ae_chooses() {
+        let names = |src: &str| -> Vec<&str> {
+            let c = context(src, src.chars().count()).unwrap();
+            candidates(&c, false).into_iter().map(name_of).collect()
+        };
+        assert_eq!(
+            names("loo"),
+            [
+                "lookAt",
+                "loopIn",
+                "loopInDuration",
+                "loopOut",
+                "loopOutDuration",
+                "floor"
+            ]
+        );
+        for (word, first) in [
+            ("LOO", "lookAt"),
+            ("l", "lastIndexOf"),
+            ("wi", "width"),
+            ("out", "outPoint"),
+            ("thisl", "thisLayer"),
+            ("thisComp.la", "lastIndexOf"),
+            ("pi", "pixelAspect"),
+            ("val", "value"),
+            ("t", "tan"),
+            ("fu", "fullPath"),
+            ("functi", "function"),
+            ("retur", "return"),
+            ("tolowerc", "toLowerCase"),
+        ] {
+            assert_eq!(names(word)[0], first, "{word}");
+        }
+        assert_eq!(names("s")[..2], ["sampleImage", "scale"]);
+        for nothing in ["loox", "1", "a + 2", "0.5", "12", "thisComp."] {
+            assert!(names(nothing).is_empty(), "{nothing}");
+        }
+    }
+
+    #[test]
+    fn a_name_is_written_with_what_it_needs() {
+        let mut src = "thisC.width".to_owned();
+        assert_eq!(insert(&mut src, 0..5, "thisComp"), 8);
+        assert_eq!(src, "thisComp.width");
+        let mut src = "PI".to_owned();
+        assert_eq!(insert(&mut src, 0..2, "Math.PI"), 7);
+        assert_eq!(src, "Math.PI");
+        // An array has a length; a vector's is asked for.
+        for (src, want) in [("a.leng", "length"), ("leng", "length(vec)")] {
+            let c = context(src, src.len()).unwrap();
+            assert_eq!(candidates(&c, false)[0], want);
         }
     }
 }

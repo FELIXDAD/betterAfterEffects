@@ -90,10 +90,59 @@ unsafe extern "C" fn clear_alpha_except(keep: Rect, dst: World) -> ae::A_Err {
     ok()
 }
 
+/// AEGP_PrepTrackMatte: a row of a layer's pixels as the matte they make, in the alpha of
+/// `matte`, whose colours stay. A plain matte is its alpha already (AE 26.2.1).
+unsafe extern "C" fn prepare_matte(
+    count: ae::A_long,
+    deep: ae::A_Boolean,
+    from: *const ae::PF_Pixel,
+    flags: ae::PF_MaskFlags,
+    matte: *mut ae::PF_Pixel,
+) -> ae::A_Err {
+    let is = |flag: u32| flags as u32 & flag != 0;
+    let inverted = is(ae::PF_MaskFlag_INVERTED as u32);
+    let luminance = is(ae::PF_MaskFlag_LUMINANCE as u32);
+    if from.is_null() || matte.is_null() || count < 0 {
+        return bad();
+    }
+    if !inverted && !luminance {
+        return ok();
+    }
+    let made = |[a, r, g, b]: [f32; 4], white: f32| {
+        let kept = match luminance {
+            true => (0.299 * r + 0.587 * g + 0.114 * b) * a / white,
+            false => a,
+        };
+        (if inverted { white - kept } else { kept }).round()
+    };
+    for i in 0..count as usize {
+        // SAFETY: rows of `count` pixels, of 16 bits a channel where `deep`.
+        unsafe {
+            if deep != 0 {
+                let pixel = from.cast::<[u16; 4]>().add(i).read_unaligned();
+                let alpha = matte.cast::<[u16; 4]>().add(i).cast::<u16>();
+                alpha.write_unaligned(made(pixel.map(f32::from), 32768.0) as u16);
+            } else {
+                let pixel = from.cast::<[u8; 4]>().add(i).read();
+                let alpha = matte.cast::<[u8; 4]>().add(i).cast::<u8>();
+                alpha.write(made(pixel.map(f32::from), 255.0) as u8);
+            }
+        }
+    }
+    ok()
+}
+
 static TABLES: Mutex<Vec<(i32, &'static [Stub; STUB_SLOTS])>> = Mutex::new(Vec::new());
 
 /// The suite at `version`.
 pub(super) fn suite(version: i32) -> Option<*const c_void> {
+    type Prepare = unsafe extern "C" fn(
+        ae::A_long,
+        ae::A_Boolean,
+        *const ae::PF_Pixel,
+        ae::PF_MaskFlags,
+        *mut ae::PF_Pixel,
+    ) -> ae::A_Err;
     type Copy = unsafe extern "C" fn(World, Rect, Rect, World) -> ae::A_Err;
     type Transfer = unsafe extern "C" fn(
         ae::PF_Quality,
@@ -119,6 +168,7 @@ pub(super) fn suite(version: i32) -> Option<*const c_void> {
                     unsafe extern "C" fn(Rect, World) -> ae::A_Err
                 ),
             ),
+            ("AEGP_PrepTrackMatte", slot!(prepare_matte, Prepare)),
             ("AEGP_TransferRect", slot!(transfer, Transfer)),
             ("AEGP_CopyBits_LQ", slot!(copy_lq, Copy)),
             ("AEGP_CopyBits_HQ_Straight", slot!(copy_best, Copy)),

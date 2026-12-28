@@ -497,7 +497,9 @@ impl TargetEffect for Roto {
             Some(bae_model::Value::Color(c)) => c.map(|v| v as f32),
             _ => [1., 0., 1., 0.5],
         };
-        u.f32s(160, &[mode, f32::from(u8::from(xray)), 0., 0.])
+        // (The outline's distance in `scores` goes over 32 layer pixels.)
+        let refined = if edge_tuning { v.f(24) / 32. } else { 0. };
+        u.f32s(160, &[mode, f32::from(u8::from(xray)), refined as f32, 0.])
             .f32s(176, &color);
         dispatch(target, &u, [input, &scores], roi, grid)
     }

@@ -13,7 +13,7 @@
 
 use std::sync::Arc;
 
-use bae_model::{CommandInfo, CommandRegistry, PrimPath, SublayerId};
+use bae_model::{CommandInfo, CommandRegistry, ParamsSchema, PrimPath, SublayerId};
 use schemars::JsonSchema;
 use serde::Deserialize;
 use serde_json::Value as Json;
@@ -294,9 +294,8 @@ pub fn input_schema(schema: &Json) -> Arc<serde_json::Map<String, Json>> {
     Arc::new(map)
 }
 
-fn schema_of<T: JsonSchema>() -> Arc<serde_json::Map<String, Json>> {
-    let schema = serde_json::to_value(schemars::schema_for!(T)).unwrap();
-    input_schema(&schema)
+fn schema_of<T: JsonSchema>(id: &'static str) -> Arc<serde_json::Map<String, Json>> {
+    input_schema(&ParamsSchema::of::<T>(id))
 }
 
 fn builtin(
@@ -325,168 +324,168 @@ pub fn builtin_tools() -> Vec<ToolEntry> {
             "Describe Project",
             "Compact text summary of the project: your identity, permission and edit target, the sublayer stack, and the prim tree (comps with size/fps/duration, layers with kind, authored attributes with keyframe counts and frame ranges, LOCKED marks). Start here; narrow with root, detail and max_chars.",
             true,
-            schema_of::<DescribeParams>(),
+            schema_of::<DescribeParams>(STAGE_DESCRIBE),
         ),
         builtin(
             PRIM_GET,
             "Get Prim",
             "Read one prim as JSON: type, which sublayers have opinions about it, every authored attribute (static value, keyframes with key_frames in frames, expression) with the sublayer the value comes from and the weaker ones it overrides, references, children, and the enclosing comp's size and frame rate. On effects, Puppet pins and paint strokes, point_space is composition for shape and text layers or layer for other layers. Point values are full-resolution pixels. include_defaults also lists unauthored schema attributes.",
             true,
-            schema_of::<PrimGetParams>(),
+            schema_of::<PrimGetParams>(PRIM_GET),
         ),
         builtin(
             PRIM_FIND,
             "Find Prims",
             "Find prims by type, layer kind and/or name glob (* and ?; matches the path segment or the display name), optionally below a prim.",
             true,
-            schema_of::<FindParams>(),
+            schema_of::<FindParams>(PRIM_FIND),
         ),
         builtin(
             SUBLAYER_LIST,
             "List Sublayers",
             "The sublayer stack (strongest first) with spec counts, which ones are yours / writable / proposals, your edit target and permission.",
             true,
-            schema_of::<NoParams>(),
+            schema_of::<NoParams>(SUBLAYER_LIST),
         ),
         builtin(
             SUBLAYER_DIFF,
             "Show Sublayer Opinions",
             "Everything one sublayer says (its own opinions, not the composed result) as JSON. Defaults to your proposal layer: this is exactly what the user will review.",
             true,
-            schema_of::<SublayerDiffParams>(),
+            schema_of::<SublayerDiffParams>(SUBLAYER_DIFF),
         ),
         builtin(
             SCHEMA_GET,
             "Get Prim Schema",
             "Attribute names, value types, defaults, animatable flags and enum options of built-in prim types (Comp, Layer, Mask, Effect, shape items …). Use it before attr_set / key_set to get names and types right.",
             true,
-            schema_of::<SchemaGetParams>(),
+            schema_of::<SchemaGetParams>(SCHEMA_GET),
         ),
         builtin(
             ATTRIBUTE_EVALUATE,
             "Evaluate Attribute",
             "The final value of an attribute at comp frames, as rendered: keyframes interpolated, expressions run, layer time (start, stretch, time remapping) applied. Use it to check animation numerically; prim_get shows what is authored.",
             true,
-            schema_of::<AttributeEvaluateParams>(),
+            schema_of::<AttributeEvaluateParams>(ATTRIBUTE_EVALUATE),
         ),
         builtin(
             SELECTION_GET,
             "Get Selection",
             "What the user has selected in BAE: the comp in the Composition panel and its current frame, selected layers, Timeline properties and keyframes (frames in the layer's time), effects and Project panel items. Start here when the user says \"this layer\" or \"here\".",
             true,
-            schema_of::<NoParams>(),
+            schema_of::<NoParams>(SELECTION_GET),
         ),
         builtin(
             RENDER_FRAME,
             "Render Frame",
             "Render one comp frame and return it as a PNG image. Costs render budget: prefer scale 0.5 or 0.25.",
             true,
-            schema_of::<RenderFrameParams>(),
+            schema_of::<RenderFrameParams>(RENDER_FRAME),
         ),
         builtin(
             RENDER_CONTACT_SHEET,
             "Render Contact Sheet",
             "Render several comp frames as labelled thumbnails in one PNG grid, to check timing and motion at a glance. Give frames, or start/end/step.",
             true,
-            schema_of::<ContactSheetParams>(),
+            schema_of::<ContactSheetParams>(RENDER_CONTACT_SHEET),
         ),
         builtin(
             COMMAND_BATCH,
             "Run Commands",
             "Run several commands as ONE undo step (one history entry, one proposal change). All or nothing: if any command fails or is not permitted, nothing is applied. Prefer this for multi-step edits.",
             false,
-            schema_of::<BatchParams>(),
+            schema_of::<BatchParams>(COMMAND_BATCH),
         ),
         builtin(
             HISTORY_UNDO,
             "Undo",
             "Undo your own most recent step (other collaborators' changes are never undone).",
             false,
-            schema_of::<NoParams>(),
+            schema_of::<NoParams>(HISTORY_UNDO),
         ),
         builtin(
             HISTORY_REDO,
             "Redo",
             "Redo your own most recently undone step.",
             false,
-            schema_of::<NoParams>(),
+            schema_of::<NoParams>(HISTORY_REDO),
         ),
         builtin(
             HISTORY_LIST,
             "List Versions",
             "Named versions of the project, or with kind auto / all its automatic snapshots (oldest first): id, kind (named, auto, or a kind from a newer client, treated like named), name, note, author, time, layer stack, version. Pass an id as checkpoint to stage_describe or prim_get to look at that version. history_error: the saved versions cannot be read right now; the list may lack versions saved there.",
             true,
-            schema_of::<HistoryListParams>(),
+            schema_of::<HistoryListParams>(HISTORY_LIST),
         ),
         builtin(
             HISTORY_DIFF,
             "Compare Versions",
             "Which prims changed between a named version or automatic snapshot and another one (or now): per sublayer and prim, added / removed / modified / moved, the attributes and fields that differ, who changed them and when.",
             true,
-            schema_of::<HistoryDiffParams>(),
+            schema_of::<HistoryDiffParams>(HISTORY_DIFF),
         ),
         builtin(
             HISTORY_CHECKPOINT,
             "Save Version",
             "Name the project's current state (a checkpoint everyone can see and go back to). Does not change the project. saved: true, or why the version is only in memory (tell the user).",
             false,
-            schema_of::<CheckpointParams>(),
+            schema_of::<CheckpointParams>(HISTORY_CHECKPOINT),
         ),
         builtin(
             TRACK_START,
             "Track Motion",
             "Follow something through the footage: the points of a tracker, masks, the camera (3D Camera Tracker) or the whole picture (Warp Stabilizer). Runs on by itself; ask track_status until its state is done. To hang a picture or a title on a filmed thing: tracker_create on the footage layer with center exactly where it is to hang, track_start, track_status, tracker_apply. Put the point on the very place, not on a pattern nearby: when a thing turns (a bottle in a hand), the print on it wanders off to the side while its outline stays, and what hangs by the print slides away with it. One point gives position; two give scale and rotation as well.",
             false,
-            schema_of::<TrackStartParams>(),
+            schema_of::<TrackStartParams>(TRACK_START),
         ),
         builtin(
             TRACK_STATUS,
             "Tracking Status",
             "How far a track_start job is: state running (done of frames; step for the camera), found (ended, ask once more and it is put into the project), done (it is in the project now, one undo step), failed or cancelled. done comes with confidence, one number from 0 to 100 for every frame from first_frame on (how much the place still looks as it did at the start, the lowest of several points or masks; 0: a mask was not seen there, something is in front of it, and it goes on as it went), and weak_frames, those under 80: look at these frames (render_frame) before you trust them; a slow fall means that the point slides or what it is on turns away. A high confidence does not show that the point was put on the right thing.",
             false,
-            schema_of::<TrackStatusParams>(),
+            schema_of::<TrackStatusParams>(TRACK_STATUS),
         ),
         builtin(
             TRACK_CANCEL,
             "Stop Tracking",
             "Stop a track_start job. keep: the frames found so far (trackers and masks) are kept by the next track_status.",
             false,
-            schema_of::<TrackCancelParams>(),
+            schema_of::<TrackCancelParams>(TRACK_CANCEL),
         ),
         builtin(
             BRANCH_LIST,
             "List Branches",
             "The project's lines: the main line and its branches (id, name, note, who made it and when, which line and version it came from), which one the user edits, and the merges so far.",
             true,
-            schema_of::<NoParams>(),
+            schema_of::<NoParams>(BRANCH_LIST),
         ),
         builtin(
             BRANCH_CREATE,
             "New Branch",
             "Make a branch of the line being edited (or of a named version) and switch to it: later edits go to the branch, the main line stays as it is. The user sees the switch.",
             false,
-            schema_of::<BranchCreateParams>(),
+            schema_of::<BranchCreateParams>(BRANCH_CREATE),
         ),
         builtin(
             BRANCH_SWITCH,
             "Switch Branch",
             "Edit another line of the project (a branch, or \"\" for the main line). The user's view switches too.",
             false,
-            schema_of::<BranchSwitchParams>(),
+            schema_of::<BranchSwitchParams>(BRANCH_SWITCH),
         ),
         builtin(
             BRANCH_MERGE,
             "Merge Branch",
             "Merge one line into another and switch to the one merged into. Where both changed the same thing, keep decides (source by default); the reply lists those conflicts and how many prims changed. The user can take it back with Edit > Undo.",
             false,
-            schema_of::<BranchMergeParams>(),
+            schema_of::<BranchMergeParams>(BRANCH_MERGE),
         ),
         builtin(
             HISTORY_REVERT,
             "Revert to Version",
             "Put the project, one sublayer or one prim back to a named version or automatic snapshot, as one new undoable step (runs version.revert; your permission applies, so with own-layer permission give sublayer agent/<you>).",
             false,
-            schema_of::<HistoryRevertParams>(),
+            schema_of::<HistoryRevertParams>(HISTORY_REVERT),
         ),
     ]
 }

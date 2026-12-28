@@ -53,6 +53,41 @@ pub(crate) fn writable_inputs_allowed() -> bool {
 }
 
 thread_local! {
+    static OUTPUT_REFUSED: std::cell::Cell<u32> = const { std::cell::Cell::new(0) };
+    static TEXTURES_REFUSED: std::cell::Cell<u32> = const { std::cell::Cell::new(0) };
+}
+
+/// The next `times` textures frames on this thread draw into are new ones, and find no
+/// graphics memory.
+pub fn refuse_textures(times: u32) {
+    TEXTURES_REFUSED.set(times);
+}
+
+pub(crate) fn refuses_textures() -> bool {
+    TEXTURES_REFUSED.get() > 0
+}
+
+pub(crate) fn refuse_texture_memory() {
+    if let Some(left) = TEXTURES_REFUSED.get().checked_sub(1) {
+        TEXTURES_REFUSED.set(left);
+        bae_gpu::simulate_out_of_memory();
+    }
+}
+
+/// The next `times` frames an export on this thread reads back find no graphics memory for
+/// what that takes.
+pub fn refuse_output(times: u32) {
+    OUTPUT_REFUSED.set(times);
+}
+
+pub(crate) fn refuse_output_memory() {
+    if let Some(left) = OUTPUT_REFUSED.get().checked_sub(1) {
+        OUTPUT_REFUSED.set(left);
+        bae_gpu::simulate_out_of_memory();
+    }
+}
+
+thread_local! {
     static KEPT_WHOLE: std::cell::Cell<bool> = const { std::cell::Cell::new(false) };
 }
 

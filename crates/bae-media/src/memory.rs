@@ -51,6 +51,13 @@ impl GpuMemory {
     /// [`Self::limit`] with `room` on a graphics card ([`room_on_card`]); 0: not known.
     fn limit_with(&self, room: u64) -> u64 {
         let limit = self.budget / 100 * u64::from(max_percent());
+        // (What else BAE has is of the same memory on a Mac, and beside it otherwise.)
+        let limit = match MOST.load(Ordering::Relaxed) {
+            0 => limit,
+            most => most
+                .saturating_sub(self.beside.unwrap_or_default())
+                .clamp(LEAST_ASKED_FOR.min(limit), limit),
+        };
         match self.beside {
             None if room == 0 => limit,
             None => limit.min(room),
@@ -198,6 +205,10 @@ pub fn take_crowded() -> Option<Crowded> {
 fn note_if_crowded(memory: GpuMemory) {
     static SAID: AtomicBool = AtomicBool::new(false);
     let own_limit = memory.budget / 100 * u64::from(max_percent());
+    // (Whoever set a limit of their own knows why.)
+    if MOST.load(Ordering::Relaxed) > 0 {
+        return;
+    }
     if memory.used <= memory.limit() || memory.limit() >= own_limit {
         return;
     }
@@ -240,6 +251,20 @@ fn crowded(memory: GpuMemory) -> Crowded {
 /// What a GPU that shares the system's memory may take in any case: a frame has
 /// to be drawn.
 const LEAST_SHARED: u64 = 1 << 30;
+
+/// [`set_most`]; 0: not said.
+static MOST: AtomicU64 = AtomicU64::new(0);
+
+/// The least a limit somebody asks for leaves the GPU: a frame has to be drawn.
+const LEAST_ASKED_FOR: u64 = 256 << 20;
+
+/// `bae render --memory`: all BAE has shall stay under so many bytes; where a graphics card
+/// has its own memory, that of the card. It is kept to as the other limits are: what is only
+/// there to be used again goes first, then fewer frames are under way. A frame that needs
+/// more is drawn all the same.
+pub fn set_most(bytes: u64) {
+    MOST.store(bytes, Ordering::Relaxed);
+}
 
 /// [`set_ram_for_bae`]; 0: not said.
 static RAM_FOR_BAE: AtomicU64 = AtomicU64::new(0);
@@ -736,15 +761,18 @@ impl Watcher {
             let give = over || self.tight >= TIGHT_FOR_LONG;
             if give && since(self.changed) >= CUT_EVERY && cut() {
                 self.changed = Some(now);
-                tracing::warn!(
-                    used_mib = memory.used >> 20,
-                    limit_mib = limit >> 20,
-                    budget_mib = memory.budget >> 20,
-                    beside_mib = memory.beside.unwrap_or_default() >> 20,
-                    short,
-                    scale = cache_scale(),
-                    "GPU memory over BAE's limit: frame caches made smaller, idle decoders closed"
-                );
+                // (That it is kept to is no news where somebody asked for it.)
+                if MOST.load(Ordering::Relaxed) == 0 {
+                    tracing::warn!(
+                        used_mib = memory.used >> 20,
+                        limit_mib = limit >> 20,
+                        budget_mib = memory.budget >> 20,
+                        beside_mib = memory.beside.unwrap_or_default() >> 20,
+                        short,
+                        scale = cache_scale(),
+                        "GPU memory over BAE's limit: frame caches made smaller, idle decoders closed"
+                    );
+                }
             }
         } else if memory.used < limit / 100 * RECOVER_PERCENT {
             let calm = *self.calm.get_or_insert(now);
@@ -923,6 +951,17 @@ mod tests {
             beside: None,
         };
         assert!(over.used > over.limit() && calm.used <= calm.limit());
+        // `--memory`: of all BAE has where the GPU shares it, of the card otherwise.
+        let shared = GpuMemory {
+            beside: Some(gib),
+            ..calm
+        };
+        set_most(4 * gib);
+        assert_eq!([calm.limit(), shared.limit()], [4 * gib, 3 * gib]);
+        set_most(gib);
+        assert_eq!(shared.limit(), LEAST_ASKED_FOR);
+        set_most(0);
+        assert!(calm.limit() > 20 * gib);
         let epoch0 = epoch();
         w.look(over, false, at(0.0));
         assert_eq!(cache_scale(), 0.5);

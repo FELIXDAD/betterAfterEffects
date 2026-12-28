@@ -120,7 +120,10 @@ fn parse_rows(rows: &[serde_json::Value]) -> Vec<Case> {
                 let path = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
                     .join("../bae-color/tests/data/ocio")
                     .join(file);
-                params.push((1, Value::Bytes(bae_color::lutfile::embed(&path).unwrap())));
+                params.push((
+                    1,
+                    Value::Bytes(bae_color::lutfile::embed(&path).unwrap().into()),
+                ));
             }
             Case {
                 name: c["name"].as_str().unwrap().to_owned(),

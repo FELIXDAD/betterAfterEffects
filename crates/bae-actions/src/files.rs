@@ -53,6 +53,9 @@ pub trait FilePicker: Send + Sync {
     /// The chosen files (and folders, when allowed); empty when cancelled.
     fn open(&self, request: &OpenRequest) -> Vec<PathBuf>;
 
+    /// Footage files, with how they are read. Not `multiple`: one file for
+    /// an item that is there already (Replace Footage), so only the options
+    /// for a picture's sequence are offered.
     fn import(&self, request: &OpenRequest) -> ImportSelection {
         ImportSelection {
             paths: self.open(request),

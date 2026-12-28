@@ -177,6 +177,18 @@ pub fn modal_open(ctx: &egui::Context) -> bool {
         .unwrap_or(false)
 }
 
+/// The area `id` lies over the window and nothing is to be seen of it: it only keeps
+/// clicks from what is under an open dialog.
+pub(crate) fn set_see_through(ctx: &egui::Context, id: egui::Id) {
+    ctx.data_mut(|d| d.insert_temp(id.with("see-through"), true));
+}
+
+/// Whether nothing is to be seen of the area `id`, whatever it lies over.
+pub fn see_through(ctx: &egui::Context, id: egui::Id) -> bool {
+    ctx.data(|d| d.get_temp::<bool>(id.with("see-through")))
+        .unwrap_or(false)
+}
+
 /// Creates panel instances of one kind.
 pub type PanelFactory = dyn Fn(&PanelSpawn<'_>) -> Box<dyn Panel> + Send + Sync;
 

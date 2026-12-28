@@ -272,13 +272,15 @@ impl Frames<'_> {
         let readback = self
             .readback
             .get_or_insert_with(|| ExportReadback::new(self.renderer.gpu().clone(), 1));
-        readback.submit(
-            self.renderer,
-            &frame,
-            OutputAlpha::Straight,
-            ReadbackFormat::Rgba32Float,
-            0,
-        );
+        readback
+            .submit(
+                self.renderer,
+                &frame,
+                OutputAlpha::Straight,
+                ReadbackFormat::Rgba32Float,
+                0,
+            )
+            .map_err(|e| e.to_string())?;
         let read = readback
             .wait_next()
             .ok_or("no frame read back")?

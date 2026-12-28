@@ -7,6 +7,7 @@
 
 use std::sync::{Arc, Weak};
 
+use bae_gpu::BufferInit as _;
 use bae_gpu::wgpu;
 use bae_gpu::wgpu::util::DeviceExt;
 use glam::{DMat4, DVec3};
@@ -993,7 +994,7 @@ impl MeshPipelines {
                         resource: wgpu::BindingResource::TextureView(view),
                     });
                 }
-                let uniform = device.create_buffer_init(&wgpu::util::BufferInitDescriptor {
+                let uniform = device.buffer_init(&wgpu::util::BufferInitDescriptor {
                     label: Some("bae-render.mesh.material"),
                     contents: bytemuck::cast_slice(&data),
                     usage: wgpu::BufferUsages::UNIFORM,
@@ -1030,13 +1031,13 @@ impl MeshPipelines {
                     fixed.extend(p.colors.get(i).copied().unwrap_or([1.; 4]));
                 }
                 let vertices = |data: &[f32]| {
-                    device.create_buffer_init(&wgpu::util::BufferInitDescriptor {
+                    device.buffer_init(&wgpu::util::BufferInitDescriptor {
                         label: Some("bae-render.mesh.vertices"),
                         contents: bytemuck::cast_slice(data),
                         usage: wgpu::BufferUsages::VERTEX,
                     })
                 };
-                let ib = device.create_buffer_init(&wgpu::util::BufferInitDescriptor {
+                let ib = device.buffer_init(&wgpu::util::BufferInitDescriptor {
                     label: Some("bae-render.mesh.indices"),
                     contents: bytemuck::cast_slice(&p.indices),
                     usage: wgpu::BufferUsages::INDEX,
@@ -1476,7 +1477,7 @@ pub(crate) fn encode(
             ],
         });
         let levels = map.as_ref().map_or(0, |m| m.levels);
-        let uniform = device.create_buffer_init(&wgpu::util::BufferInitDescriptor {
+        let uniform = device.buffer_init(&wgpu::util::BufferInitDescriptor {
             label: Some("bae-render.mesh.frame"),
             contents: &frame_uniform(node, model, target, node.linear, levels, &shadows),
             usage: wgpu::BufferUsages::UNIFORM,
@@ -1664,7 +1665,7 @@ pub(crate) fn encode_shadows(
                 .shadow_color
                 .map(|c| 1.0 - darkness * m.opacity * (1.0 - c));
             data.extend([r, g, b, m.metal / 100.]);
-            let uniform = device.create_buffer_init(&wgpu::util::BufferInitDescriptor {
+            let uniform = device.buffer_init(&wgpu::util::BufferInitDescriptor {
                 label: Some("bae-render.mesh.shadow"),
                 contents: bytemuck::cast_slice(&data),
                 usage: wgpu::BufferUsages::UNIFORM,
@@ -1875,7 +1876,7 @@ fn draw_light_maps(
                 data.extend(caster.matrix.to_cols_array().map(|v| v as f32));
                 data.extend([0.0; 4]);
                 data.extend([caster.opacity, 0., 0., caster.material.metal / 100.]);
-                let uniform = device.create_buffer_init(&wgpu::util::BufferInitDescriptor {
+                let uniform = device.buffer_init(&wgpu::util::BufferInitDescriptor {
                     label: Some("bae-render.mesh.caster"),
                     contents: bytemuck::cast_slice(&data),
                     usage: wgpu::BufferUsages::UNIFORM,
@@ -1919,7 +1920,7 @@ fn draw_light_maps(
                     }
                     None => [0.0; 4],
                 });
-                let uniform = device.create_buffer_init(&wgpu::util::BufferInitDescriptor {
+                let uniform = device.buffer_init(&wgpu::util::BufferInitDescriptor {
                     label: Some("bae-render.mesh.plane-caster"),
                     contents: bytemuck::cast_slice(&data),
                     usage: wgpu::BufferUsages::UNIFORM,

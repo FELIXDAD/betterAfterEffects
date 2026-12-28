@@ -163,6 +163,7 @@ pub fn param_def(p: &ParamDecl) -> Option<EffectParamDef> {
             ae_type: None,
             default_ref: 0,
             former_id: None,
+            nameless: false,
         },
     })
 }

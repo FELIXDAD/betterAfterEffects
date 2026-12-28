@@ -6027,7 +6027,7 @@ fn wiggle(env: &dyn Env, t: f64, seed: u32, args: &[f64]) -> Option<V> {
 }
 
 /// `__loop` of the prelude.
-fn looped(env: &dyn Env, t: f64, out: bool, by_duration: bool, args: &[V]) -> Option<V> {
+fn looped(env: &dyn Env, t: f64, mut out: bool, by_duration: bool, args: &[V]) -> Option<V> {
     let kind = match args.first() {
         None => "cycle".to_owned(),
         Some(V::S(s)) => s.to_string(),
@@ -6041,13 +6041,27 @@ fn looped(env: &dyn Env, t: f64, out: bool, by_duration: bool, args: &[V]) -> Op
     if !matches!(kind.as_str(), "cycle" | "continue" | "offset" | "pingpong") {
         return None;
     }
-    let (num_keys, duration) = if by_duration {
+    // An error, which JavaScript words.
+    if kind == "continue" && args.len() > 1 {
+        return None;
+    }
+    let (num_keys, mut duration) = if by_duration {
         (0.0, Some(n))
     } else {
         (n, None)
     };
     let keys = env.key_count();
-    let at = |i: usize| env.key(i).map(|(t, _)| t);
+    // The last keyframe of a layer that runs backwards is the comp's first: after it is before
+    // that, and a number of seconds back from it is ahead of it (AE 26.2.1).
+    let backwards = keys > 1 && env.key(0)?.0 > env.key(keys - 1)?.0;
+    if backwards {
+        out = !out;
+        duration = duration.map(|d| -d);
+    }
+    let at = |i: usize| {
+        let i = if backwards { keys - 1 - i } else { i };
+        env.key(i).map(|(t, _)| t)
+    };
     let pre = |t: f64| unwrap(env.pre(t));
     if keys < 2 {
         return Some(pre(t));
@@ -6059,7 +6073,7 @@ fn looped(env: &dyn Env, t: f64, out: bool, by_duration: bool, args: &[V]) -> Op
         last = at(keys - 1)?;
         first = match duration {
             Some(0.0) => env.bounds().0,
-            Some(d) if d > 0.0 => last - d,
+            Some(d) => last - d,
             _ => at(pick(num_keys).map_or(0, |k| keys - 1 - k))?,
         };
         if t <= last {
@@ -6069,7 +6083,7 @@ fn looped(env: &dyn Env, t: f64, out: bool, by_duration: bool, args: &[V]) -> Op
         first = at(0)?;
         last = match duration {
             Some(0.0) => env.bounds().1,
-            Some(d) if d > 0.0 => first + d,
+            Some(d) => first + d,
             _ => at(pick(num_keys).unwrap_or(keys - 1))?,
         };
         if t >= first {
@@ -6283,6 +6297,86 @@ mod tests {
                     && close(x.opacity, y.opacity);
                 assert!(same, "{} at {t}: js {x:?} fast {y:?}", a.path);
             }
+        }
+    }
+
+    /// Loops on a layer that runs backwards (keyframes at 4, 5 and 6 seconds of the comp, the
+    /// last one first; AE starts it a third of a millisecond off), as AE 26.2.1 gives them every 1.25 seconds, compiled and in JavaScript.
+    #[test]
+    fn a_layer_that_runs_backwards_loops_the_other_way() {
+        const ROT: &str = "transform:rotation";
+        let hold = [10.0, 10.0, 10.0, 10.0, 50.0, 20.0, 20.0, 20.0, 20.0];
+        let before = |v: [f64; 4]| [v[0], v[1], v[2], v[3], 50.0, 20.0, 20.0, 20.0, 20.0];
+        let cases = [
+            ("loopOut('continue')", before([-150.0, -100.0, -50.0, 0.0])),
+            ("loopOut('cycle', 5)", before([10.0, 42.5, 30.0, 27.5])),
+            // Seconds back from the last keyframe are ahead of it here.
+            ("loopOutDuration('cycle', 0.7)", hold),
+            ("loopOutDuration('offset', 0.7)", hold),
+            ("loopInDuration('cycle', 0.7)", hold),
+            (
+                "loopOutDuration('cycle', -1)",
+                before([10.0, 20.0, 30.0, 40.0]),
+            ),
+        ];
+        let start = 9.0 - 1.0 / 3000.0;
+        let mut stage = bae_model::Stage::new();
+        stage
+            .transact(&AuthorId::new("user:test").unwrap(), "build", |tx| {
+                let mut create = |path: &str, ty, attrs: Vec<(&str, AttrSpec)>| {
+                    tx.apply(Op::CreatePrim {
+                        path: p(path),
+                        specifier: Default::default(),
+                        prim_type: Some(ty),
+                        index: None,
+                    })?;
+                    for (attr, spec) in attrs {
+                        tx.apply(Op::SetAttr {
+                            path: p(path),
+                            attr: attr.into(),
+                            spec: Some(spec),
+                        })?;
+                    }
+                    Ok::<_, bae_model::ModelError>(())
+                };
+                let is = |v: Value| AttrSpec::with_value(v);
+                let seconds = |s: f64| is(Value::Time(Time::from_seconds(s)));
+                create("/main", PrimType::COMP, vec![("duration", seconds(11.0))])?;
+                create("/main/layers", PrimType::FOLDER, Vec::new())?;
+                for (i, (src, _)) in cases.iter().enumerate() {
+                    let mut rotation = AttrSpec::default();
+                    // (Layer times.)
+                    for (t, v) in [(5.0, 10.0), (4.0, 50.0), (3.0, 20.0)] {
+                        let t = Time::from_seconds(t);
+                        rotation.keyframes.insert(t, Keyframe::linear(v));
+                    }
+                    rotation.expression = Some(Expression::new(*src));
+                    let attrs = vec![
+                        ("kind", is(Value::Enum("null".into()))),
+                        ("stretch", is(Value::Float(-100.0))),
+                        ("start_time", seconds(start)),
+                        ("in_point", seconds(start)),
+                        ("out_point", seconds(start - 10.0)),
+                        (ROT, rotation),
+                    ];
+                    create(&format!("/main/layers/l{i}"), PrimType::LAYER, attrs)?;
+                }
+                Ok::<_, bae_model::ModelError>(())
+            })
+            .unwrap();
+        for compiled in [true, false] {
+            super::super::set_compiled_expressions(compiled);
+            for k in 0..9 {
+                let t = 1.25 * k as f64;
+                let ec = crate::evaluate_comp(&stage, &p("/main"), Time::from_seconds(t)).unwrap();
+                assert!(ec.errors.is_empty(), "{:?}", ec.errors);
+                for (l, (src, ae)) in ec.layers.iter().zip(&cases) {
+                    let got = l.transform.rotation.z;
+                    let same = (got - ae[k]).abs() < 0.02;
+                    assert!(same, "{src} at {t} ({compiled}): {got}, AE {}", ae[k]);
+                }
+            }
+            super::super::set_compiled_expressions(true);
         }
     }
 }

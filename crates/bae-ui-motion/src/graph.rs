@@ -1875,7 +1875,8 @@ impl GraphEditor {
                         }
                     }
                 }
-                Hit::Nothing if !mods.shift => {
+                // (AE 26: with Shift or Cmd/Ctrl nothing changes.)
+                Hit::Nothing if !mods.shift && !mods.command => {
                     session.lock().selected_keys.clear();
                     self.sel_dims.clear();
                 }

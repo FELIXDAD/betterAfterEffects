@@ -92,6 +92,8 @@ BAE_PAGES = [
             "rimlight.studio Downloads": "rimlight.studio 下载页",
         },
     ),
+    # What BAE is and where it is on the web; the host draws it (`apps/bae/src/ui/about.rs`).
+    ("about", "About", "关于", 'Item::Preview("about")', {}),
 ]
 
 # BAE's own groups (not in AE), last on their page. File Association: which

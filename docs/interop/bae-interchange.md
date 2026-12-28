@@ -255,6 +255,7 @@ AE 的属性树由三种节点组成（`PropertyBase.propertyType`）：`PROPERT
 | `pixel_aspect` | float | |
 | `frame_rate` | frame_rate | `frameRate`，换成 AE 实际计帧用的有理数（29.97 → `2997/100`，见 4.2） |
 | `duration`、`display_start_time`、`work_area_start`、`work_area_duration` | time | |
+| `default_camera:*` | 同摄像机图层的同名属性 | 合成自己存的默认摄像机（没有摄像机图层时用），和 AE 自带的一样时不写。只有 `.aep` 里有，脚本读不到 |
 | `bg_color` | color | `bgColor`（补 a = 1） |
 | `motion_blur` | bool | |
 | `shutter_angle`、`shutter_phase` | float | |

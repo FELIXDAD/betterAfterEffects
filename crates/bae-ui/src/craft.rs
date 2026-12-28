@@ -47,6 +47,8 @@ pub struct Opened<'a> {
     pub view: &'a Map<String, Value>,
     /// The Adobe file it was read from, when it is not one of BAE's.
     pub from: Option<&'a std::path::Path>,
+    /// It comes from an auto-saved copy or from what a crash left, and is nowhere yet.
+    pub recovered: bool,
 }
 
 /// One selected thing. Whatever has a prim is named by it; what is only a place in a prim

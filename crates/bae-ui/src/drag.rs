@@ -113,6 +113,25 @@ pub fn source<P: Any + Send + Sync>(
     }
 }
 
+fn outside_id() -> Id {
+    Id::new("bae-ui-motion.dropped-from-outside")
+}
+
+/// A file dropped on the window by the Finder or the Explorer (this frame), as
+/// if `payload` had been dragged here and let go: the target under the pointer
+/// takes it.
+pub(crate) fn dropped<P: Any + Send + Sync>(ctx: &Context, payload: P) {
+    ctx.add_plugin(Feedback);
+    egui::DragAndDrop::set_payload(ctx, payload);
+    ctx.data_mut(|d| d.insert_temp(outside_id(), true));
+}
+
+/// Whether what is dragged is let go (this frame).
+pub fn released(ctx: &Context) -> bool {
+    ctx.input(|i| i.pointer.primary_released())
+        || ctx.data(|d| d.get_temp::<bool>(outside_id())) == Some(true)
+}
+
 /// A target under the pointer takes what is dragged (this frame).
 pub fn accept(ctx: &Context) {
     ctx.data_mut(|d| d.insert_temp(accepted_id(), true));
@@ -142,6 +161,13 @@ impl egui::Plugin for Feedback {
 
     fn on_end_pass(&mut self, ui: &mut Ui) {
         let ctx = ui.ctx().clone();
+        if ctx
+            .data_mut(|d| d.remove_temp::<bool>(outside_id()))
+            .is_some()
+        {
+            egui::DragAndDrop::clear_payload(&ctx);
+            return;
+        }
         let Some(ghost) = ctx.data(|d| d.get_temp::<Ghost>(ghost_id())) else {
             return;
         };

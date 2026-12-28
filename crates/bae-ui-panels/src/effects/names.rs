@@ -221,6 +221,98 @@ pub fn instance_controls(
     }))
 }
 
+/// Gives `param` the name its plug-in gave it in an instance.
+pub fn rename(param: &mut EffectParamDef, control: &bae_aex::effect::dialog::ParamUi) {
+    // (A checkbox with its text beside the box has none there either.)
+    if !param.flags.nameless || !control.name.trim().is_empty() {
+        param.name.clone_from(&control.name);
+    }
+}
+
+/// Where Effect Controls write what a checkbox is.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum BoxText {
+    /// In the name column, like any parameter's name.
+    Name,
+    /// Beside the box; the name column is empty.
+    Beside,
+    /// Its name in the name column, and this beside the box.
+    Both(String),
+}
+
+/// [`BoxText`] of checkbox `param` of `def`, as AE has it: a plug-in (`plugin`, when it is
+/// installed) says it itself, for AE's own effects there is a list.
+pub fn box_text(
+    def: &EffectDef,
+    param: &EffectParamDef,
+    plugin: Option<&bae_aex::effect::AexEffect>,
+) -> BoxText {
+    if param.flags.nameless {
+        return BoxText::Beside;
+    }
+    if def.plugin.is_some() || bae_model::effect::is_pseudo(&def.match_name) {
+        let beside = plugin.and_then(|fx| fx.beside_box(param.id));
+        let beside = beside.filter(|text| !text.trim().is_empty());
+        return beside.map_or(BoxText::Name, |text| BoxText::Both(text.to_owned()));
+    }
+    match bae_effects::box_text(&def.match_name, param.id) {
+        bae_effects::BoxText::Name => BoxText::Name,
+        bae_effects::BoxText::Beside => BoxText::Beside,
+        bae_effects::BoxText::Both(en, zh) => {
+            BoxText::Both(if chinese() { zh } else { en }.to_owned())
+        }
+    }
+}
+
+/// The layers a layer parameter of `effect` can be set to, as AE's menu has them
+/// (26.2.1): by number and name, without cameras and lights, whose numbers are left out.
+pub fn layer_choices(stage: &Stage, effect: &PrimPath) -> Vec<(PrimPath, String)> {
+    let layers = layer_of(effect)
+        .and_then(|l| query::owning_comp(stage, &l))
+        .map(|comp| query::comp_layers(stage, &comp))
+        .unwrap_or_default();
+    let has_picture = |l: &PrimPath| {
+        let kind = query::layer_kind(stage, l);
+        !matches!(kind.as_deref(), Some("camera" | "light"))
+    };
+    (1..)
+        .zip(layers)
+        .filter(|(_, l)| has_picture(l))
+        .map(|(n, l)| {
+            let name = query::display_name_of(stage, &l);
+            (l, format!("{n}. {name}"))
+        })
+        .collect()
+}
+
+/// For a layer parameter `attr` of `effect`: the attribute that says how much of the
+/// layer is read, and what it starts as.
+pub fn layer_stage(stage: &Stage, effect: &PrimPath, attr: &str) -> Option<(String, i64)> {
+    let (_, param) = param_of(stage, effect, attr)?;
+    matches!(param.kind, ParamKind::Layer).then_some(())?;
+    let menu = bae_model::effect::param_attr(bae_model::effect::layer_stage_id(param.id));
+    let first = param_of(stage, effect, &menu).and_then(|(_, p)| p.default);
+    Some((menu, stage_number(first)))
+}
+
+/// The entry of [`bae_model::effect::LAYER_STAGES`] `value` is, from 1.
+pub fn stage_number(value: Option<Value>) -> i64 {
+    let menu = value.and_then(|v| v.as_f64());
+    menu.map_or(1, |n| (n.round() as i64).clamp(1, 3))
+}
+
+/// Whether `attr` of `effect` is no parameter but how much of the layer of one is read
+/// ([`bae_model::effect::layer_stage_id`]): AE has no row for it.
+pub fn is_layer_stage(stage: &Stage, effect: &PrimPath, attr: &str) -> bool {
+    let first = bae_model::effect::layer_stage_id(0);
+    let Some(id) = bae_model::effect::param_id(attr).filter(|id| *id > first) else {
+        return false;
+    };
+    let layer = bae_model::effect::param_attr(id - first);
+    param_of(stage, effect, &layer).is_some_and(|(_, p)| matches!(p.kind, ParamKind::Layer))
+        && param_of(stage, effect, attr).is_none_or(|(_, p)| p.flags.hidden)
+}
+
 /// The items of `attr` when it is a popup of the effect `effect` (the
 /// Timeline's dropdown).
 pub fn popup_of(stage: &Stage, effect: &PrimPath, attr: &str) -> Option<Vec<String>> {

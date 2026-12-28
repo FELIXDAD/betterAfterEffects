@@ -44,7 +44,7 @@ pub(super) fn working_space(root: &[Chunk<'_>]) -> Option<String> {
 /// attribute that keeps it.
 pub(super) fn profile(root: &[Chunk<'_>]) -> Option<(String, Value)> {
     let json = stated(root).filter(|json| *json != NONE.1)?;
-    Some((KEPT.to_owned(), Value::Bytes(pard::deflate(json)?)))
+    Some((KEPT.to_owned(), Value::Bytes(pard::deflate(json)?.into())))
 }
 
 /// The configuration of a project OCIO manages the colors of; `Some(None)`: it cannot be read.

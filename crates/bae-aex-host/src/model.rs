@@ -217,7 +217,7 @@ pub fn param_def(p: &ParamDescriptor) -> ModelParam {
         ),
         ParamKind::ArbitraryData { default_flat, .. } => (
             ModelKind::ArbitraryData,
-            Some(Value::Bytes(default_flat.clone())),
+            Some(Value::Bytes(default_flat.clone().into())),
         ),
         ParamKind::Path { .. } => (ModelKind::Path, None),
         ParamKind::GroupStart => (ModelKind::GroupStart, None),
@@ -234,6 +234,13 @@ pub fn param_def(p: &ParamDescriptor) -> ModelParam {
         }
     };
 
+    // A checkbox can have its text beside the box alone: AE calls it that then.
+    let beside = match &p.kind {
+        ParamKind::Checkbox { label, .. } if p.name.as_str().trim().is_empty() => {
+            Some(label).filter(|l| !l.is_empty())
+        }
+        _ => None,
+    };
     let f = &p.flags;
     let ui = &p.ui;
     let custom_ui = ui.topic || ui.control || matches!(p.kind, ParamKind::NoData);
@@ -255,6 +262,7 @@ pub fn param_def(p: &ParamDescriptor) -> ModelParam {
         // float one, a no-data parameter not a button.
         ae_type: Some(pf_param_type(&p.kind)),
         former_id: p.former_id.map(|id| id.0),
+        nameless: beside.is_some(),
     };
     // Checkboxes, popups and references hold in BAE anyway; only numeric
     // params lose the hold-only behaviour.
@@ -292,7 +300,7 @@ pub fn param_def(p: &ParamDescriptor) -> ModelParam {
     ModelParam {
         def: EffectParamDef {
             id: p.disk_id.0,
-            name: p.name.as_str().to_owned(),
+            name: beside.map_or(p.name.as_str(), |l| l.as_str()).to_owned(),
             // Set by `effect_def`, which knows the effect's match name.
             match_name: None,
             kind,

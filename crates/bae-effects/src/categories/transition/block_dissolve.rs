@@ -5,8 +5,8 @@
 
 use std::sync::{Arc, Mutex, Weak};
 
+use bae_gpu::BufferInit as _;
 use bae_gpu::wgpu;
-use bae_gpu::wgpu::util::DeviceExt as _;
 use bae_model::EffectDef;
 use bae_render::{Effect, EffectParams, EncodeContext, GpuImage, IRect, RenderError};
 
@@ -165,13 +165,11 @@ fn kept_ranks(rt: &Arc<gpu::Runtime>, grid: [u32; 2]) -> wgpu::Buffer {
         .into_iter()
         .flat_map(u32::to_le_bytes)
         .collect();
-    let buffer = rt
-        .device
-        .create_buffer_init(&wgpu::util::BufferInitDescriptor {
-            label: Some(LABEL),
-            contents: &bytes,
-            usage: wgpu::BufferUsages::STORAGE,
-        });
+    let buffer = rt.device.buffer_init(&wgpu::util::BufferInitDescriptor {
+        label: Some(LABEL),
+        contents: &bytes,
+        usage: wgpu::BufferUsages::STORAGE,
+    });
     if kept.len() >= 4 {
         kept.remove(0);
     }

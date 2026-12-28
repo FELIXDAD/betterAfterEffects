@@ -89,5 +89,11 @@ crate-type = ["cdylib"]
 name = "talks"
 crate-type = ["cdylib"]
 
+# Asks its host for everything; run in AE and in BAE (`tools/aex-examiner`).
+[[example]]
+name = "examiner"
+path = "examples/examiner/lib.rs"
+crate-type = ["cdylib"]
+
 [lints]
 workspace = true

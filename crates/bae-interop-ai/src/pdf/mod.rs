@@ -34,6 +34,7 @@ use std::collections::{HashMap, HashSet};
 use std::rc::Rc;
 
 use bae_model::BezierPath;
+use bae_model::art_layer::ArtLayer;
 use bae_vector::kurbo::{Affine, Rect};
 use bae_vector::{FillRule, PaintKind};
 
@@ -50,6 +51,46 @@ pub use write::{write_pdf, write_plain_pdf};
 /// where the artboards sit in the Illustrator document).
 const ARTBOARD_GAP: f64 = 20.0;
 const MAX_PAGES: usize = 1000;
+
+/// Reads the page of a file that `layer` is on with only what is in that layer, and where its
+/// upper left corner is there. `None`: the file does not have it.
+pub(crate) fn read_layer(
+    bytes: &[u8],
+    layer: &ArtLayer,
+) -> Result<Option<(Artboard, [f64; 2])>, Error> {
+    let pdf = PdfFile::open(bytes)?;
+    let root = pdf
+        .root()
+        .ok_or_else(|| Error::Malformed("no document catalog".into()))?;
+    let pages = pages(&pdf, &root);
+    let entries = layer_entries(&pdf, &root);
+    let found = layer.among(entries.iter().map(|e| e.name.as_str()));
+    let (Some(first), Some(entry)) = (pages.first(), found.and_then(|i| entries.get(i))) else {
+        return Ok(None);
+    };
+    // (Another page than the first is where `draw::layers` has it.)
+    let page = pages.get(layer.page as usize).unwrap_or(first);
+    let (area, own) = (page_box(&pdf, first), page_box(&pdf, page));
+    let middle = own.center() - area.center();
+    let to_board = Affine::new([1.0, 0.0, 0.0, -1.0, -area.x0 - middle.x, area.y1 + middle.y]);
+    let resources = pdf.dict_get(page, b"Resources");
+    let resources = resources.as_dict().cloned().unwrap_or_default();
+    let mut warnings = Warnings::default();
+    let content = page_content(&pdf, page, &mut warnings);
+    let board = Rect::new(0.0, 0.0, area.width(), area.height());
+    let mut interp = Interp::new(&pdf, to_board, board, &mut warnings);
+    let mut drawn = interp.run_page(&content, &resources);
+    drawn.retain(|d| d.layer.iter().all(|group| entry.groups.contains(group)));
+    let layers = OcLayers::read(&pdf, &root);
+    let mut artboard = Artboard::new(entry.name.clone(), [area.width(), area.height()]);
+    artboard.layers = layers.build(merge_fill_stroke(drawn), board, &mut warnings);
+    // (It shows whether its eye is on in the file or not.)
+    artboard.layers.iter_mut().for_each(|l| l.visible = true);
+    let corner = layer.area.map_or([0.0; 2], |[left, _, _, top]| {
+        [left - area.x0, area.y1 - top]
+    });
+    Ok(Some((artboard, corner)))
+}
 
 /// Reads a PDF or a PDF-compatible .ai file.
 pub(crate) fn read_pdf(name: &str, bytes: &[u8]) -> Result<AiDocument, Error> {
@@ -390,6 +431,48 @@ impl OcLayers {
         out.reverse();
         out
     }
+}
+
+/// A layer of a file, as After Effects lists them.
+pub(crate) struct Entry {
+    pub name: String,
+    /// The optional content groups that are on when only it shows.
+    pub groups: HashSet<u32>,
+}
+
+/// The layers of a file from the lowest up: what is in `/Order` itself. A list in it is one
+/// layer, named after the first group in it; groups that are not there show in no layer. No
+/// `/Order`: no layers (AE 26.2.1).
+pub(crate) fn layer_entries(pdf: &PdfFile<'_>, root: &Dict) -> Vec<Entry> {
+    fn within(pdf: &PdfFile<'_>, list: &[Obj], out: &mut Vec<u32>, depth: usize) {
+        for o in list {
+            match (o, pdf.resolve(o)) {
+                (_, Obj::Array(more)) if depth < 32 => within(pdf, &more, out, depth + 1),
+                (Obj::Ref(n, _), Obj::Dict(_)) => out.push(*n),
+                _ => {}
+            }
+        }
+    }
+    let properties = pdf.dict_get(root, b"OCProperties");
+    let config = properties.as_dict().map(|p| pdf.dict_get(p, b"D"));
+    let order = config.as_ref().and_then(Obj::as_dict);
+    let Some(Obj::Array(order)) = order.map(|d| pdf.dict_get(d, b"Order")) else {
+        return Vec::new();
+    };
+    let entry = |o: &Obj| {
+        let mut groups = Vec::new();
+        within(pdf, std::slice::from_ref(o), &mut groups, 0);
+        let first = pdf.get(*groups.first()?);
+        let name = match first.as_dict().map(|d| pdf.dict_get(d, b"Name")) {
+            Some(Obj::Str(s)) => text_string(&s),
+            _ => String::new(),
+        };
+        Some(Entry {
+            name,
+            groups: groups.into_iter().collect(),
+        })
+    };
+    order.iter().rev().filter_map(entry).collect()
 }
 
 /// Illustrator sometimes writes one path's fill and stroke as two objects

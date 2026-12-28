@@ -188,11 +188,11 @@ pub fn curve_kind(attr: &str, spec: &AttrSpec) -> CurveKind {
         attr,
         transform::ANCHOR_POINT | transform::POSITION | transform::POINT_OF_INTEREST
     );
-    let tangents = spec
-        .keyframes
-        .values()
-        .any(|k| k.spatial_in.is_some() || k.spatial_out.is_some());
-    if known || tangents {
+    let tangents = || {
+        let mut keys = spec.keyframes.values();
+        keys.any(|k| k.spatial_in.is_some() || k.spatial_out.is_some())
+    };
+    if known || tangents() {
         CurveKind::Spatial
     } else {
         CurveKind::PerDimension

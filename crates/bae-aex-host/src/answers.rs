@@ -9,13 +9,12 @@
 
 use std::collections::VecDeque;
 
-use crate::ipc::{CompLayer, Frame, FrameContext, FrameTime, PreRendered};
+use crate::ipc::{Frame, FrameContext, FrameTime, PreRendered};
+use crate::layers::CompList;
 use crate::params::ParamValue;
 
 /// Answers kept: a few to each of the frames that may be rendered ahead.
 const MOST: usize = 48;
-/// Those to questions with so many layers and more are not: they are large.
-const MOST_LAYERS: usize = 64;
 
 /// All that is asked with.
 #[derive(Clone, Copy)]
@@ -24,7 +23,7 @@ pub(crate) struct Question<'a> {
     pub at: FrameTime,
     pub values: &'a [ParamValue],
     pub frame: Frame,
-    pub comp: &'a [CompLayer],
+    pub comp: &'a CompList,
     pub context: &'a FrameContext,
 }
 
@@ -33,7 +32,7 @@ struct Answer {
     at: FrameTime,
     values: Vec<ParamValue>,
     frame: Frame,
-    comp: Vec<CompLayer>,
+    comp: CompList,
     context: FrameContext,
     said: PreRendered,
 }
@@ -49,15 +48,12 @@ impl Answers {
             (a.instance, a.at, a.frame) == (q.instance, q.at, q.frame)
                 && a.values == q.values
                 && a.context == *q.context
-                && a.comp == q.comp
+                && a.comp == *q.comp
         };
         self.0.iter().rev().find(same).map(|a| a.said.clone())
     }
 
     pub fn keep(&mut self, q: &Question<'_>, said: &PreRendered) {
-        if q.comp.len() >= MOST_LAYERS {
-            return;
-        }
         if self.0.len() == MOST {
             self.0.pop_front();
         }
@@ -66,7 +62,7 @@ impl Answers {
             at: q.at,
             values: q.values.to_vec(),
             frame: q.frame,
-            comp: q.comp.to_vec(),
+            comp: q.comp.clone(),
             context: q.context.clone(),
             said: said.clone(),
         });
@@ -128,6 +124,12 @@ mod tests {
             scale: 30,
         };
         let (one, two) = ([ParamValue::Int(1)], [ParamValue::Int(2)]);
+        // However many layers there are.
+        let list = |count| {
+            let layers = (1..=count).map(crate::ipc::layer_of);
+            CompList::new(layers.collect(), 0.1)
+        };
+        let (layers, more) = (list(100), list(101));
         let context = FrameContext::default();
         let masked = FrameContext {
             shutter: Some([180.0, 0.0]),
@@ -138,7 +140,7 @@ mod tests {
             at: at(3),
             values: &one,
             frame: frame(4),
-            comp: &[],
+            comp: &layers,
             context: &context,
         };
         let said = |right| PreRendered {
@@ -147,6 +149,7 @@ mod tests {
             input: None,
             renders: Vec::new(),
             values_at: Vec::new(),
+            moments_at: Vec::new(),
             varies: None,
             mixed: None,
             whole: false,
@@ -167,6 +170,7 @@ mod tests {
                 context: &masked,
                 ..q
             },
+            Question { comp: &more, ..q },
         ];
         assert!(others.iter().all(|other| answers.to(other).is_none()));
         // Another frame drawn changes nothing, its own does.

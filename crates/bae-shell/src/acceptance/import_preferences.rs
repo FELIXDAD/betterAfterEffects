@@ -26,6 +26,7 @@ fn import_dialog_saves_the_hardware_decoding_switch() {
 
 struct ImportPicker {
     first: PathBuf,
+    sequences: bool,
     alphabetical: bool,
     photoshop_kind: bae_model::psd::ImportKind,
 }
@@ -36,7 +37,7 @@ impl FilePicker for ImportPicker {
     fn import(&self, request: &OpenRequest) -> ImportSelection {
         ImportSelection {
             paths: self.open(request),
-            sequences: true,
+            sequences: self.sequences,
             alphabetical: self.alphabetical,
             create_comp: false,
             photoshop_kind: self.photoshop_kind,
@@ -71,6 +72,7 @@ fn sequence_import_reports_missing_and_unreadable_frames_separately() {
             .app
             .insert_resource(SharedFilePicker::new(ImportPicker {
                 first: first.clone(),
+                sequences: true,
                 alphabetical,
                 photoshop_kind: Default::default(),
             }));
@@ -224,6 +226,7 @@ fn native_import_kind_reaches_the_layered_photoshop_import() {
         .app
         .insert_resource(SharedFilePicker::new(ImportPicker {
             first: path,
+            sequences: true,
             alphabetical: false,
             photoshop_kind: bae_model::psd::ImportKind::RetainSize,
         }));
@@ -260,6 +263,7 @@ fn footage_replacement_reuses_or_resets_interpretation_and_ntsc_display() {
                 .app
                 .insert_resource(SharedFilePicker::new(ImportPicker {
                     first: dir.path().join(name),
+                    sequences: true,
                     alphabetical: false,
                     photoshop_kind: Default::default(),
                 }));
@@ -405,6 +409,7 @@ fn returning_to_the_app_reloads_only_the_selected_footage_types() {
                 .app
                 .insert_resource(SharedFilePicker::new(ImportPicker {
                     first: p.clone(),
+                    sequences: true,
                     alphabetical: false,
                     photoshop_kind: Default::default(),
                 }));
@@ -478,4 +483,58 @@ fn returning_to_the_app_reloads_only_the_selected_footage_types() {
             assert_eq!(size(&h, &still), original + u64::from(mode != "off"));
         }
     }
+}
+
+/// File ▸ Replace Footage ▸ File…: a numbered picture is taken alone or with
+/// its sequence, as the panel's check box says.
+#[test]
+fn a_replacement_is_one_picture_or_its_sequence() {
+    let dir = tempfile::tempdir().unwrap();
+    let names = ["logo.png", "shot_001.png", "shot_002.png", "shot_003.png"];
+    for name in names {
+        std::fs::write(dir.path().join(name), PNG).unwrap();
+    }
+    let mut h = gui();
+    let probed = bae_ui_motion::import::probe(&[dir.path().join("logo.png")], &Default::default());
+    h.state_mut().dispatch(Invocation::with_params(
+        "item.import",
+        serde_json::json!({"files": probed.files}),
+    ));
+    let assets = PrimPath::new(bae_motion::query::ASSETS_FOLDER).unwrap();
+    let item = h.state().stage().children(&assets).pop().unwrap();
+    let mut done = 0;
+    let mut choose = |name: &str, sequences: bool| {
+        h.state_mut()
+            .app
+            .insert_resource(SharedFilePicker::new(ImportPicker {
+                first: dir.path().join(name),
+                sequences,
+                alphabetical: false,
+                photoshop_kind: Default::default(),
+            }));
+        h.state().session().lock().selected_items = vec![item.clone()];
+        h.state_mut().workspace.focus_panel("project");
+        h.state_mut()
+            .dispatch(Invocation::new("motion.file.replace_footage_file"));
+        // (A file of the item's own name is first looked for as a missing one.)
+        let deadline = std::time::Instant::now() + std::time::Duration::from_secs(20);
+        done += 1;
+        let replaced = |h: &Ui| {
+            let ran = h.state().dispatched.iter();
+            ran.filter(|inv| inv.id == "item.replace_file").count()
+        };
+        while replaced(&h) < done {
+            assert!(std::time::Instant::now() < deadline, "{name} {sequences}");
+            frame(&mut h);
+            std::thread::sleep(std::time::Duration::from_millis(5));
+        }
+        let view = h.state().stage().prim(&item).unwrap();
+        let text = |key: &str| view.value(key).and_then(|v| v.as_str().map(str::to_owned));
+        (text("name").unwrap(), text("kind").unwrap())
+    };
+    let one = ("shot_002.png".to_owned(), "footage".to_owned());
+    let all = ("shot_[001-003].png".to_owned(), "sequence".to_owned());
+    assert_eq!(choose("shot_002.png", false), one);
+    assert_eq!(choose("shot_002.png", true), all);
+    assert_eq!(choose("shot_002.png", false), one);
 }

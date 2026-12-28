@@ -14,7 +14,7 @@ use bae_gpu::{
     wgpu::{self, util::DeviceExt},
 };
 use bae_model::{
-    EffectDef, Value,
+    Bytes, EffectDef, Value,
     layer_styles::{
         Control, GROUPS, Group, PATTERN_TILE, Pattern, RENDER_ID, SOURCE_BLEND_RANGES,
         STROKE_GRADIENT,
@@ -127,7 +127,7 @@ struct Stack(EffectDef, Mutex<VecDeque<Arc<Tile>>>);
 /// The tile of a Pattern Overlay, halved `halvings` times.
 struct Tile {
     device: wgpu::Device,
-    pattern: Vec<u8>,
+    pattern: Bytes,
     halvings: u32,
     size: [u32; 2],
     view: wgpu::TextureView,
@@ -200,7 +200,7 @@ impl Stack {
 }
 
 impl Tile {
-    fn new(gpu: &GpuContext, bytes: Vec<u8>, pattern: &Pattern<'_>, halvings: u32) -> Self {
+    fn new(gpu: &GpuContext, bytes: Bytes, pattern: &Pattern<'_>, halvings: u32) -> Self {
         let mut size = pattern.size;
         // Premultiplied, so that what is transparent has no colour.
         let mut pixels: Vec<[f32; 4]> = (pattern.pixels.as_chunks::<4>().0.iter())

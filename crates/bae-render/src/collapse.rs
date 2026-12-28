@@ -454,6 +454,7 @@ fn group(comp: &mut RenderComp, i: usize, fades: bool) -> RenderComp {
         shutter: comp.shutter,
         layers,
         camera: comp.camera,
+        default_camera: comp.default_camera,
         lights,
         motion_blur,
         working_space: comp.working_space.clone(),

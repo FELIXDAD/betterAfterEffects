@@ -19,13 +19,16 @@ const PREROLL: u64 = 65_536;
 /// What a stream of AAC (`.aac`, without a container that says so) has in front of
 /// its sound, in sample frames, as AE 26.2.1 has it: one packet; with band
 /// replication (`sbr`) the encoder's and the decoder's delay.
+#[cfg(any(windows, target_vendor = "apple"))]
 pub(crate) fn aac_stream_lead(sbr: bool) -> i64 {
     if sbr { ENCODER_DELAY + SBR_DELAY } else { 1024 }
 }
 
 /// The delay of the common encoders.
+#[cfg(any(windows, target_vendor = "apple"))]
 pub(crate) const ENCODER_DELAY: i64 = 2112;
 /// The delay of band replication in the decoder.
+#[cfg(any(windows, target_vendor = "apple"))]
 pub(crate) const SBR_DELAY: i64 = 962;
 
 /// Sound as it comes out of a decoder, interleaved.
@@ -42,6 +45,10 @@ pub(crate) struct SystemSound {
     pub(crate) info: AudioInfo,
     window: Vec<f32>,
     start: u64,
+    /// Decoded, and its place in the window not reached yet.
+    next: Option<Block>,
+    /// What comes next goes on where the window ends.
+    placed: bool,
     at_end: bool,
 }
 
@@ -55,15 +62,15 @@ impl SystemSound {
                 "audio stream without rate or channels",
             ));
         }
-        let mut sound = Self {
+        Ok(Self {
             decoder,
             info,
             window: Vec::new(),
             start: 0,
+            next: Some(first),
+            placed: false,
             at_end: false,
-        };
-        sound.take(first);
-        Ok(sound)
+        })
     }
 
     fn channels(&self) -> usize {
@@ -74,23 +81,28 @@ impl SystemSound {
         self.start + (self.window.len() / self.channels()) as u64
     }
 
-    /// Puts `block` where it belongs: after what the window has.
+    /// Puts `block` where it belongs: after what the window has. The first one, and that after a
+    /// jump, may begin later: until then there is silence, as before the sound of a movie that
+    /// begins with its picture. Then it waits.
     fn take(&mut self, mut block: Block) {
         let channels = self.channels();
-        let drop = |samples: &mut Vec<f32>, frames: i64| {
-            let samples_of = (frames.max(0) as usize).saturating_mul(channels);
-            samples.drain(..samples_of.min(samples.len()));
-        };
-        if self.window.is_empty() {
-            drop(&mut block.samples, -block.start);
-            // (Where it begins later there is nothing before it.)
-            let gap = (block.start.max(0) as u64).saturating_sub(self.start);
-            if gap <= u64::from(self.info.sample_rate) {
-                self.window.resize(gap as usize * channels, 0.0);
-            } else {
-                self.start += gap;
-            }
-            self.start = self.start.min(block.start.max(0) as u64);
+        let begins = block.start.max(0) as u64;
+        let silence = begins.saturating_sub(self.end());
+        if !self.placed && silence > 0 {
+            let samples = silence.min(PREROLL) as usize * channels;
+            self.window.resize(self.window.len() + samples, 0.0);
+            self.next = Some(block);
+            return;
+        }
+        if self.window.is_empty() && !self.placed {
+            let before = (-block.start).max(0) as usize;
+            let before = before.saturating_mul(channels).min(block.samples.len());
+            block.samples.drain(..before);
+            self.start = self.start.min(begins);
+            // (One that is over before the first frame says nothing of the next.)
+            self.placed = !block.samples.is_empty();
+        } else {
+            self.placed = true;
         }
         self.window.append(&mut block.samples);
     }
@@ -106,11 +118,16 @@ impl SystemSound {
         if start < self.start || start > self.end() + ahead {
             self.decoder.seek(start.saturating_sub(PREROLL))?;
             self.window.clear();
+            (self.next, self.placed) = (None, false);
             self.at_end = false;
             self.start = start.saturating_sub(PREROLL);
         }
         while self.end() < end && !self.at_end {
-            match self.decoder.next()? {
+            let block = match self.next.take() {
+                Some(block) => Some(block),
+                None => self.decoder.next()?,
+            };
+            match block {
                 Some(block) => self.take(block),
                 None => self.at_end = true,
             }
@@ -136,10 +153,10 @@ impl Decoder {
     fn open(_: &Path, _: Option<u32>) -> Result<(Self, AudioInfo, Block), MediaError> {
         Err(MediaError::DecoderComponentRequired)
     }
-    fn seek(&mut self, _: u64) -> Result<(), MediaError> {
+    fn seek(&self, _: u64) -> Result<(), MediaError> {
         Ok(())
     }
-    fn next(&mut self) -> Result<Option<Block>, MediaError> {
+    fn next(&self) -> Result<Option<Block>, MediaError> {
         Ok(None)
     }
 }

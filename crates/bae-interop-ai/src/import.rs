@@ -320,11 +320,12 @@ pub(crate) fn plan_writes(
 /// artwork of `artboard` (every visible layer, topmost first) into the
 /// existing `contents` folder of a shape layer as AE does: a group per path
 /// and group ("Group 1" …), its sub-paths ("Path 1" …), fills and strokes.
-/// Coordinates stay in artboard space (the footage layer's pixels). Text and
-/// clipping are left out with a warning; returns the warnings.
+/// Coordinates are those of the footage layer, whose upper left corner is at `corner` on
+/// the artboard. Text and clipping are left out with a warning; returns the warnings.
 pub fn write_vector_contents(
     tx: &mut Transaction<'_>,
     artboard: &Artboard,
+    corner: [f64; 2],
     contents: &PrimPath,
 ) -> Result<Vec<String>, Error> {
     let options = ImportOptions::default();
@@ -334,7 +335,7 @@ pub fn write_vector_contents(
     for layer in artboard.layers.iter().filter(|l| l.visible) {
         for item in &layer.items {
             text |= matches!(item, AiItem::Text(_));
-            p.item(contents, item, [0.0, 0.0], &mut counters)?;
+            p.item(contents, item, corner, &mut counters)?;
         }
     }
     let Planner {

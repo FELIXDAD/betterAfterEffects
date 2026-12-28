@@ -21,7 +21,7 @@ use bae_aex_host::ipc::{CompInfo, LayerDetail};
 use super::collections::{layer_item, layers, new_collection};
 use super::idle::{self, give, quoted};
 use super::script::{idle_comp, item_handle, item_id};
-use super::{STUB_SLOTS, Stub, bad, by_name, fresh, ok};
+use super::{STUB_SLOTS, Stub, bad, by_name, draws, frame_now, fresh, locked, ok};
 use crate::host::{When, running, unsupported};
 
 /// What `comp` is, or `None` for no comp handle this call knows.
@@ -33,12 +33,12 @@ pub(super) unsafe fn info(comp: ae::AEGP_CompH) -> Option<CompInfo> {
         return None;
     }
     // SAFETY: called while the plug-in runs a command or an idle hook.
-    match unsafe { running() }.and_then(|c| c.frame.as_ref()) {
+    match unsafe { frame_now() } {
         Some(frame) => Some(match frame.nested(comp) {
             Some(nested) => nested.info.clone(),
             None => (frame.comp_info.clone()).unwrap_or_else(|| alone(&frame.when)),
         }),
-        None => item_id(comp.cast()).and_then(idle::comp),
+        None => id_of(comp).and_then(idle::comp),
     }
 }
 
@@ -46,7 +46,6 @@ pub(super) unsafe fn info(comp: ae::AEGP_CompH) -> Option<CompInfo> {
 pub(super) fn alone(when: &When) -> CompInfo {
     let [x0, y0, x1, y1] = when.layer.bounds;
     CompInfo {
-        project: None,
         id: 0,
         name: String::new(),
         width: (x1 - x0).round() as u32,
@@ -69,6 +68,7 @@ pub(super) fn alone(when: &When) -> CompInfo {
         downsample: (1.0 / when.scale).round() as u32,
         label: 15,
         comment: String::new(),
+        ..CompInfo::default()
     }
 }
 
@@ -120,7 +120,7 @@ unsafe extern "C" fn comp_from_item(item: ae::AEGP_ItemH, comp: *mut ae::AEGP_Co
         return bad();
     };
     // SAFETY: as above.
-    match unsafe { running() }.and_then(|c| c.frame.as_mut()) {
+    match unsafe { frame_now() } {
         Some(frame) if frame.comp_info.as_ref().is_some_and(|c| c.id == id) => {
             *out = (&raw mut frame.when).cast();
             ok()
@@ -208,22 +208,52 @@ unsafe extern "C" fn flags(comp: ae::AEGP_CompH, flags: *mut ae::AEGP_CompFlags)
     }
 }
 
-/// AEGP_GetShowLayerNameOrSourceName: layer names, AE's default.
+/// What plug-ins set of comps' panels, which BAE does not show: the comp, whether its layers'
+/// names are shown (or their sources'), and its Modes column.
+static SHOWN: Mutex<Vec<(u32, [ae::A_Boolean; 2])>> = Mutex::new(Vec::new());
+
+/// Which of `comp`'s [`SHOWN`]: as in AE's new comp until a plug-in sets it.
+fn shown(comp: u32) -> [ae::A_Boolean; 2] {
+    let all = SHOWN.lock().unwrap_or_else(|e| e.into_inner());
+    all.iter().find(|s| s.0 == comp).map_or([0, 1], |s| s.1)
+}
+
+/// AEGP_SetShowLayerNameOrSourceName, AEGP_SetShowBlendModes.
+unsafe extern "C" fn set_shown<const WHICH: usize>(
+    comp: ae::AEGP_CompH,
+    to: ae::A_Boolean,
+) -> ae::A_Err {
+    if draws() {
+        return locked();
+    }
+    let Some(id) = id_of(comp) else {
+        return bad();
+    };
+    crate::gaps::not_yet("columns of a comp's panel set");
+    let mut now = shown(id);
+    now[WHICH] = ae::A_Boolean::from(to != 0);
+    let mut all = SHOWN.lock().unwrap_or_else(|e| e.into_inner());
+    all.retain(|s| s.0 != id);
+    all.push((id, now));
+    ok()
+}
+
+/// AEGP_GetShowLayerNameOrSourceName.
 unsafe extern "C" fn show_layer_names(
     comp: ae::AEGP_CompH,
     shown: *mut ae::A_Boolean,
 ) -> ae::A_Err {
     // SAFETY: the plug-in's handle and out value.
-    unsafe { answer(comp, shown, |_| 1) }
+    unsafe { answer(comp, shown, |c| self::shown(c.id)[0]) }
 }
 
-/// AEGP_GetShowBlendModes: the Modes column hidden, AE's default.
+/// AEGP_GetShowBlendModes.
 unsafe extern "C" fn show_blend_modes(
     comp: ae::AEGP_CompH,
     shown: *mut ae::A_Boolean,
 ) -> ae::A_Err {
     // SAFETY: the plug-in's handle and out value.
-    unsafe { answer(comp, shown, |_| 0) }
+    unsafe { answer(comp, shown, |c| self::shown(c.id)[1]) }
 }
 
 /// AEGP_GetCompFramerate.
@@ -358,10 +388,24 @@ unsafe extern "C" fn recent_comp(comp: *mut ae::AEGP_CompH) -> ae::A_Err {
     ok()
 }
 
-/// AEGP_GetCompDisplayDropFrame: BAE shows non-drop timecode.
+/// AEGP_GetCompDisplayDropFrame.
 unsafe extern "C" fn drop_frame(comp: ae::AEGP_CompH, on: *mut ae::A_Boolean) -> ae::A_Err {
     // SAFETY: the plug-in's handle and out value.
-    unsafe { answer(comp, on, |_| 0) }
+    unsafe { answer(comp, on, |c| c.display.drop_frame.into()) }
+}
+
+/// The item id of comp `comp`: one of idle time, or that of the frame that is open while
+/// the user works with the plug-in.
+pub(super) fn id_of(comp: ae::AEGP_CompH) -> Option<u32> {
+    let of_frame = || {
+        // SAFETY: called while the plug-in runs a command.
+        let frame = unsafe { running() }?.frame.as_ref()?;
+        match std::ptr::eq(comp.cast::<When>(), &raw const frame.when) {
+            true => frame.comp_info.as_ref().map(|c| c.id),
+            false => frame.nested(comp).map(|n| n.info.id),
+        }
+    };
+    item_id(comp.cast()).or_else(of_frame)
 }
 
 /// Changes comp `comp` with the ExtendScript statements `set` (on `c`, the
@@ -371,11 +415,10 @@ unsafe extern "C" fn drop_frame(comp: ae::AEGP_CompH, on: *mut ae::A_Boolean) ->
 /// # Safety
 /// `comp` is null or a comp handle the runner gave out.
 unsafe fn change(comp: ae::AEGP_CompH, set: &str) -> ae::A_Err {
-    // SAFETY: called in a command or idle hook.
-    if unsafe { running() }.is_some() {
-        return crate::gaps::refused(ae::A_Err_GENERIC as ae::A_Err);
+    if draws() {
+        return locked();
     }
-    match item_id(comp.cast()).map(|id| idle::on_comp(id, &format!("{set};"))) {
+    match id_of(comp).map(|id| idle::on_comp(id, &format!("{set};"))) {
         Some(Ok(_)) => ok(),
         Some(Err(e)) => e,
         None => bad(),
@@ -526,11 +569,10 @@ unsafe extern "C" fn set_drop_frame(comp: ae::AEGP_CompH, on: ae::A_Boolean) -> 
 /// `comp` is null or a comp handle the runner gave out; `out` null or the
 /// plug-in's out value.
 unsafe fn create(comp: ae::AEGP_CompH, make: &str, out: *mut ae::AEGP_LayerH) -> ae::A_Err {
-    // SAFETY: called in a command or idle hook.
-    if unsafe { running() }.is_some() {
-        return crate::gaps::refused(ae::A_Err_GENERIC as ae::A_Err);
+    if draws() {
+        return locked();
     }
-    match item_id(comp.cast()) {
+    match id_of(comp) {
         // SAFETY: as the caller accepts.
         Some(id) => unsafe { give(idle::layer_handle(Some(id), make), out) },
         None => bad(),
@@ -745,9 +787,8 @@ unsafe extern "C" fn create_comp<const WIDE: bool>(
     rate: *const ae::A_Ratio,
     out: *mut ae::AEGP_CompH,
 ) -> ae::A_Err {
-    // SAFETY: called in a command or idle hook.
-    if unsafe { running() }.is_some() {
-        return crate::gaps::refused(ae::A_Err_GENERIC as ae::A_Err);
+    if draws() {
+        return locked();
     }
     // SAFETY: the plug-in's name, ratios, duration and out value.
     unsafe {
@@ -777,10 +818,10 @@ unsafe extern "C" fn create_comp<const WIDE: bool>(
 
 /// AEGP_DuplicateComp: the copy in the same folder, as in AE.
 unsafe extern "C" fn duplicate_comp(comp: ae::AEGP_CompH, out: *mut ae::AEGP_CompH) -> ae::A_Err {
-    let Some(id) = item_id(comp.cast()) else {
+    let Some(id) = id_of(comp) else {
         // SAFETY: called in a command or idle hook.
         return match unsafe { running() } {
-            Some(_) => crate::gaps::refused(ae::A_Err_GENERIC as ae::A_Err),
+            Some(_) => locked(),
             None => bad(),
         };
     };
@@ -797,7 +838,7 @@ unsafe extern "C" fn selection(
 ) -> ae::A_Err {
     // SAFETY: the plug-in's out value.
     let _ = unsafe { fresh(out) };
-    let Some(id) = item_id(comp.cast()) else {
+    let Some(id) = id_of(comp) else {
         // SAFETY: called in a command or idle hook.
         return match unsafe { running() } {
             Some(call) => unsupported(call, "the selection while rendering"),
@@ -835,7 +876,7 @@ unsafe extern "C" fn set_selection(
     collection: ae::AEGP_Collection2H,
 ) -> ae::A_Err {
     // SAFETY: the plug-in's collection.
-    let (Some(id), Some(chosen)) = (item_id(comp.cast()), unsafe { layers(collection) }) else {
+    let (Some(id), Some(chosen)) = (id_of(comp), unsafe { layers(collection) }) else {
         return bad();
     };
     let mut ids = Vec::with_capacity(chosen.len());
@@ -858,7 +899,7 @@ unsafe extern "C" fn set_selection(
 /// AEGP_ReorderCompSelection: the selected layers, in their order, moved
 /// together to start at index `index` (0 the top).
 unsafe extern "C" fn reorder_selection(comp: ae::AEGP_CompH, index: ae::A_long) -> ae::A_Err {
-    let Some(id) = item_id(comp.cast()) else {
+    let Some(id) = id_of(comp) else {
         return bad();
     };
     let body = format!(
@@ -1101,6 +1142,16 @@ fn implemented(version: i32) -> Vec<(&'static str, Stub)> {
             unsafe extern "C" fn(H, *mut ae::A_Boolean) -> E
         ),
         f!(
+            "AEGP_SetShowLayerNameOrSourceName",
+            set_shown::<0>,
+            unsafe extern "C" fn(H, ae::A_Boolean) -> E
+        ),
+        f!(
+            "AEGP_SetShowBlendModes",
+            set_shown::<1>,
+            unsafe extern "C" fn(H, ae::A_Boolean) -> E
+        ),
+        f!(
             "AEGP_GetCompFramerate",
             framerate,
             unsafe extern "C" fn(H, *mut ae::A_FpLong) -> E
@@ -1191,6 +1242,11 @@ fn implemented(version: i32) -> Vec<(&'static str, Stub)> {
             unsafe extern "C" fn(*mut H) -> E
         ),
         f!(
+            "AEGP_GetNewCompMarkerStream",
+            super::streams::comp_markers,
+            unsafe extern "C" fn(ae::AEGP_PluginID, H, *mut ae::AEGP_StreamRefH) -> E
+        ),
+        f!(
             "AEGP_GetCompDisplayDropFrame",
             drop_frame,
             unsafe extern "C" fn(H, *mut ae::A_Boolean) -> E
@@ -1227,7 +1283,6 @@ mod tests {
 
     fn comp() -> CompInfo {
         CompInfo {
-            project: None,
             id: 9,
             name: "Main".into(),
             width: 1920,
@@ -1250,6 +1305,7 @@ mod tests {
             downsample: 2,
             label: 15,
             comment: String::new(),
+            ..CompInfo::default()
         }
     }
 
@@ -1344,10 +1400,7 @@ mod tests {
                 assert_eq!(shutter_range(handle, &now, &mut start, &mut span), ok());
                 assert!((s(start) - 3.0).abs() < 1e-6 && (s(span) - frame_s).abs() < 1e-4);
                 // Changing the comp while rendering is refused.
-                assert_eq!(
-                    set_blur_samples(handle, 8),
-                    crate::gaps::refused(ae::A_Err_GENERIC as ae::A_Err)
-                );
+                assert_eq!(set_blur_samples(handle, 8), locked());
             }
         });
     }

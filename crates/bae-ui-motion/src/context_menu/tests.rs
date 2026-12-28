@@ -302,10 +302,16 @@ fn line_shape(lines: &[Line]) -> Vec<String> {
         .iter()
         .flat_map(|l| match l {
             Line::Sep => vec!["-".to_owned()],
-            // The effect categories (greyed in both).
+            // The effect categories, each with its effects (#2516).
             Line::Item(t, None) if t == "<effects>" => catalog::effect_categories()
                 .iter()
-                .map(|c| (*c).to_owned())
+                .map(|c| {
+                    let all = crate::effects::directory().iter();
+                    let mut names: Vec<_> =
+                        all.filter(|e| e.category == *c).map(|e| e.name).collect();
+                    names.sort_by_cached_key(|n| crate::effects::menu_sort_key(n));
+                    format!("{c} > [{}]", names.join(", "))
+                })
                 .collect(),
             Line::Item(t, None) => vec![crate::timeline::menus::menu_title(leak(t)).to_owned()],
             Line::Item(t, Some(sub)) => vec![format!("{t} > [{}]", line_shape(sub).join(", "))],
@@ -386,6 +392,21 @@ fn system_menu_lines_are_the_drawn_ones() {
         matches!(rename, Some(Item::Action { tag: Some(t), invocation: None, .. }) if t == "Rename"),
         "{rename:?}"
     );
+    // A switch has its mark, or the room for one; a command has neither.
+    let mark = |items: &[Item], title: &str| {
+        fn find(items: &[Item], title: &str) -> Option<Option<bool>> {
+            items.iter().find_map(|i| match i {
+                Item::Action { label, checked, .. } if label == title => Some(*checked),
+                Item::Submenu { items, .. } => find(items, title),
+                _ => None,
+            })
+        }
+        find(items, title).unwrap_or_else(|| panic!("no {title}"))
+    };
+    for switch in ["Guide Layer", "3D Layer", "Motion Blur", "Best"] {
+        assert_eq!(mark(&layer, switch), Some(false), "{switch}");
+    }
+    assert_eq!(mark(&layer, "Pre-compose..."), None);
     // Read only: Layer ▸ Pre-compose… greyed, Edit ▸ Copy not.
     let enabled = |items: &[Item], title: &str| {
         fn find(items: &[Item], title: &str) -> Option<bool> {

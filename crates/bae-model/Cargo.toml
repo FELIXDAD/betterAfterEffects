@@ -21,6 +21,8 @@ thiserror.workspace = true
 rustc-hash.workspace = true
 indexmap.workspace = true
 zip.workspace = true
+# The commands' schemas in a release build (src/command/schemas.rs); what zip links already.
+flate2.workspace = true
 # `pure`: no C/assembly build (fingerprints only need to be correct; keeps cross-target checks working).
 blake3 = { workspace = true, features = ["pure"] }
 unicode-normalization.workspace = true
@@ -30,6 +32,9 @@ tracing.workspace = true
 # `fsync` where `F_FULLFSYNC` is not supported (SMB shares on macOS, #1188).
 [target.'cfg(unix)'.dependencies]
 libc.workspace = true
+
+[build-dependencies]
+flate2.workspace = true
 
 [dev-dependencies]
 tempfile.workspace = true

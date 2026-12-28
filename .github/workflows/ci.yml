@@ -310,6 +310,22 @@ jobs:
             throw "Expected BAE file and product versions $expected"
           }
 
+      - name: The programs need nothing that a new computer does not have
+        # Read from the package itself (VCRUNTIME140.dll was missing in it until 0.2.6).
+        env:
+          ARCHIVE: ${{ steps.package.outputs.archive }}
+        run: |
+          py="$(command -v python3 || command -v python)"
+          to="$RUNNER_TEMP/libraries"
+          if [[ "$RUNNER_OS" == macOS ]]; then
+            hdiutil attach -readonly -nobrowse -mountpoint "$to" "$ARCHIVE"
+            trap 'hdiutil detach "$to"' EXIT
+            "$py" tools/ci/system_libraries.py "$to"/BAE.app/Contents/MacOS/*
+          else
+            "$py" -c 'import sys, zipfile; zipfile.ZipFile(sys.argv[1]).extractall(sys.argv[2])' "$ARCHIVE" "$to"
+            "$py" tools/ci/system_libraries.py "$to"/*.exe
+          fi
+
       - name: macOS bundle version and signature
         # Verify the copy a user installs from the disk image (#105).
         if: runner.os == 'macOS'
@@ -389,7 +405,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        test: [paste_keys, press_keys, use_mouse, saved_art, quiet_scripts, change_scale, own_folders]
+        test: [paste_keys, press_keys, use_mouse, saved_art, presets, quiet_scripts, change_scale, own_folders, auto_save, panel_checks, covered_panel, reveal_keys, fill_expressions]
     steps:
       - uses: actions/checkout@v4
 

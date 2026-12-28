@@ -500,6 +500,9 @@ impl ExportReadback {
     /// Converts `frame` to `format` with `alpha` on the GPU and starts copying
     /// it to the CPU. Returns without waiting; `frame` may be dropped (the GPU
     /// orders the copy before any later reuse of its texture).
+    ///
+    /// Where the graphics card has no memory for it, nothing is started: the buffer the
+    /// pixels go to may be that of an earlier frame, and would be written as this one.
     pub fn submit(
         &mut self,
         renderer: &mut Renderer,
@@ -507,8 +510,9 @@ impl ExportReadback {
         alpha: OutputAlpha,
         format: ReadbackFormat,
         tag: u64,
-    ) {
+    ) -> Result<(), RenderError> {
         let device = self.gpu.device();
+        let faults = bae_gpu::Faults::begin();
         let rendered = frame.image.texel_size();
         let resize = self
             .resize
@@ -622,6 +626,18 @@ impl ExportReadback {
             },
         );
         let submission = self.gpu.queue().submit([encoder.finish()]);
+        crate::testing::refuse_output_memory();
+        if faults.any() {
+            // None of what was made for it is kept.
+            self.target = None;
+            self.params = None;
+            self.resampler = None;
+            if let Some(color) = &mut self.color {
+                color.target = None;
+            }
+            self.free.clear();
+            return Err(crate::renderer::no_memory());
+        }
         let mapped: Arc<Mutex<Option<Result<(), String>>>> = Arc::default();
         let callback = mapped.clone();
         staging
@@ -640,6 +656,7 @@ impl ExportReadback {
             alpha,
             tag,
         });
+        Ok(())
     }
 
     /// The oldest frame if its copy has finished (polls the device without
@@ -1337,6 +1354,9 @@ pub struct ExportSettings {
     /// Movies: average bit rate in bits per second (AE's H.264 "target
     /// bitrate"); `None`: the encoder's default. Ignored for image sequences.
     pub bit_rate: Option<u64>,
+    /// H.264 / HEVC with a `bit_rate`: AE's Bitrate Encoding ▸ CBR, the
+    /// rate held all the time, instead of VBR, 1 pass (the average).
+    pub constant_bit_rate: bool,
     /// Write uncompressed audio to QuickTime instead of AAC.
     pub pcm_audio: bool,
     /// Sound: output, rate, bits and channels.
@@ -1377,6 +1397,7 @@ impl ExportSettings {
             frames_in_flight: READBACK_DEPTH,
             alpha: ExportAlpha::default(),
             bit_rate: None,
+            constant_bit_rate: false,
             pcm_audio: format.is_quicktime(),
             audio: ExportAudioFormat {
                 output: if format == ExportFormat::Wav {
@@ -1674,6 +1695,7 @@ fn encode_settings(
     encode.threads = settings.threads;
     if !format.is_image() {
         encode.bit_rate = settings.bit_rate;
+        encode.constant_bit_rate = settings.constant_bit_rate;
     }
     encode.start_number = start_number;
     encode.validate().map_err(media_error)?;
@@ -1693,6 +1715,8 @@ enum Sink {
         alpha: ExportAlpha,
         /// Image sequences: file naming.
         pattern: Option<bae_media::export::SequencePattern>,
+        /// A constant bit rate was asked for and the encoder has none.
+        no_constant_bit_rate: bool,
     },
     /// One image file, written on this thread.
     #[cfg(feature = "media")]
@@ -1726,6 +1750,8 @@ struct SinkReport {
     threads: usize,
     /// Copying frames out of staging buffers on the encoder thread.
     copy: Duration,
+    /// A constant bit rate was asked for and the encoder has none.
+    no_constant_bit_rate: bool,
 }
 
 /// The timecode the composition shows at the first frame of `job`, which a
@@ -1847,6 +1873,8 @@ impl Sink {
                 }
             };
             let encoder = encoders.create(&encode).map_err(media_error)?;
+            let no_constant_bit_rate =
+                encode.constant_bit_rate && !encoder.settings().constant_bit_rate;
             let format = encoder
                 .input_format()
                 .map_or(ReadbackFormat::Rgba8, |(format, _)| readback(format));
@@ -1868,6 +1896,7 @@ impl Sink {
                 alpha: alpha_for(&encode),
                 settings: encode,
                 format,
+                no_constant_bit_rate,
             })
         }
         #[cfg(not(feature = "media"))]
@@ -1994,7 +2023,11 @@ impl Sink {
         let _ = frames;
         match self {
             #[cfg(feature = "media")]
-            Sink::Encoder { thread, .. } => {
+            Sink::Encoder {
+                thread,
+                no_constant_bit_rate,
+                ..
+            } => {
                 let EncoderOutput { output, copy } = thread.finish()?;
                 // Movie encoders do not count bytes: take the file sizes.
                 let bytes = match output.stats.bytes {
@@ -2013,6 +2046,7 @@ impl Sink {
                     bytes,
                     threads: output.stats.threads,
                     copy,
+                    no_constant_bit_rate,
                 })
             }
             #[cfg(feature = "media")]
@@ -2023,6 +2057,7 @@ impl Sink {
                 bytes: stats.bytes,
                 threads: 1,
                 copy: Duration::ZERO,
+                no_constant_bit_rate: false,
             }),
             #[cfg(not(feature = "media"))]
             Sink::Png {
@@ -2037,6 +2072,7 @@ impl Sink {
                 bytes,
                 threads: 1,
                 copy: Duration::ZERO,
+                no_constant_bit_rate: false,
             }),
         }
     }
@@ -2207,7 +2243,16 @@ pub struct ExportReport {
     /// Stopped through the cancel flag: `frames` are the ones rendered before
     /// (all written), the rest of the range was not rendered.
     pub stopped: bool,
+    /// Bitrate Encoding ▸ CBR was asked for and this computer's encoder has
+    /// no constant bit rate: the movie is VBR. Also among the warnings
+    /// ([`NO_CONSTANT_BIT_RATE`]).
+    pub no_constant_bit_rate: bool,
 }
+
+/// The warning of an export whose encoder has no constant bit rate
+/// ([`ExportReport::no_constant_bit_rate`]).
+pub const NO_CONSTANT_BIT_RATE: &str =
+    "this computer's encoder has no constant bit rate: the movie was written as VBR";
 
 /// An effect left out of some frames of an export ([`ExportReport`]).
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
@@ -2458,14 +2503,27 @@ impl Run<'_> {
         Ok(())
     }
 
-    /// Starts reading `rendered` back, `pending`'s picture.
-    fn submit(&mut self, renderer: &mut Renderer, rendered: &RenderedFrame, pending: Pending) {
+    /// Starts reading `rendered` back, `pending`'s picture. Without memory for that all that
+    /// is only kept for later goes first; then the export stops.
+    fn submit(
+        &mut self,
+        renderer: &mut Renderer,
+        rendered: &RenderedFrame,
+        pending: Pending,
+    ) -> Result<(), RenderError> {
         let sink = self.sink.as_ref().expect("created with the first frame");
         let alpha = sink.alpha().output(pending.comp.background);
         let format = sink.readback_format();
-        self.readback
-            .submit(renderer, rendered, alpha, format, pending.index as u64);
+        let tag = pending.index as u64;
+        let first = (self.readback).submit(renderer, rendered, alpha, format, tag);
+        if let Err(RenderError::NoMemory(_)) = first {
+            renderer.make_room()?;
+            (self.readback).submit(renderer, rendered, alpha, format, tag)?;
+        } else {
+            first?;
+        }
         self.pending.push_back(pending);
+        Ok(())
     }
 }
 
@@ -2548,7 +2606,7 @@ fn redraw(
         let rendered = render_frame(renderer, evaluator, job, &pending.comp, pending.index, None)?;
         let number = pending.frame.unwrap_or(pending.index as i64);
         run.note_bars(&rendered, number, job.settings)?;
-        run.submit(renderer, &rendered, pending);
+        run.submit(renderer, &rendered, pending)?;
     }
     Ok(())
 }
@@ -2644,6 +2702,10 @@ impl crate::graph::CompFrames for Ahead<'_> {
 
     fn animated_controls(&self, effect: &PrimPath, ids: &[u32]) -> bool {
         self.inner.animated_controls(effect, ids)
+    }
+
+    fn moves(&self, mask: &PrimPath) -> bool {
+        self.inner.moves(mask)
     }
 
     fn parameters_at(
@@ -2794,9 +2856,12 @@ fn export_continuous(
                 stopped = true;
                 break;
             }
-            let at = |error: RenderError| match frame {
-                Some(f) => RenderError::Other(format!("frame {f}: {error}")),
-                None => error,
+            let at = |error: RenderError| match (frame, error) {
+                (&Some(frame), RenderError::NoMemory(who)) => {
+                    RenderError::NoMemoryAt { frame, who }
+                }
+                (Some(f), error) => RenderError::Other(format!("frame {f}: {error}")),
+                (None, error) => error,
             };
             let t0 = Instant::now();
             let mut early_warnings = Vec::new();
@@ -2931,7 +2996,7 @@ fn export_continuous(
                 draws: rendered.stats.draws,
                 draw_calls: rendered.stats.draw_calls,
             };
-            run.submit(renderer, &rendered, pending);
+            run.submit(renderer, &rendered, pending).map_err(at)?;
             drop(rendered);
             let left = if depth == 1 { 0 } else { depth };
             collect(&mut run, renderer, evaluator, job, left)?;
@@ -2984,6 +3049,9 @@ fn export_continuous(
     // them.
     warnings.retain(|w| !w.contains("colour bars are drawn"));
     warnings.extend(failed_footage.iter().map(FailedFootage::warning));
+    if written.no_constant_bit_rate {
+        warnings.push(NO_CONSTANT_BIT_RATE.to_owned());
+    }
     Ok(ExportReport {
         frames: run.frames,
         stats,
@@ -2992,6 +3060,7 @@ fn export_continuous(
         short_effects,
         failed_footage,
         stopped,
+        no_constant_bit_rate: written.no_constant_bit_rate,
     })
 }
 

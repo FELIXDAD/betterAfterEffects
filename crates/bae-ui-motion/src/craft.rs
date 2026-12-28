@@ -186,14 +186,15 @@ impl Craft for MotionCraft {
                 .get::<std::sync::Arc<bae_prefs::PrefsStore>>();
             let quiet =
                 prefs.is_some_and(|prefs| prefs.current().bool("type.do_not_warn_missing_fonts"));
-            let read = project.place.is_some() || project.from.is_some();
+            let read = project.place.is_some() || project.from.is_some() || project.recovered;
             dialogs.check_project_fonts(stage, read && !quiet);
             // (What an After Effects project misses is in its own report.)
-            let ae = |place: &std::path::Path| {
+            let own = |place: &std::path::Path| {
                 let extension = place.extension();
-                extension.is_some_and(|e| e.eq_ignore_ascii_case(bae_interop_ae::AEP_EXTENSION))
+                !extension.is_some_and(|e| e.eq_ignore_ascii_case(bae_interop_ae::AEP_EXTENSION))
             };
-            dialogs.check_project_footage(project.place.is_some_and(|place| !ae(place)));
+            let own = project.place.is_some_and(own) || project.recovered;
+            dialogs.check_project_footage(own);
         }
         crate::tracker::project_opened(project.resources);
         let saved = serde_json::from_value::<View>(Value::Object(view)).unwrap_or_default();

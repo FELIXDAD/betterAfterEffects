@@ -62,13 +62,17 @@ pub struct Updater {
     changed: Box<dyn Fn() + Send + Sync>,
 }
 
-/// The newest release of `product`, if it is newer than this one.
-pub fn newest(product: &Product) -> Result<Option<Version>, Problem> {
-    newest_from(product).map(|(version, _)| version)
+/// The newest release of `product`, if it is newer than this one. Nobody is asked where the
+/// program `exe` is another one ([`Product::is`]).
+pub fn newest(product: &Product, exe: &Path) -> Result<Option<Version>, Problem> {
+    newest_from(product, exe).map(|(version, _)| version)
 }
 
 /// [`newest`], and which of its places said so.
-fn newest_from(product: &Product) -> Result<(Option<Version>, String), Problem> {
+fn newest_from(product: &Product, exe: &Path) -> Result<(Option<Version>, String), Problem> {
+    if !product.is(exe) {
+        return Err(Problem::NotAPackage);
+    }
     let (version, from) = fetch::first(&product.releases, |releases| {
         Ok((fetch::latest(releases)?, releases.to_owned()))
     })?;
@@ -271,6 +275,9 @@ impl Updater {
         dirs: &bae_platform::AppDirs,
         changed: impl Fn() + Send + Sync + 'static,
     ) -> Arc<Self> {
+        if let Some(trying) = crate::keys::TRYING {
+            tracing::warn!("{trying}");
+        }
         Arc::new(Updater {
             product,
             exe,
@@ -349,7 +356,7 @@ impl Updater {
         self.set(Status::Looking);
         let this = self.clone();
         self.thread("bae-update-look", move || {
-            let found = newest_from(&this.product);
+            let found = newest_from(&this.product, &this.exe);
             if let Ok((_, from)) = &found {
                 let now = SystemTime::now().duration_since(UNIX_EPOCH);
                 this.remember(|m| {

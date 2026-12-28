@@ -4,4 +4,5 @@ disallowed-methods = [
     { path = "egui::Response::double_clicked", reason = "use bae_ui::clicks::double_clicked" },
     { path = "egui::Response::double_clicked_by", reason = "use bae_ui::clicks::double_clicked_by" },
     { path = "egui::PointerState::button_double_clicked", reason = "use bae_ui::clicks::button_double_clicked" },
+    { path = "wgpu::util::DeviceExt::create_buffer_init", reason = "it ends the program where the GPU has no memory: use bae_gpu::BufferInit::buffer_init" },
 ]

@@ -101,7 +101,6 @@ pub(crate) const ZH: &[(&str, &str)] = &[
     ("Timeline Columns", "时间轴列"),
     ("Column Width", "列宽"),
     ("Timeline Layer List", "时间轴图层列表"),
-    ("Label and Layer Number", "标签和图层编号"),
     // Command title (`layer.auto_orient`).
     ("Auto-Orient", "自动定向"),
     // Command title (`project.set_settings`).

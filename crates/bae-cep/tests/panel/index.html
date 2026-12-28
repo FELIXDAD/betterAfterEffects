@@ -1,0 +1,15 @@
+<!doctype html>
+<meta charset="utf-8">
+<title>BAE Checks</title>
+<script src="only.js"></script>
+<script src="checks.js"></script>
+<script>
+// Runs as After Effects or BAE starts, and leaves what came of it in the folder for temporary files.
+BAE_PANEL_CHECKS().then(function (results) {
+  var fs = require("fs"), path = require("path"), out = path.join(require("os").tmpdir(), "bae-panel-checks.json");
+  fs.writeFileSync(out + ".part", JSON.stringify(results, null, 1));
+  // (How long each took, in milliseconds.)
+  fs.writeFileSync(out.replace("checks", "times"), JSON.stringify(BAE_PANEL_TIMES));
+  fs.renameSync(out + ".part", out);
+});
+</script>

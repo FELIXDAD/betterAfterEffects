@@ -203,7 +203,16 @@ fn draw(runner: &mut Runner) {
     };
     let input: Vec<u8> = (0..=255).collect();
     let context = FrameContext::default();
-    let drawn = runner.render(1, AT, &VALUES, frame, &input, &[], &[], &context);
+    let drawn = runner.render(
+        1,
+        AT,
+        &VALUES,
+        frame,
+        &input,
+        &[],
+        &Default::default(),
+        &context,
+    );
     // The negative. (All of it was brighter than its alpha.)
     let negative = |(is, was): (&[u8], &[u8])| is == [was[0], 0, 0, 0];
     let pixels = drawn.unwrap().chunks(4).zip(input.chunks(4));
@@ -444,7 +453,8 @@ fn a_plugin_that_waits_unseen_ends_with_bae() {
     let there = || bae_platform::process::program_name(pid).is_some();
     assert!(there(), "it has time to set itself down");
     wait("its end", || !there());
-    std::fs::remove_dir_all(&folder).unwrap();
+    // (Windows lets go of the files of a program a moment after it.)
+    wait("its files", || std::fs::remove_dir_all(&folder).is_ok());
 }
 
 /// Which of the plug-ins installed here open windows by themselves, and what each draws: a
@@ -565,7 +575,16 @@ fn drawn(
     };
     let input: Vec<u8> = (0..frame.input_len()).map(ramp).collect();
     let context = FrameContext::default();
-    match runner.render(1, AT, &values, frame, &input, &[], &[], &context) {
+    match runner.render(
+        1,
+        AT,
+        &values,
+        frame,
+        &input,
+        &[],
+        &Default::default(),
+        &context,
+    ) {
         Ok(pixels) => {
             let mean = |channel: usize| {
                 let of = pixels.iter().skip(channel).step_by(4);

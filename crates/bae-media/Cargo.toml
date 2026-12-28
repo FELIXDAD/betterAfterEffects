@@ -38,6 +38,7 @@ symphonia = { workspace = true, features = ["aac", "aiff", "flac", "isomp4", "mp
 thiserror.workspace = true
 tiff.workspace = true
 tracing.workspace = true
+weezl.workspace = true
 zune-jpeg.workspace = true
 
 [target.'cfg(windows)'.dependencies]
@@ -48,7 +49,7 @@ windows = { workspace = true, features = [
     "Win32_Graphics_Direct3D12", "Win32_Graphics_Dxgi", "Win32_Graphics_Dxgi_Common",
     "Win32_Security",
     "Win32_Media_MediaFoundation", "Win32_System_Com_StructuredStorage",
-    "Win32_System_LibraryLoader", "Win32_System_Variant",
+    "Win32_System_Com", "Win32_System_LibraryLoader", "Win32_System_Ole", "Win32_System_Variant",
 ] }
 
 # macOS video: AVFoundation demux + VideoToolbox decode into IOSurface-backed
@@ -63,7 +64,7 @@ objc2-core-foundation = { workspace = true, features = ["CFBase", "CFDictionary"
 objc2-av-foundation = { workspace = true, features = ["AVAsset", "AVAssetReader", "AVAssetReaderOutput", "AVAssetTrack", "AVAssetTrackSegment", "AVAssetWriter", "AVAssetWriterInput", "AVMediaFormat", "AVSampleCursor", "AVTime", "AVVideoSettings", "objc2-core-media", "objc2-core-video"] }
 objc2-core-media = { workspace = true, features = ["CMBase", "CMBlockBuffer", "CMFormatDescription", "CMSampleBuffer", "objc2-core-audio-types", "CMTime", "CMTimeRange", "objc2-core-video"] }
 objc2-core-video = { workspace = true, features = ["CVBase", "CVBuffer", "CVImageBuffer", "CVMetalTexture", "CVMetalTextureCache", "CVPixelBuffer", "CVPixelBufferPool", "CVPixelFormatDescription", "CVReturn", "objc2-metal"] }
-objc2-video-toolbox = { workspace = true, features = ["VTCompressionProperties", "VTCompressionSession", "VTDecompressionSession", "VTErrors", "objc2-core-media", "objc2-core-video"] }
+objc2-video-toolbox = { workspace = true, features = ["VTCompressionProperties", "VTCompressionSession", "VTDecompressionSession", "VTErrors", "VTVideoEncoderList", "objc2-core-media", "objc2-core-video"] }
 objc2-metal = { workspace = true, features = ["MTLDevice", "MTLPixelFormat", "MTLResource", "MTLTexture", "MTLTypes"] }
 
 # Test fixtures: movies are written with AVAssetWriter (no binary files in git).

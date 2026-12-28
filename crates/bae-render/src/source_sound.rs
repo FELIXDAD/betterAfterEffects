@@ -85,7 +85,8 @@ impl CompSound {
         comp: &bae_model::PrimPath,
         place: &dyn Fn(&bae_model::PrimView<'_>) -> Option<PathBuf>,
     ) -> Self {
-        let mix = bae_media::mix::AudioMix::with_files(stage, comp, place);
+        use bae_media::mix::{AudioMix, Switches};
+        let mix = AudioMix::with_switches(stage, comp, place, Switches::NESTED);
         CompSound {
             revision: stage.revision(),
             content: mix.content(),

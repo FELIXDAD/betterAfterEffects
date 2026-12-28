@@ -205,7 +205,7 @@ pub fn plan_import(
 
     // Build each item's new tree and hang it under its new parent.
     let mut built: BTreeMap<PrimPath, PrimTree> = BTreeMap::new();
-    let base_dir = file.parent().unwrap_or(Path::new("."));
+    let base_dir = bae_model::project::folder_of(file);
     let project_dir = options.project_dir.as_deref().map(Path::new);
     // The footage files, many at a time: a disk can be slow, or away.
     let search = crate::relink::ProjectSearch::new(base_dir, project_dir, doc);

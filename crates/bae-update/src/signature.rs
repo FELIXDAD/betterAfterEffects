@@ -60,7 +60,6 @@ impl Statement {
 
     /// Whether `file` is what was signed. (Its name and what it is for are the caller's to
     /// compare: a signature for something else is a good one, too.)
-    #[allow(dead_code)] // (xtask signs only.)
     pub fn is_of(&self, file: &Path) -> io::Result<bool> {
         Ok(measure(file)? == (self.size, self.sha256.clone()))
     }

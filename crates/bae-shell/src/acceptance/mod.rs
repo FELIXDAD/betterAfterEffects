@@ -24,6 +24,7 @@ mod a11y_focus;
 mod ae_import;
 mod ae_moves;
 mod ae_pictures;
+mod aex_examiner;
 mod another_project;
 mod appearance_colors;
 mod appearance_preferences;
@@ -63,6 +64,7 @@ mod media_panels;
 mod memory_preferences;
 #[cfg(any(target_os = "macos", windows))]
 mod menus;
+mod menus_over_panels;
 mod modal_text_edit;
 mod monkey;
 mod panel_parity;
@@ -354,20 +356,18 @@ impl Gui {
                 }
             }
         }
+        let events = ui.input(|i| i.focused.then(|| i.raw.events.clone()));
+        self.status.user_is_there(&events.unwrap_or_default());
         let invocations = self
             .workspace
             .ui(ui, &self.status, &self.doc, self.app.resources());
         self.pending.extend(invocations);
-        for inv in std::mem::take(&mut *self.sent.lock().unwrap()) {
+        let sent = std::mem::take(&mut *self.sent.lock().unwrap());
+        for inv in sent {
             // (Said at once: `dispatched` holds what the user's input ran.)
-            match inv.params["text"]
-                .as_str()
-                .filter(|_| inv.id == ids::NOTICE)
-            {
-                Some(text) => {
-                    self.status.say(text.to_owned());
-                }
-                None => self.pending.push(inv),
+            match inv.id == ids::NOTICE && inv.params["text"].is_string() {
+                true => self.notice(&inv.params),
+                false => self.pending.push(inv),
             }
         }
         let queue = self.app.resource::<bae_ui_motion::SharedRenderQueue>();
@@ -401,6 +401,14 @@ impl Gui {
             bae_ui::settings::apply(&prefs.current());
             self.doc.set_undo_limit(prefs.current().levels_of_undo());
         }
+    }
+
+    /// Says a notice (`ids::NOTICE`) as the shell does, with what it offers.
+    fn notice(&mut self, params: &serde_json::Value) {
+        let text = params["text"].as_str().unwrap_or_default();
+        self.status.say(text.to_owned());
+        self.status.notice_action = crate::ui::NoticeAction::of(params);
+        self.status.notice_kept = params["stays"] == true;
     }
 
     /// `shell::Shell::dispatch` without the window.
@@ -484,10 +492,7 @@ impl Gui {
                 }
             }
             ids::HELP => {}
-            ids::NOTICE => {
-                let text = inv.params["text"].as_str().unwrap_or_default();
-                self.status.say(text.to_owned());
-            }
+            ids::NOTICE => self.notice(&inv.params),
             // Sharing needs the shell's event loop to wake it; the document's
             // tests share projects through a folder.
             id if crate::collab::is_command(id) => {}

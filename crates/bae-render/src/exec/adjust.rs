@@ -2,8 +2,8 @@
 //! one full-screen draw blending the adjusted backdrop into the backdrop by
 //! the adjustment layer's coverage.
 
+use bae_gpu::BufferInit as _;
 use bae_gpu::wgpu;
-use bae_gpu::wgpu::util::DeviceExt;
 use rustc_hash::FxHashMap;
 
 use crate::source::{GpuImage, ImageAlpha};
@@ -156,7 +156,7 @@ pub(crate) fn encode(
     // (Without one its slot reads nothing.)
     params.extend(alpha.map_or([0.0; 8], image_params));
     let alpha = alpha.unwrap_or(over);
-    let uniform = device.create_buffer_init(&wgpu::util::BufferInitDescriptor {
+    let uniform = device.buffer_init(&wgpu::util::BufferInitDescriptor {
         label: Some("bae-render.adjust"),
         contents: bytemuck::cast_slice(&params),
         usage: wgpu::BufferUsages::UNIFORM,

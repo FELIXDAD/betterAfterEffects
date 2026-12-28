@@ -560,6 +560,7 @@ fn start(plugin: &Path) -> Result<(), String> {
         started.push(plugin.to_owned());
     }
     eprintln!("bae-aex-runner: starting {}", plugin.display());
+    let asked = crate::gaps::while_of(plugin);
     let file = binary::read_plugin(plugin)?;
     let _doing = crate::crash::doing("the start of a general plug-in");
     // SAFETY: loading a plug-in runs its initialisers; that is what this process is for.
@@ -595,6 +596,7 @@ fn start(plugin: &Path) -> Result<(), String> {
             done = Err(format!("{} failed ({err})", about.name));
         }
     }
+    drop(asked);
     done
 }
 

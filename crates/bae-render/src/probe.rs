@@ -7,8 +7,8 @@
 use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::{Arc, OnceLock};
 
+use bae_gpu::BufferInit as _;
 use bae_gpu::wgpu;
-use bae_gpu::wgpu::util::DeviceExt as _;
 use bae_model::{PrimPath, Time};
 use parking_lot::Mutex;
 
@@ -197,7 +197,7 @@ impl Pipeline {
             0,
             0,
         ];
-        let uniform = device.create_buffer_init(&wgpu::util::BufferInitDescriptor {
+        let uniform = device.buffer_init(&wgpu::util::BufferInitDescriptor {
             label: Some("bae-render.histogram.params"),
             contents: &words.map(u32::to_le_bytes).concat(),
             usage: wgpu::BufferUsages::UNIFORM,

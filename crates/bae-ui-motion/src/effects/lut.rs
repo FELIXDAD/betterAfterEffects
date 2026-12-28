@@ -34,7 +34,7 @@ pub(super) fn commit(
         edit(second, Value::Int(choice)),
     ];
     if let Some(bytes) = bytes {
-        edits.push(edit(asset, Value::Bytes(bytes)));
+        edits.push(edit(asset, Value::Bytes(bytes.into())));
     }
     cx.invoke_with("attr.set_many", json!({"edits":edits}));
 }

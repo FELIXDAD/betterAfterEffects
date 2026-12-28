@@ -201,7 +201,7 @@ pub(super) fn as_ae_keeps<'a>(effect: &'a PrimTree, def: Option<&EffectDef>) -> 
         new.extend(profile);
     }
     let mut out = effect.clone();
-    let new = AttrSpec::with_value(Value::Bytes(new));
+    let new = AttrSpec::with_value(Value::Bytes(new.into()));
     out.spec.attrs.insert(STATE_ATTR.into(), new);
     Cow::Owned(out)
 }
@@ -316,7 +316,7 @@ mod tests {
     }
 
     fn read(state: Vec<u8>) -> Attrs {
-        let state = AttrSpec::with_value(Value::Bytes(state));
+        let state = AttrSpec::with_value(Value::Bytes(state.into()));
         let mut attrs = Attrs::from([(STATE_ATTR.to_owned(), state)]);
         for id in [1, 3] {
             attrs.insert(param_attr(id).into(), AttrSpec::with_value(Value::Int(0)));
@@ -332,7 +332,7 @@ mod tests {
     #[test]
     fn menus_show_the_profiles_of_the_data() {
         let missing = |i, o| {
-            let state = AttrSpec::with_value(Value::Bytes(kept(i, o)));
+            let state = AttrSpec::with_value(Value::Bytes(kept(i, o).into()));
             let mut attrs = Attrs::from([(STATE_ATTR.to_owned(), state)]);
             show(EFFECT, &mut attrs, &definition())
         };
@@ -396,7 +396,7 @@ mod tests {
         let effect = |state: Option<Vec<u8>>, choices: [i64; 2]| {
             let mut spec = bae_model::PrimSpec::default();
             if let Some(state) = state {
-                let state = AttrSpec::with_value(Value::Bytes(state));
+                let state = AttrSpec::with_value(Value::Bytes(state.into()));
                 spec.attrs.insert(STATE_ATTR.into(), state);
             }
             for (id, v) in [1, 3].into_iter().zip(choices) {

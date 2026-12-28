@@ -66,8 +66,8 @@ impl ShellPart for MotionPart {
         }));
     }
 
-    fn screen(&self, space: Option<ExtendedDisplay>) {
-        crate::display_color::set_extended_display(space);
+    fn screen(&self, space: Option<ExtendedDisplay>) -> bool {
+        crate::display_color::set_extended_display(space)
     }
 
     fn read_from_ae(&self, app: &App, report: &dyn Any) -> bool {

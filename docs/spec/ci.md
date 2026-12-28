@@ -40,6 +40,17 @@
 
 macOS 上测试步骤失败时，另把测试开始后系统写下的崩溃报告（`~/Library/Logs/DiagnosticReports/*.ips`，含被信号杀掉的测试进程每个线程的栈）上传为产物 `crash-reports-<target>-attempt-<n>`。这两步不改变任何步骤的成败。
 
+## 先在 Linux 上过 clippy
+
+Windows 和 macOS 的机器少，排队久。改完先在 `ubuntu-latest` 上跑一遍，过了再占它们：
+
+```
+sudo apt-get update && sudo apt-get install -y libasound2-dev libudev-dev libxkbcommon-dev libwayland-dev libgtk-3-dev libxdo-dev libfontconfig1-dev
+cargo clippy --workspace --exclude bae --exclude bae-shell --exclude bae-aex-runner --all-targets --locked -- -D warnings
+```
+
+`bae`、`bae-shell`（用到 `wry`、`rfd`）和 `bae-aex-runner` 只能在 Windows 和 macOS 上编译，它们的 clippy 仍在那边查；`#[cfg(windows)]`、`#[cfg(target_os = "macos")]` 里的代码也一样。只在这两个系统上用到的函数要加条件编译，不然 Linux 上会报没用到。
+
 ## 改 CI 的规矩
 
 改 `.github/` 要在 PR 里写明原因（AGENTS.md）。改检查名或触发条件时，同时改本文和 `tools/merge-train` 的配置。

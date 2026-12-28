@@ -4,7 +4,8 @@
 // (plain JavaScript) and BAE's stand-ins for Node's built-in modules; the
 // page has AE's `module`, `process`, `Buffer`, `global`, `cep_node`,
 // `__dirname` (the extension folder) and `__filename`. File, digest and
-// environment calls are synchronous requests to BAE.
+// environment calls are synchronous requests to BAE. node_more.js goes on where
+// this file ends.
 (function (BAE) {
   "use strict";
 
@@ -24,6 +25,8 @@
 
   var windows = BAE.platform === "win32";
   var sep = windows ? "\\" : "/";
+  // process.cwd().
+  var folder = BAE.cwd;
 
   // ---- buffer ----
 
@@ -108,18 +111,22 @@
     }
   }
 
-  class Buffer extends Uint8Array {
+  // Old packages make one without `new`, or with it from a text.
+  function Buffer(value, encodingOrOffset, length) {
+    return typeof value === "number" ? Buffer.alloc(value) : Buffer.from(value, encodingOrOffset, length);
+  }
+  class FastBuffer extends Uint8Array {
     static from(value, encodingOrOffset, length) {
       if (typeof value === "string") {
         var bytes = bytesOfString(value, encodingOrOffset);
-        return new Buffer(bytes.buffer, bytes.byteOffset, bytes.length);
+        return new FastBuffer(bytes.buffer, bytes.byteOffset, bytes.length);
       }
       if (value instanceof ArrayBuffer) {
         var offset = encodingOrOffset || 0;
-        return new Buffer(value, offset, length === undefined ? value.byteLength - offset : length);
+        return new FastBuffer(value, offset, length === undefined ? value.byteLength - offset : length);
       }
       if (value instanceof Uint8Array) {
-        var copy = new Buffer(value.length);
+        var copy = new FastBuffer(value.length);
         copy.set(value);
         return copy;
       }
@@ -127,7 +134,7 @@
         return Buffer.from(value.data);
       }
       if (value && typeof value.length === "number") {
-        var out = new Buffer(value.length);
+        var out = new FastBuffer(value.length);
         for (var i = 0; i < value.length; i++) {
           out[i] = value[i] & 0xff;
         }
@@ -138,17 +145,17 @@
       );
     }
     static alloc(size, fill, encoding) {
-      var buffer = new Buffer(size);
+      var buffer = new FastBuffer(size);
       if (fill !== undefined && fill !== 0) {
         buffer.fill(fill, 0, size, encoding);
       }
       return buffer;
     }
     static allocUnsafe(size) {
-      return new Buffer(size);
+      return new FastBuffer(size);
     }
     static allocUnsafeSlow(size) {
-      return new Buffer(size);
+      return new FastBuffer(size);
     }
     static isBuffer(value) {
       return value instanceof Buffer;
@@ -290,6 +297,14 @@
       return this.indexOf(value, byteOffset, encoding) !== -1;
     }
   }
+  Object.setPrototypeOf(Buffer, Uint8Array);
+  Buffer.prototype = FastBuffer.prototype;
+  Buffer.prototype.constructor = Buffer;
+  for (const name of Object.getOwnPropertyNames(FastBuffer)) {
+    if (!(name in Function.prototype) && name !== "prototype") Buffer[name] = FastBuffer[name];
+  }
+  // What slices are made with.
+  Object.defineProperty(Buffer, Symbol.species, { get: () => FastBuffer });
   Buffer.poolSize = 8192;
   [
     ["UInt8", "Uint8", 1],
@@ -343,11 +358,13 @@
   }
   EventEmitter.prototype.addListener = EventEmitter.prototype.on = function (type, listener) {
     var events = listenersOf(this);
+    if (events.newListener) this.emit("newListener", type, listener.listener || listener);
     (events[type] = events[type] || []).push(listener);
     return this;
   };
   EventEmitter.prototype.prependListener = function (type, listener) {
     var events = listenersOf(this);
+    if (events.newListener) this.emit("newListener", type, listener.listener || listener);
     (events[type] = events[type] || []).unshift(listener);
     return this;
   };
@@ -371,6 +388,7 @@
       for (var i = list.length - 1; i >= 0; i--) {
         if (list[i] === listener || list[i].listener === listener) {
           list.splice(i, 1);
+          if (listenersOf(this).removeListener) this.emit("removeListener", type, listener);
           break;
         }
       }
@@ -707,6 +725,7 @@
   }
 
   function Hash(name) {
+    Transform.call(this);
     this._name = name;
     this._parts = [];
   }
@@ -730,6 +749,7 @@
     if (k.length > block) {
       k = digestOf(name, k);
     }
+    Transform.call(this);
     this._name = name;
     this._inner = Buffer.alloc(block, 0x36);
     this._outer = Buffer.alloc(block, 0x5c);
@@ -1055,13 +1075,23 @@
   function StringDecoder(encoding) {
     this.encoding = encodingName(encoding);
     this._decoder = this.encoding === "utf8" ? new TextDecoder("utf-8") : null;
+    this._rest = [];
   }
+  // The bytes that make whole characters: the others wait for what comes next.
   StringDecoder.prototype.write = function (buffer) {
-    return this._decoder ? this._decoder.decode(buffer, { stream: true }) : Buffer.from(buffer).toString(this.encoding);
+    if (this._decoder) return this._decoder.decode(buffer, { stream: true });
+    var unit = { base64: 3, base64url: 3, utf16le: 2 }[this.encoding] || 1;
+    var bytes = Buffer.concat([Buffer.from(this._rest), Buffer.from(buffer)]);
+    var whole = bytes.length - (bytes.length % unit);
+    this._rest = Array.from(bytes.subarray(whole));
+    return bytes.toString(this.encoding, 0, whole);
   };
   StringDecoder.prototype.end = function (buffer) {
     var text = buffer ? this.write(buffer) : "";
-    return this._decoder ? text + this._decoder.decode() : text;
+    if (this._decoder) return text + this._decoder.decode();
+    text += Buffer.from(this._rest).toString(this.encoding);
+    this._rest = [];
+    return text;
   };
 
   // ---- timers ----
@@ -1086,6 +1116,13 @@
 
   // ---- fs ----
 
+  // libuv's numbers, which differ between the two systems.
+  var errno = windows
+    ? { ENOENT: -4058, EACCES: -4092, EPERM: -4048, EEXIST: -4075, ENOTDIR: -4052, EISDIR: -4068, EINVAL: -4071,
+        ENOTEMPTY: -4051, EBUSY: -4082, EBADF: -4083, EROFS: -4043, EXDEV: -4037, ENOSPC: -4055, EIO: -4070,
+        EMFILE: -4066, ESRCH: -4040 }
+    : { ENOENT: -2, EACCES: -13, EPERM: -1, EEXIST: -17, ENOTDIR: -20, EISDIR: -21, EINVAL: -22, ENOTEMPTY: -66,
+        EBUSY: -16, EBADF: -9, EROFS: -30, EXDEV: -18, ENOSPC: -28, EIO: -5, EMFILE: -24, ESRCH: -3 };
   function nodeError(code, syscall, path) {
     var names = { 3: "ENOENT", 4: "EACCES", 6: "EACCES", 8: "EISDIR", 9: "ENOTDIR", 10: "EEXIST" };
     var name = typeof code === "string" ? code : names[code] || "EIO";
@@ -1098,7 +1135,7 @@
     }[name];
     var error = new Error(name + ": " + (says ? says + ", " : "") + syscall + (path === undefined ? "" : " '" + path + "'"));
     error.code = name;
-    error.errno = code;
+    error.errno = errno[name] === undefined ? code : errno[name];
     error.syscall = syscall;
     error.path = path;
     return error;
@@ -1119,7 +1156,9 @@
   // Paths may be file: URLs and buffers too.
   function pathText(path) {
     if (path instanceof URL) return fileURLToPath(path);
-    return ArrayBuffer.isView(path) ? Buffer.from(path).toString() : String(path);
+    var text = ArrayBuffer.isView(path) ? Buffer.from(path).toString() : String(path);
+    // (After process.chdir, which changes the folder of this page and not BAE's.)
+    return folder !== BAE.cwd && !nodePath.isAbsolute(text) ? nodePath.resolve(text) : text;
   }
 
   // What cep.fs has not ("files/<op>"): Node's rules and names for errors.
@@ -1132,6 +1171,7 @@
 
   function Stats(about) {
     Object.assign(this, about.unix || { dev: 0, ino: 0, nlink: 1, uid: 0, gid: 0, blksize: 4096, blocks: Math.ceil(about.size / 512) });
+    this.rdev = 0;
     this.mode = about.mode;
     this.size = about.size;
     for (const time of ["atime", "mtime", "ctime", "birthtime"]) {
@@ -1276,7 +1316,15 @@
   }
   nodeFs.realpathSync.native = nodeFs.realpathSync;
   // Keep the cursor and access rights on the native File for this page.
+  // What the page before left open in this panel, when it had no time to say so: where
+  // the system shows pages with Chromium one that goes may not ask anything.
+  var asked = {};
+  function fresh(kind) {
+    if (!asked[kind]) host(kind + "/reset", {});
+    asked[kind] = true;
+  }
   function descriptor(op, args) {
+    fresh("fd");
     var result = host("fd/" + op, args);
     if (result.err) throw nodeError(result.err, op, args.path);
     return result.data;
@@ -1305,7 +1353,7 @@
     if (![offset, length].every(n => Number.isSafeInteger(n) && n >= 0) || offset + length > buffer.byteLength) {
       throw Object.assign(new RangeError("Invalid offset or length"), { code: "ERR_OUT_OF_RANGE" });
     }
-    return { bytes: new Buffer(buffer.buffer, buffer.byteOffset + offset, length), position };
+    return { bytes: new FastBuffer(buffer.buffer, buffer.byteOffset + offset, length), position };
   }
   Object.assign(nodeFs, {
     openSync(path, flags, mode) {
@@ -1512,7 +1560,7 @@
       return collapse(device, absolute, tail, true);
     }
     function resolve(...args) {
-      let cwd = BAE.cwd;
+      let cwd = folder;
       if (!win && windows) cwd = cwd.replace(/\\/g, "/").replace(/^[a-z]:/i, "");
       let device = "", absolute = false, tail = "";
       for (let i = args.length - 1; i >= -1; --i) {
@@ -1619,84 +1667,6 @@
     },
   };
 
-  // ---- child_process ----
-
-  var shell = windows ? ["cmd", "/C"] : ["/bin/sh", "-c"];
-  function commandError(command, code, stderr) {
-    var error = new Error("Command failed: " + command + (stderr ? "\n" + stderr : ""));
-    error.code = code;
-    error.status = code;
-    error.stderr = stderr;
-    return error;
-  }
-  // A started program as Node shows it: stdout / stderr 'data', 'exit' and
-  // 'close'.
-  function started(args) {
-    var cep = window.cep;
-    var result = cep.process.createProcess.apply(null, args);
-    if (result.err !== 0) {
-      throw commandError(args.join(" "), result.err, "");
-    }
-    var pid = result.data;
-    var child = new EventEmitter();
-    child.pid = pid;
-    child.stdout = new EventEmitter();
-    child.stderr = new EventEmitter();
-    child.stdin = {
-      write: function (data) {
-        cep.process.stdin(pid, data);
-      },
-      end: function () {},
-    };
-    child.kill = function () {
-      cep.process.terminate(pid);
-    };
-    cep.process.stdout(pid, function (data) {
-      child.stdout.emit("data", data);
-    });
-    cep.process.stderr(pid, function (data) {
-      child.stderr.emit("data", data);
-    });
-    cep.process.onquit(pid, function (code) {
-      child.emit("exit", code);
-      child.emit("close", code);
-    });
-    return child;
-  }
-  var childProcess = {
-    spawn: function (command, args) {
-      return started([command].concat(args || []));
-    },
-    exec: function (command, options, callback) {
-      if (typeof options === "function") {
-        callback = options;
-      }
-      var child = started(shell.concat([String(command)]));
-      var out = "";
-      var err = "";
-      child.stdout.on("data", function (data) {
-        out += data;
-      });
-      child.stderr.on("data", function (data) {
-        err += data;
-      });
-      child.on("close", function (code) {
-        if (callback) {
-          callback(code ? commandError(command, code, err) : null, out, err);
-        }
-      });
-      return child;
-    },
-    execSync: function (command, options) {
-      var result = host("process/run", { command: String(command) });
-      if (result.err !== 0) {
-        throw commandError(command, result.data ? result.data.status : result.err, result.data ? result.data.stderr : "");
-      }
-      var stdout = result.data.stdout;
-      return optionsEncoding(options) ? stdout : Buffer.from(stdout);
-    },
-  };
-
   // ---- process ----
 
   var startedAt = performance.now();
@@ -1727,7 +1697,7 @@
     execArgv: [],
     exitCode: undefined,
     cwd: function () {
-      return BAE.cwd;
+      return folder;
     },
     nextTick: function (callback) {
       var args = Array.prototype.slice.call(arguments, 1);
@@ -1775,6 +1745,21 @@
   nodeProcess.hrtime.bigint = function () {
     return BigInt(Math.floor(performance.now() * 1e6));
   };
+  // On Windows `process.env.ComSpec` and `process.env.COMSPEC` are the same.
+  function anyCase(variables) {
+    const name = (all, asked) => {
+      if (typeof asked !== "string" || asked in all) return asked;
+      const upper = asked.toUpperCase();
+      return Object.keys(all).find(key => key.toUpperCase() === upper) || asked;
+    };
+    return new Proxy(variables, {
+      get: (all, asked) => all[name(all, asked)],
+      has: (all, asked) => name(all, asked) in all,
+      set(all, asked, value) { all[name(all, asked)] = String(value); return true; },
+      deleteProperty: (all, asked) => delete all[name(all, asked)],
+      getOwnPropertyDescriptor: (all, asked) => Object.getOwnPropertyDescriptor(all, name(all, asked)),
+    });
+  }
   // AE's pages see AE's environment; BAE's see BAE's (read when first used).
   Object.defineProperty(nodeProcess, "env", {
     enumerable: true,
@@ -1782,6 +1767,7 @@
       if (!environment) {
         var result = host("util/env", {});
         environment = result.err === 0 ? result.data : {};
+        if (windows) environment = anyCase(environment);
       }
       return environment;
     },
@@ -1811,12 +1797,15 @@
       if (!options || options.end !== false) dest.end();
     }
     function cleanup() {
+      pipes.delete(dest);
       source.off("data", data);
       source.off("end", end);
       source.off("close", cleanup);
       dest.off("drain", drain);
       dest.off("close", cleanup);
     }
+    var pipes = (source._pipes = source._pipes || new Map());
+    pipes.set(dest, cleanup);
     source.on("data", data);
     source.on("end", end);
     source.on("close", cleanup);
@@ -1825,6 +1814,33 @@
     dest.emit("pipe", source);
     return dest;
   };
+  Stream.prototype.unpipe = function (dest) {
+    for (const [to, cleanup] of [...(this._pipes || [])]) {
+      if (dest && to !== dest) continue;
+      cleanup();
+      to.emit("unpipe", this);
+    }
+    if (this.pause && !(this._pipes && this._pipes.size)) this.pause();
+    return this;
+  };
+  Stream.prototype.destroyed = false;
+
+  // What a page calls and BAE has not is named in BAE's log, also when the page
+  // keeps the error to itself.
+  function missing(name) {
+    if (window.__bae_cep && window.__bae_cep.missing) window.__bae_cep.missing(name);
+    var error = new Error("The " + name + " method is not implemented");
+    error.code = "ERR_METHOD_NOT_IMPLEMENTED";
+    return error;
+  }
+  // `names` of Node's `module` that `api` does not have: they say so when called.
+  function lacks(module, api, names) {
+    names.split(" ").forEach(function (name) {
+      if (name in api) return;
+      api[name] = function () { throw missing(module + "." + name); };
+    });
+    return api;
+  }
 
   // Node wrappers and transpilers inspect exports before deciding whether
   // to call them. Preserve identity, including for detached methods.
@@ -1838,9 +1854,7 @@
         if (key in target) return Reflect.get(target, key, receiver);
         if (!methods.has(key)) {
           methods.set(key, function () {
-            var error = new Error("The " + name + "." + key + " method is not implemented");
-            error.code = "ERR_METHOD_NOT_IMPLEMENTED";
-            throw error;
+            throw missing(name + "." + key);
           });
         }
         return methods.get(key);
@@ -1877,17 +1891,66 @@
       if (value.length) this._chunks.push(value);
     }
     this._drain();
+    if (!this._flowing && this.listenerCount("readable")) this._tell();
     return this._flowing;
+  };
+  Readable.prototype.unshift = function (chunk) {
+    this._chunks.unshift(chunk);
+    this._drain();
+  };
+  Readable.prototype._tell = function () {
+    queueMicrotask(() => { if (this._chunks.length) this.emit("readable"); });
+  };
+  Readable.prototype._ended = function () {
+    this.readable = false;
+    this.readableEnded = true;
+    this.emit("end");
+  };
+  // What is there, or `size` bytes of it; null: nothing yet, or no more.
+  Readable.prototype.read = function (size) {
+    if (!this._chunks.length && this.readable && this._read) this._read(16384);
+    var chunks = this._chunks;
+    if (!chunks.length) return null;
+    if (chunks[0] === null) {
+      chunks.shift();
+      queueMicrotask(() => this._ended());
+      return null;
+    }
+    if (this._objectMode) return chunks.shift();
+    var last = chunks[chunks.length - 1] === null;
+    var parts = last ? chunks.slice(0, -1) : chunks;
+    var all = typeof parts[0] === "string" ? parts.join("") : Buffer.concat(parts);
+    if (size > all.length && !last) return null;
+    var rest = size < all.length ? [all.slice(size)] : [];
+    this._chunks = last ? rest.concat(null) : rest;
+    if (last && !rest.length) this._tell();
+    return rest.length ? all.slice(0, size) : all;
+  };
+  Readable.prototype.isPaused = function () { return !this._flowing; };
+  Readable.prototype[Symbol.asyncIterator] = async function* () {
+    var ready = [], error, wake = () => {}, done = !!this.readableEnded;
+    var data = chunk => { ready.push(chunk); this.pause(); wake(); };
+    var end = () => { done = true; wake(); };
+    var fail = reason => { error = reason; end(); };
+    this.on("data", data).on("end", end).on("close", end).on("error", fail);
+    try {
+      while (true) {
+        while (ready.length) yield ready.shift();
+        if (error) throw error;
+        if (done) return;
+        var next = new Promise(resolve => { wake = resolve; });
+        this.resume();
+        if (!ready.length && !done) await next;
+      }
+    } finally {
+      this.off("data", data).off("end", end).off("close", end).off("error", fail);
+      if (!done) this.destroy();
+    }
   };
   Readable.prototype._drain = function () {
     while (this._flowing && this._chunks.length) {
       var chunk = this._chunks.shift();
-      if (chunk === null) {
-        this.readable = false;
-        this.readableEnded = true;
-        this.emit("end");
-        return;
-      }
+      if (chunk === null) return this._ended();
       this.emit("data", chunk);
     }
   };
@@ -1901,6 +1964,10 @@
   Readable.prototype.on = Readable.prototype.addListener = function (type, listener) {
     Stream.prototype.on.call(this, type, listener);
     if (type === "data") queueMicrotask(() => this.resume());
+    if (type === "readable") queueMicrotask(() => {
+      if (!this._chunks.length && this.readable && this._read) this._read(16384);
+      if (this._chunks.length) this.emit("readable");
+    });
     return this;
   };
   Readable.from = function (iterable, options) {
@@ -1967,6 +2034,18 @@
     if (!this._writes.length) this._nextWrite();
     return this;
   };
+  // (Nothing is held back: there is no need to gather what is written.)
+  Writable.prototype.cork = Writable.prototype.uncork = function () {};
+  Writable.prototype.setDefaultEncoding = function () { return this; };
+  Writable.prototype.destroySoon = Writable.prototype.end;
+  // How full they are, as it is asked.
+  const sizes = {
+    readableFlowing: s => s._flowing, readableObjectMode: s => !!s._objectMode, readableHighWaterMark: () => 16384,
+    readableLength: s => (s._chunks || []).reduce((n, c) => n + (c === null ? 0 : s._objectMode ? 1 : c.length), 0),
+    writableObjectMode: s => !!s._objectMode, writableHighWaterMark: () => 16384, writableNeedDrain: () => false,
+    writableLength: s => (s._writes || []).reduce((n, w) => n + (s._objectMode ? 1 : w.chunk.length), 0),
+  };
+  for (const name in sizes) Object.defineProperty(Stream.prototype, name, { get() { return sizes[name](this); } });
   function Duplex(options) {
     if (!(this instanceof Duplex)) return new Duplex(options);
     Readable.call(this, options);
@@ -2003,6 +2082,12 @@
   nodeUtil.inherits(PassThrough, Transform);
   PassThrough.prototype._transform = function (chunk, encoding, next) { next(null, chunk); };
   Object.assign(Stream, { Readable, Writable, Duplex, Transform, PassThrough });
+  // A file is piped into a digest, which comes out at the end.
+  for (const kind of [Hash, Hmac]) {
+    Object.setPrototypeOf(kind.prototype, Transform.prototype);
+    kind.prototype._transform = function (chunk, encoding, next) { this.update(chunk); next(); };
+    kind.prototype._flush = function (next) { next(null, this.digest()); };
+  }
 
   function finished(stream, options, callback) {
     if (typeof options === "function") { callback = options; options = {}; }
@@ -2203,6 +2288,7 @@
     return Object.assign(new Error(op + " " + code), { code, syscall: op });
   }
   function tcp(op, args) {
+    fresh("net");
     var result = host("net/" + op, args);
     if (result.err) throw socketError(op, result.err);
     return result;
@@ -2327,9 +2413,11 @@
     }
   };
   if (window.addEventListener) window.addEventListener("pagehide", function () {
-    if (endpoints.size) tcp("reset", {});
-    endpoints.clear();
-    descriptor("reset", {});
+    try {
+      if (endpoints.size) tcp("reset", {});
+      endpoints.clear();
+      if (asked.fd) descriptor("reset", {});
+    } catch (error) {}
   });
   function isIPv4(s) {
     return typeof s === "string" && s.split(".").length === 4 &&
@@ -2410,7 +2498,6 @@
   var builtins = {
     assert: assert,
     buffer: { Buffer: Buffer, kMaxLength: 4294967296, constants: { MAX_LENGTH: 4294967296 } },
-    child_process: childProcess,
     constants: nodeFs.constants,
     crypto: nodeCrypto,
     events: EventEmitter,
@@ -2817,4 +2904,11 @@
   window.__dirname = BAE.extensionFolder;
   window.__filename = BAE.pageFile;
   window.cep_node = { global: window, process: nodeProcess, Buffer: Buffer, require: require };
+  // For node_more.js, which takes it away again.
+  window.__bae_node = {
+    host, builtins, core, lacks, missing, Buffer, EventEmitter, StringDecoder, Stream, FileHandle, Module, Script,
+    inspect, format, encodingName, optionsEncoding, bytesOf, digestOf, hashName, hashNames, files, descriptor,
+    nodeError, errno, pathText, modeOf, seconds, later, connect, lookup, Server, httpByFetch: httpModule,
+    changeFolder: function (path) { folder = path; },
+  };
 })(BAE_CONSTANTS);

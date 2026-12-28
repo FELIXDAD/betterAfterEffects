@@ -1,5 +1,5 @@
 use crate::import::ImportDefaults;
-use bae_interop_psd::import::Document;
+use bae_interop_psd::import::{Document, Was};
 use bae_model::{
     PrimPath,
     psd::{LayerImage, LayerKey},
@@ -143,7 +143,7 @@ impl PhotoshopDialog {
             }
             let mut selected = *sel;
             if let Some(s) = &mut selected {
-                let Some(key) = doc.replacement(s.key, name.as_deref()) else {
+                let Some(key) = doc.replacement(&Was::new(s.key, name.as_deref())) else {
                     super::alert(
                         cx,
                         tr("Replace Footage File"),

@@ -59,9 +59,11 @@ pub trait ShellPart: Send + Sync + 'static {
         let _ = app;
     }
 
-    /// The window's picture is in this range now; `None`: 8 bits a channel.
-    fn screen(&self, space: Option<ExtendedDisplay>) {
+    /// The windows' pictures are in this range now; `None`: 8 bits a channel. Whether that is
+    /// new, so that they are drawn again.
+    fn screen(&self, space: Option<ExtendedDisplay>) -> bool {
         let _ = space;
+        false
     }
 
     /// The project that was just opened is an After Effects one: `report`, a

@@ -251,7 +251,8 @@ fn ae_presets_type_every_instance_of_an_effect_and_drop_name_marks() {
         panic!("{preset:?}")
     };
     // A leading tab marks the preset's own names; AE drops it.
-    assert_eq!(first.name.as_deref(), Some("Switch"));
+    // One nobody renamed is named as any new one.
+    assert_eq!(first.name, None);
     assert_eq!(second.name.as_deref(), Some("Switch 2"));
     assert_eq!(second.values["param:0001"], Value::Int(2));
     assert_eq!(second.definition, first.definition);

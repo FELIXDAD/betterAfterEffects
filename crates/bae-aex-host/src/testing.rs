@@ -47,6 +47,75 @@ pub fn pascal_bytes(s: &str) -> Vec<u8> {
     v
 }
 
+/// A Windows DLL that has nothing but `resources`: the name of each one's type, or its number
+/// (`#16`), and its data.
+pub fn dll(resources: &[(&str, Vec<u8>)]) -> Vec<u8> {
+    fn put(b: &mut [u8], at: usize, value: usize) {
+        b[at..at + 4].copy_from_slice(&(value as u32).to_le_bytes());
+    }
+    const FOLDER: usize = 0x8000_0000;
+    /// Where the resources are in memory, and in the file.
+    const PLACE: (usize, usize) = (0x1000, 0x200);
+    let named = (resources.iter()).filter(|(ty, _)| !ty.starts_with('#'));
+    let mut rsrc = vec![0; 16 + 8 * resources.len()];
+    let numbered = resources.len() - named.clone().count();
+    put(&mut rsrc, 12, named.count() | numbered << 16);
+    for (i, (ty, data)) in resources.iter().enumerate() {
+        // The folder of the type, the one of its only resource (number 1), and where the data
+        // of its only language is.
+        let at = rsrc.len();
+        let (language, leaf, name) = (at + 24, at + 48, at + 64);
+        let mut b = vec![0; 64];
+        put(&mut b, 12, 1 << 16);
+        put(&mut b, 16, 1);
+        put(&mut b, 20, FOLDER | language);
+        put(&mut b, 24 + 12, 1 << 16);
+        put(&mut b, 24 + 20, leaf);
+        let number = ty.strip_prefix('#').map(|n| n.parse().unwrap());
+        if number.is_none() {
+            b.extend((ty.encode_utf16().count() as u16).to_le_bytes());
+            b.extend(ty.encode_utf16().flat_map(u16::to_le_bytes));
+            b.resize(b.len().next_multiple_of(4), 0);
+        }
+        let starts = PLACE.0 + at + b.len();
+        put(&mut b, 48, starts);
+        put(&mut b, 52, data.len());
+        b.extend(data);
+        b.resize(b.len().next_multiple_of(4), 0);
+        put(&mut rsrc, 16 + 8 * i, number.unwrap_or(FOLDER | name));
+        put(&mut rsrc, 20 + 8 * i, FOLDER | at);
+        rsrc.extend(b);
+    }
+    // The headers: one section, and of the directories only the resources'.
+    const PE: usize = 0x40;
+    const OPTIONAL: usize = 240;
+    let mut dll = vec![0; PLACE.1];
+    dll[..2].copy_from_slice(b"MZ");
+    put(&mut dll, 0x3c, PE);
+    dll[PE..PE + 4].copy_from_slice(b"PE\0\0");
+    put(&mut dll, PE + 6, 1);
+    put(&mut dll, PE + 20, OPTIONAL);
+    put(&mut dll, PE + 24, 0x20b);
+    put(&mut dll, PE + 24 + 112 + 2 * 8, PLACE.0);
+    let section = PE + 24 + OPTIONAL;
+    for (at, value) in [
+        (8, rsrc.len()),
+        (12, PLACE.0),
+        (16, rsrc.len()),
+        (20, PLACE.1),
+    ] {
+        put(&mut dll, section + at, value);
+    }
+    dll.extend(rsrc);
+    dll
+}
+
+/// The version resource (type `#16`) of a file that `company` made, as far as BAE reads it.
+pub fn version_resource(company: &str) -> Vec<u8> {
+    let text = format!("\0StringFileInfo\0040904B0\0CompanyName\0\0{company}\0FileVersion\0");
+    text.encode_utf16().flat_map(u16::to_le_bytes).collect()
+}
+
 /// A `.plugin` bundle at `dir` with one PiPL and an empty executable.
 pub fn bundle(dir: &Path, pipl: &[u8]) {
     let stem = dir.file_stem().unwrap().to_str().unwrap();

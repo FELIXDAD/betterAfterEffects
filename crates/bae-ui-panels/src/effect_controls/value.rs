@@ -11,7 +11,7 @@ use egui::{Key, Modifiers, Rect, Sense, Ui, pos2, vec2};
 
 use super::rows::{GREYED_TEXT, GUTTER, NAME_X, ROW_H, SLIDER_AREA_H};
 use super::{ControlsSide, OwnRow};
-use crate::effects::{chinese, layer_masks, popup_items};
+use crate::effects::{BoxText, layer_masks, popup_items};
 use crate::values::{self, EXPRESSION_VALUE, Edit};
 
 /// How a slider shows its value when that differs from the stored one: the
@@ -138,6 +138,7 @@ pub(super) fn value_control(
     label: &str,
     expression: bool,
     button: Option<&str>,
+    box_text: Option<&BoxText>,
 ) -> Edit {
     let OwnRow {
         of,
@@ -208,12 +209,14 @@ pub(super) fn value_control(
         ParamKind::Checkbox => {
             let on = value.and_then(Value::as_bool).unwrap_or(false);
             let mut now_on = on;
-            // AE: the box 1 pt into the value column, its text 4 pt after it
-            // (the name, or AE's own box label where that differs).
-            let text = bae_effects::box_label(&def.match_name, param.id)
-                .map_or(label, |(en, zh)| if chinese() { zh } else { en });
+            // AE: the box 1 pt into the value column, its text 4 pt after it.
+            let (text, called) = match box_text {
+                Some(BoxText::Beside) | None => (label, label),
+                Some(BoxText::Name) => ("", label),
+                Some(BoxText::Both(text)) => (text.as_str(), text.as_str()),
+            };
             ui.add_space(1.0);
-            if widgets::checkbox_spaced(ui, &mut now_on, text, 4.0).changed() {
+            if widgets::checkbox_named(ui, &mut now_on, text, called, 4.0).changed() {
                 Edit::Commit(Value::Bool(now_on))
             } else {
                 Edit::None
@@ -503,7 +506,7 @@ pub(super) fn layer_picker(
     width: f32,
 ) -> Edit {
     let items = side.layers(cx.stage, effect);
-    prim_picker(ui, cx, id, value, &items, width)
+    prim_picker(ui, id, value, &items, width)
 }
 
 /// A Path parameter: "None" or a mask of the effect's layer (AE).
@@ -522,37 +525,39 @@ fn mask_picker(
         })
         .collect();
     let width = (value_right(ui) - ui.cursor().left()).clamp(60.0, 200.0);
-    prim_picker(ui, cx, id, value, &items, width)
+    prim_picker(ui, id, value, &items, width)
 }
 
-/// "None" or one of `items` (prim, menu text) in AE's popup well, `width`
-/// points wide. A reference to a prim that no longer exists shows as "None";
-/// choosing "None" writes an empty string.
+/// "None", a line, and `items` (prim, menu text) in AE's popup well, `width`
+/// points wide. A reference to a prim that is not one of them (any more) shows
+/// as "None"; choosing "None" writes an empty string.
 fn prim_picker(
     ui: &mut Ui,
-    cx: &PanelContext<'_>,
     id: egui::Id,
     value: Option<&Value>,
     items: &[(PrimPath, String)],
     width: f32,
 ) -> Edit {
+    const BEFORE: usize = 2;
     let current = match value {
-        Some(Value::PrimRef(p)) if cx.stage.prim(p).is_some() => Some(p),
+        Some(Value::PrimRef(p)) => items.iter().position(|(item, _)| item == p),
         _ => None,
     };
-    let shown = current.map_or_else(
-        || tr("None").to_owned(),
-        |p| query::display_name_of(cx.stage, p),
-    );
-    let options: Vec<String> = std::iter::once(tr("None").to_owned())
-        .chain(items.iter().map(|(_, text)| text.clone()))
+    let none = tr("None");
+    let shown = current.map_or(none, |i| items[i].1.as_str());
+    let line = (!items.is_empty()).then_some("(-");
+    let options: Vec<String> = std::iter::once(none)
+        .chain(line)
+        .chain(items.iter().map(|(_, text)| text.as_str()))
+        .map(str::to_owned)
         .collect();
-    let index = current
-        .and_then(|c| items.iter().position(|(p, _)| p == c))
-        .map_or(1, |i| i as i64 + 2);
-    match popup_well(ui, id, &shown, &shown, &options, index, width) {
+    let index = current.map_or(1, |i| (i + BEFORE + 1) as i64);
+    match popup_well(ui, id, shown, shown, &options, index, width) {
         Some(1) => Edit::Commit(Value::String(String::new())),
-        Some(n) => Edit::Commit(Value::PrimRef(items[n as usize - 2].0.clone())),
+        Some(n) => match items.get((n as usize).wrapping_sub(BEFORE + 1)) {
+            Some((prim, _)) => Edit::Commit(Value::PrimRef(prim.clone())),
+            None => Edit::None,
+        },
         None => Edit::None,
     }
 }

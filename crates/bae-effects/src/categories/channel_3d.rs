@@ -164,14 +164,13 @@ impl TargetEffect for ChannelEffect {
         let selected = if objects.is_empty() {
             rt.scratch("bae.effects.empty_ids", 4)
         } else {
-            use wgpu::util::DeviceExt;
+            use bae_gpu::BufferInit as _;
             let bytes: Vec<_> = objects.into_iter().flat_map(u32::to_le_bytes).collect();
-            rt.device
-                .create_buffer_init(&wgpu::util::BufferInitDescriptor {
-                    label: Some("bae.effects.selected_ids"),
-                    contents: &bytes,
-                    usage: wgpu::BufferUsages::STORAGE,
-                })
+            rt.device.buffer_init(&wgpu::util::BufferInitDescriptor {
+                label: Some("bae.effects.selected_ids"),
+                contents: &bytes,
+                usage: wgpu::BufferUsages::STORAGE,
+            })
         };
         let offset = gpu::push_uniform(&rt, &u);
         let group = rt.bind_group(

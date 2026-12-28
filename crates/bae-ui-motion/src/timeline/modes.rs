@@ -125,7 +125,12 @@ impl TimelinePanel {
         let t = Rect::from_center_size(pos2(x0 + MODE_W + 4.0 + SW / 2.0, cy), vec2(12.0, 12.0));
         let on = bool_attr(stage, layer, "preserve_transparency");
         let resp = ui
-            .interact(t, base.with("t"), Sense::click())
+            // (As high as the row: above and below it is an empty place.)
+            .interact(
+                Rect::from_x_y_ranges(t.x_range().expand(2.0), rect.y_range()),
+                base.with("t"),
+                Sense::click(),
+            )
             .labeled_toggle(
                 egui::WidgetType::Checkbox,
                 &bae_ui::a11y::context(&[layer_ctx, tr("Preserve Underlying Transparency")]),
@@ -156,7 +161,11 @@ impl TimelinePanel {
         let whip = Rect::from_center_size(pos2(tx0 + 7.0, cy), vec2(14.0, 14.0));
         icons::paint(ui.painter(), whip, Icon::Pickwhip, color::ICON);
         let wresp = ui
-            .interact(whip, base.with("matte_whip"), Sense::drag())
+            .interact(
+                Rect::from_x_y_ranges(whip.x_range(), rect.y_range()),
+                base.with("matte_whip"),
+                Sense::drag(),
+            )
             .labeled(
                 egui::WidgetType::Button,
                 &bae_ui::a11y::context(&[layer_ctx, tr("Track Matte Pick Whip")]),
@@ -227,8 +236,8 @@ impl TimelinePanel {
         .enumerate()
         {
             let b = Rect::from_min_size(
-                pos2(toggles_x + i as f32 * 17.0, rect.top() + 2.0),
-                vec2(16.0, ROW_H - 4.0),
+                pos2(toggles_x + i as f32 * 17.0, rect.top()),
+                vec2(17.0, ROW_H),
             );
             let on = if luma {
                 true
@@ -249,12 +258,13 @@ impl TimelinePanel {
             } else {
                 color::TEXT_STRONG
             };
+            let center = pos2(b.left() + 8.0, cy);
             if luma {
                 ui.painter()
-                    .text(b.center(), Align2::CENTER_CENTER, text, theme::small(), c);
+                    .text(center, Align2::CENTER_CENTER, text, theme::small(), c);
             } else {
                 // Inverted: a half-filled square.
-                let sq = Rect::from_center_size(b.center(), vec2(9.0, 9.0));
+                let sq = Rect::from_center_size(center, vec2(9.0, 9.0));
                 ui.painter()
                     .rect_stroke(sq, 0.0, Stroke::new(1.0, c), egui::StrokeKind::Inside);
                 ui.painter().rect_filled(

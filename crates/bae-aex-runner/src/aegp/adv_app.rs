@@ -6,7 +6,8 @@ use std::ffi::c_char;
 
 use after_effects_sys as ae;
 
-use crate::host::{running, unsupported};
+use crate::host::events::{tell, tell_color, tell_lines};
+use crate::host::{c_str, running, unsupported};
 
 fn none() -> ae::PF_Err {
     ae::PF_Err_NONE as ae::PF_Err
@@ -31,6 +32,7 @@ unsafe extern "C" fn save_project() -> ae::PF_Err {
 /// for a plug-in about to show a window while AE is in the background. The
 /// runner does not bring its windows to the front yet.
 unsafe extern "C" fn foreground() -> ae::PF_Err {
+    crate::gaps::not_yet("windows brought to the front");
     none()
 }
 
@@ -39,37 +41,54 @@ unsafe extern "C" fn refresh_all_windows() -> ae::PF_Err {
     none()
 }
 
-// The Info panel functions: BAE's Info panel does not show what plug-ins
-// draw in it yet.
+// The Info panel functions: what they write shows while the user works with the plug-in's
+// controls.
 
-unsafe extern "C" fn info_text(_: *const c_char, _: *const c_char) -> ae::PF_Err {
-    none()
+unsafe extern "C" fn info_text(one: *const c_char, two: *const c_char) -> ae::PF_Err {
+    tell_lines(&[one, two])
 }
 
-unsafe extern "C" fn info_color(_: ae::PF_Pixel) -> ae::PF_Err {
-    none()
+unsafe extern "C" fn info_color(color: ae::PF_Pixel) -> ae::PF_Err {
+    tell_color(color)
 }
 
 unsafe extern "C" fn info_text3(
-    _: *const c_char,
-    _: *const c_char,
-    _: *const c_char,
+    one: *const c_char,
+    two: *const c_char,
+    three: *const c_char,
 ) -> ae::PF_Err {
-    none()
+    tell_lines(&[one, two, three])
 }
 
+/// PF_InfoDrawText3Plus: the second and the third line in two pieces each, the right one
+/// before the left one.
 unsafe extern "C" fn info_text3_plus(
-    _: *const c_char,
-    _: *const c_char,
-    _: *const c_char,
-    _: *const c_char,
-    _: *const c_char,
+    one: *const c_char,
+    two_right: *const c_char,
+    two_left: *const c_char,
+    three_right: *const c_char,
+    three_left: *const c_char,
 ) -> ae::PF_Err {
-    none()
+    let line = |left, right| {
+        format!("{} {}", c_str(left), c_str(right))
+            .trim()
+            .to_owned()
+    };
+    let lines = vec![
+        c_str(one),
+        line(two_left, two_right),
+        line(three_left, three_right),
+    ];
+    tell(|info| info.lines = lines)
 }
 
-unsafe extern "C" fn append_info_text(_: *const c_char) -> ae::PF_Err {
-    none()
+/// PF_AppendInfoText: after what is there.
+unsafe extern "C" fn append_info_text(more: *const c_char) -> ae::PF_Err {
+    let more = c_str(more);
+    tell(|info| match info.lines.last_mut() {
+        Some(last) => last.push_str(&more),
+        None => info.lines.push(more),
+    })
 }
 
 pub(super) static ADV_APP_SUITE1: ae::PF_AdvAppSuite1 = ae::PF_AdvAppSuite1 {

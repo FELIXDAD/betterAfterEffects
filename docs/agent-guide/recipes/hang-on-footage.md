@@ -30,9 +30,9 @@ shot  与素材同尺寸、同帧速率
 
 ## 4. 步骤
 
-0. 素材还没进工程时，用 `script_run` 导入，它会自己读出尺寸、帧速率和时长；`item_import` 只写路径的话，得到的是 1×1 的空壳。再用 `comp_create_from_items` 建合成。
+0. 素材还没进工程时，先用 `item_import` 导入，只写路径就行，它会自己读出尺寸、帧速率和时长。再用 `comp_create_from_items` 建合成。
    ```json
-   {"tool": "script_run", "args": {"source": "app.project.importFile(new ImportOptions(new File('/素材/shot.mov')));"}}
+   {"tool": "item_import", "args": {"files": [{"path": "/素材/shot.mov"}]}}
    ```
 1. 看清楚：`render_frame` 起始帧，`scale: 1`，读出要挂的位置。
 2. 事务“挂图：跟踪器”：在素材上面建空对象，再建跟踪器。跟踪器自动把结果交给**紧挨在素材上面**的那个图层。

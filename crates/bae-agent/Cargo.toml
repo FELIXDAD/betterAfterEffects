@@ -29,6 +29,17 @@ png.workspace = true
 uuid.workspace = true
 
 [dev-dependencies]
+# Every crate with commands: tests/command_schemas.rs.
+bae-blocks.workspace = true
+bae-draw.workspace = true
+bae-edit.workspace = true
+bae-interop-ae.workspace = true
+bae-interop-ai.workspace = true
+bae-interop-edit.workspace = true
+bae-interop-photo.workspace = true
+bae-motion.workspace = true
+bae-photo.workspace = true
+bae-script.workspace = true
 # The official SDK's client checks interoperability (tests only, not linked into bae).
 rmcp = { workspace = true, features = ["client", "transport-async-rw"] }
 tokio = { workspace = true, features = ["rt", "rt-multi-thread", "io-util", "macros"] }

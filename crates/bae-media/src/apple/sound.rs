@@ -7,7 +7,7 @@ use objc2::rc::Retained;
 use objc2::runtime::AnyObject;
 use objc2_av_foundation::{
     AVAssetReader, AVAssetReaderStatus, AVAssetReaderTrackOutput, AVAssetTrack, AVMediaTypeAudio,
-    AVURLAsset, AVURLAssetPreferPreciseDurationAndTimingKey,
+    AVMediaTypeVideo, AVURLAsset, AVURLAssetPreferPreciseDurationAndTimingKey,
 };
 use objc2_avf_audio::{
     AVFormatIDKey, AVLinearPCMBitDepthKey, AVLinearPCMIsBigEndianKey, AVLinearPCMIsFloatKey,
@@ -36,7 +36,8 @@ pub(crate) struct Decoder {
     rate: u32,
     channels: usize,
     /// How much later sound is than its time says: a stream of AAC comes without
-    /// all of what is in front of it, and AE leaves out less.
+    /// all of what is in front of it, and AE leaves out less. Earlier (negative) in a
+    /// movie whose picture begins later than the movie: the source begins with it.
     late: i64,
 }
 
@@ -181,7 +182,15 @@ impl Decoder {
             };
             decoder.late = whole - aac_stream_lead(sbr);
         }
-        let late = decoder.late as u64;
+        // SAFETY: plain AVFoundation calls.
+        let picture = unsafe {
+            #[allow(deprecated)]
+            AVMediaTypeVideo.and_then(|kind| decoder.asset.tracksWithMediaType(kind).firstObject())
+        };
+        let begins = picture.and_then(|track| super::first_shown(&track));
+        let begins = begins.unwrap_or(0).max(0) as f64 / crate::Time::FLICKS_PER_SECOND as f64;
+        decoder.late -= (begins * f64::from(decoder.rate)).round() as i64;
+        let late = decoder.late;
         let first = decoder.block(&sample)?;
         let info = AudioInfo {
             sample_rate: decoder.rate,
@@ -189,7 +198,7 @@ impl Decoder {
             // SAFETY: arithmetic on a time.
             frame_count: match unsafe { length.seconds() } {
                 s if s.is_finite() && s > 0.0 => {
-                    Some((s * format.mSampleRate).round() as u64 + late)
+                    Some(((s * format.mSampleRate).round() as u64).saturating_add_signed(late))
                 }
                 _ => None,
             },
@@ -201,7 +210,7 @@ impl Decoder {
     pub(crate) fn seek(&mut self, frame: u64) -> Result<(), MediaError> {
         // SAFETY: cancelling is always allowed.
         unsafe { self.reader.cancelReading() };
-        let from = at(frame.saturating_sub(self.late as u64), self.rate);
+        let from = at(frame.saturating_add_signed(-self.late), self.rate);
         (self.reader, self.output) = begin(&self.asset, &self.track, &self.settings, from)?;
         Ok(())
     }

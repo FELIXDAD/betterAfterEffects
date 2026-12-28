@@ -17,7 +17,8 @@ struct Cut {
     // `favor` the box around the strokes (render px), and `gain` is smoothness,
     // contrast falloff, nothing and how far outside the box
     // it takes for the subject to be less likely (render px). In `prefer` the second is the pull of the outline that
-    // arrives, the third how far from it (cells) the new one may be; in
+    // arrives, the third how far from it (cells) the new one may be; in `vote`
+    // and `judge` the last is how far (cells) the outline may be off; in
     // `enlarge` the last is the sharpness.
     votes: vec4f,
     // Linear light, on top of what is there; region corner in the last two
@@ -203,7 +204,20 @@ fn bin_of(rgb: vec3f) -> u32 {
     return dot(min(vec3u(rgb * f32(BINS)), vec3u(BINS - 1u)), vec3u(BINS * BINS, BINS, 1u));
 }
 
-// `flags.y`: the strokes are not on this image.
+// Whether the outline is not near: all around has the same label.
+fn settled(p: vec2i) -> bool {
+    let own = wide(state[at(p)]).w > 0.5;
+    for (var k = 0; k < 12; k++) {
+        let r = u.votes.w * select(0.6, 1.0, (k & 1) == 0);
+        let a = f32(k) * 0.5235988;
+        let q = held(p + vec2i(round(r * vec2f(cos(a), sin(a)))));
+        if (wide(state[q]).w > 0.5) != own { return false; }
+    }
+    return true;
+}
+
+// `flags.y`: the strokes are not on this image. With `votes.w` what is near the
+// outline, which may be on the wrong side, has no say.
 @compute @workgroup_size(8, 8)
 fn vote(@builtin(global_invocation_id) id: vec3u) {
     if any(id.xy >= u.size) { return; }
@@ -211,6 +225,7 @@ fn vote(@builtin(global_invocation_id) id: vec3u) {
     let c = unpack4x8unorm(picture[i]);
     if c.a < 0.5 { return; }
     let kind = select(marks[i] & KIND, 0u, u.flags.y != 0u);
+    if kind == 0u && u.votes.w > 0.0 && !settled(vec2i(id.xy)) { return; }
     let on = kind == FOREGROUND || (kind != BACKGROUND && wide(state[i]).w > 0.5);
     let tile = id.xy / u.tile;
     let n = u.tiles.x * u.tiles.y * BIN_COUNT;
@@ -453,6 +468,22 @@ fn weigh(@builtin(global_invocation_id) id: vec3u) {
     let i = at(p);
     let kind = marks[i] & KIND;
     var f = clamp(u.gain.z * color_preference(p) / (1.02 * u.gain.x), -3.0, 3.0);
+    if kind == FOREGROUND { f = -3.0; }
+    if kind == BACKGROUND { f = 3.0; }
+    cells_out[i] = vec2f(f, edge_weight(p));
+}
+
+// The colours of the whole picture tell the subject from most, but not where they
+// are behind it as well: hair before a dark coat somewhere. Along the outline the
+// colours next to it on both sides say where it ends; the rest stays as it is.
+@compute @workgroup_size(8, 8)
+fn judge(@builtin(global_invocation_id) id: vec3u) {
+    if any(id.xy >= u.size) { return; }
+    let p = vec2i(id.xy);
+    let i = at(p);
+    let kind = marks[i] & KIND;
+    var f = select(3.0, -3.0, wide(state[i]).w > 0.5);
+    if !settled(p) { f = clamp(color_preference(p) + color_of_all(p) / 6.0, -3.0, 3.0); }
     if kind == FOREGROUND { f = -3.0; }
     if kind == BACKGROUND { f = 3.0; }
     cells_out[i] = vec2f(f, edge_weight(p));

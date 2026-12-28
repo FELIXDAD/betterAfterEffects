@@ -212,6 +212,30 @@ impl Input {
 /// Where the file of a footage item is ([`AudioMix::with_files`]).
 type Place<'a> = &'a dyn Fn(&PrimView<'_>) -> Option<PathBuf>;
 
+/// Which switches of the layers count in a mix (Render Settings ▸ Solo Switches, Guide
+/// Layers).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Switches {
+    /// Else it is as if no layer were soloed, in the nested comps either.
+    pub solo: bool,
+    /// The comp's own guide layers are heard, as in a preview. Those of the comps in it
+    /// never are (AE 26.2.1).
+    pub guides: bool,
+}
+
+impl Switches {
+    /// What one hears of the comp one is in.
+    pub const PREVIEW: Self = Self {
+        solo: true,
+        guides: true,
+    };
+    /// What another comp hears of it.
+    pub const NESTED: Self = Self {
+        solo: true,
+        guides: false,
+    };
+}
+
 /// A snapshot of layer switches, trims, stretch and stereo dB automation.
 /// Each instance owns independent streaming decoders.
 #[derive(Default)]
@@ -276,13 +300,17 @@ impl AudioMix {
     /// thread. `place`: where a footage item's file is (one in the project
     /// itself, taken out); `None`: where it was imported from.
     pub fn with_files(stage: &Stage, comp: &PrimPath, place: Place<'_>) -> Self {
-        Self::with_solo(stage, comp, place, true)
+        Self::with_switches(stage, comp, place, Switches::PREVIEW)
     }
 
-    /// [`AudioMix::with_files`]; without `solo` as if no layer were soloed, in the
-    /// nested comps either (Render Settings ▸ Solo Switches: All Off).
-    pub fn with_solo(stage: &Stage, comp: &PrimPath, place: Place<'_>, solo: bool) -> Self {
-        Self::nested(stage, comp, &[], (place, solo), &mut Vec::new())
+    /// [`AudioMix::with_files`], the layers' switches used as `switches` says.
+    pub fn with_switches(
+        stage: &Stage,
+        comp: &PrimPath,
+        place: Place<'_>,
+        switches: Switches,
+    ) -> Self {
+        Self::nested(stage, comp, &[], (place, switches), &mut Vec::new())
     }
 
     /// [`AudioMix::with_files`] of a comp inside those of `outer`; `media`:
@@ -291,7 +319,7 @@ impl AudioMix {
         stage: &Stage,
         comp: &PrimPath,
         media: &[(PrimPath, PrimPath)],
-        (place, solo): (Place<'_>, bool),
+        (place, switches): (Place<'_>, Switches),
         outer: &mut Vec<PrimPath>,
     ) -> Self {
         // A comp in itself (a broken project) is silent there.
@@ -306,8 +334,8 @@ impl AudioMix {
         outer.push(comp.clone());
         let sequence = is(&bae_model::PrimType::SEQUENCE);
         let mix = match sequence {
-            true => Self::clips_of(stage, comp, (place, solo), outer),
-            false => Self::layers_of(stage, comp, media, (place, solo), outer),
+            true => Self::clips_of(stage, comp, (place, switches), outer),
+            false => Self::layers_of(stage, comp, media, (place, switches), outer),
         };
         outer.pop();
         mix
@@ -317,7 +345,7 @@ impl AudioMix {
         stage: &Stage,
         comp: &PrimPath,
         media: &[(PrimPath, PrimPath)],
-        (place, solo): (Place<'_>, bool),
+        (place, switches): (Place<'_>, Switches),
         outer: &mut Vec<PrimPath>,
     ) -> Self {
         let layers = stage.children(&comp.child("layers").expect("valid name"));
@@ -354,7 +382,11 @@ impl AudioMix {
                     // A layer further out goes first: its comp can publish media of a
                     // comp further in.
                     let inner = [media.to_vec(), essential::media_shown(stage, l)].concat();
-                    let mix = Self::nested(stage, &source, &inner, (place, solo), outer);
+                    let within = Switches {
+                        guides: false,
+                        ..switches
+                    };
+                    let mix = Self::nested(stage, &source, &inner, (place, within), outer);
                     if mix.is_empty() {
                         return None;
                     }
@@ -369,7 +401,10 @@ impl AudioMix {
                     .attr("audio:levels")
                     .and_then(|s| bae_anim::curve_of(&view, "audio:levels", s));
                 Some((
-                    solo && flag(l, "solo", false),
+                    (
+                        switches.solo && flag(l, "solo", false),
+                        flag(l, "guide", false),
+                    ),
                     Track {
                         input,
                         kernel: None,
@@ -389,9 +424,11 @@ impl AudioMix {
                 ))
             })
             .collect();
-        if tracks.iter().any(|(solo, _)| *solo) {
-            tracks.retain(|(solo, _)| *solo);
+        if tracks.iter().any(|((solo, _), _)| *solo) {
+            tracks.retain(|((solo, _), _)| *solo);
         }
+        // (A soloed guide layer silences the others all the same.)
+        tracks.retain(|((_, guide), _)| switches.guides || !guide);
         Self {
             tracks: tracks.into_iter().map(|(_, t)| t).collect(),
             ..Self::default()
@@ -917,10 +954,10 @@ fn replaced_media_brings_its_own_sound() {
     assert!(silent("/plain"));
 }
 
-/// Only the soloed layers are heard, in a nested comp its own; without solo all of
-/// them, nested ones too (AE 26.2.1's export with Solo Switches at All Off).
-#[test]
-fn solos_count_unless_told_not_to() {
+/// The comps "/in" and "/out", each of two layers with a tone, a and b; "/in" is in "/out",
+/// as its layer pre. With the switches `on` (layer, attribute).
+#[cfg(test)]
+fn tones(on: &[(&str, &str)]) -> Stage {
     use bae_model::{AuthorId, CommandRegistry};
     use serde_json::json;
     let mut stage = Stage::new();
@@ -929,6 +966,7 @@ fn solos_count_unless_told_not_to() {
     let mut run = |id: &str, params| {
         reg.execute(&mut stage, &user, id, params).unwrap();
     };
+    let set = |path: &str, attr: &str, value| json!({"path": path, "attr": attr, "value": value});
     for comp in ["/in", "/out"] {
         run("prim.create", json!({"path": comp, "prim_type": "Comp"}));
         let layers = format!("{comp}/layers");
@@ -946,37 +984,63 @@ fn solos_count_unless_told_not_to() {
                 run("prim.create", json!({"path": path, "prim_type": ty}));
             }
             let tone = Value::String("ADBE Aud Tone".into());
-            for (path, attr, value) in [
-                (format!("{layer}/effects/tone"), "match_name", tone),
-                (layer.clone(), "solo", Value::Bool(name == "a")),
-            ] {
-                run(
-                    "attr.set",
-                    json!({"path": path, "attr": attr, "value": value}),
-                );
-            }
+            let effect = format!("{layer}/effects/tone");
+            run("attr.set", set(&effect, "match_name", tone));
         }
     }
     let pre = "/out/layers/pre";
     run("prim.create", json!({"path": pre, "prim_type": "Layer"}));
-    for (attr, value) in [
-        ("kind", Value::Enum("pre_comp".into())),
-        ("source", Value::PrimRef(PrimPath::new("/in").unwrap())),
-        ("solo", Value::Bool(true)),
-    ] {
-        run(
-            "attr.set",
-            json!({"path": pre, "attr": attr, "value": value}),
-        );
+    let shown = Value::PrimRef(PrimPath::new("/in").unwrap());
+    run("attr.set", set(pre, "kind", Value::Enum("pre_comp".into())));
+    run("attr.set", set(pre, "source", shown));
+    for (layer, attr) in on {
+        run("attr.set", set(layer, attr, Value::Bool(true)));
     }
-    fn heard(mix: &AudioMix) -> usize {
+    stage
+}
+
+/// How many tones are heard in "/out".
+#[cfg(test)]
+fn heard(stage: &Stage, switches: Switches) -> usize {
+    fn count(mix: &AudioMix) -> usize {
         let of = |t: &Track| match &t.input {
-            Input::Comp(nested) => heard(&nested.mix),
+            Input::Comp(nested) => count(&nested.mix),
             _ => 1,
         };
         mix.tracks.iter().map(of).sum()
     }
     let out = PrimPath::new("/out").unwrap();
-    let mix = |solo| heard(&AudioMix::with_solo(&stage, &out, &|_| None, solo));
-    assert_eq!([mix(true), mix(false)], [2, 4]);
+    count(&AudioMix::with_switches(stage, &out, &|_| None, switches))
+}
+
+/// Only the soloed layers are heard, in a nested comp its own; without solo all of
+/// them, nested ones too (AE 26.2.1's export with Solo Switches at All Off).
+#[test]
+fn solos_count_unless_told_not_to() {
+    let stage = tones(&["/in/layers/a", "/out/layers/a", "/out/layers/pre"].map(|l| (l, "solo")));
+    let with = |solo| {
+        let switches = Switches {
+            solo,
+            ..Switches::PREVIEW
+        };
+        heard(&stage, switches)
+    };
+    assert_eq!([with(true), with(false)], [2, 4]);
+}
+
+/// Like the picture of a guide layer (AE 26.2.1, exports of sound): heard in its own comp
+/// only, in an export with Guide Layers at Current Settings alone. Soloed, it silences the
+/// others where it is not heard itself.
+#[test]
+fn guide_layers_are_heard_in_their_own_comp_only() {
+    let both = |on: &[(&str, &str)]| {
+        let stage = tones(on);
+        [Switches::PREVIEW, Switches::NESTED].map(|s| heard(&stage, s))
+    };
+    assert_eq!(both(&[]), [4, 4]);
+    assert_eq!(both(&[("/out/layers/a", "guide")]), [4, 3]);
+    assert_eq!(both(&[("/in/layers/a", "guide")]), [3, 3]);
+    assert_eq!(both(&[("/out/layers/pre", "guide")]), [4, 2]);
+    let soloed = [("/out/layers/a", "guide"), ("/out/layers/a", "solo")];
+    assert_eq!(both(&soloed), [1, 0]);
 }

@@ -38,6 +38,7 @@ mod free_transform;
 mod gizmo3d;
 mod group_edit;
 pub(crate) mod guides;
+pub(crate) mod layer_masks;
 mod layout;
 mod look_at;
 mod menu;
@@ -2053,11 +2054,10 @@ impl Panel for CompositionViewer {
         }
         let layer_camera = self.camera_drag.as_ref().and_then(|d| d.layer_camera());
         let view_camera = layer_camera.or_else(|| {
-            session
-                .lock()
-                .views3d
-                .get(&info.path)
-                .and_then(|v| v.camera_of(panes[active], size, info.pixel_aspect))
+            session.lock().views3d.get(&info.path).and_then(|v| {
+                let kept = comp.default_camera.as_ref();
+                v.camera_of(panes[active], size, info.pixel_aspect, kept)
+            })
         });
         let view = View {
             camera: Some((
@@ -2712,6 +2712,7 @@ impl Panel for CompositionViewer {
             &view,
             effective,
             self.mask_start_color,
+            None,
         );
         if let Some(d) = &self.shape {
             d.paint(&painter, &view);
@@ -2734,6 +2735,7 @@ impl Panel for CompositionViewer {
             &view,
             effective,
             &painter,
+            None,
         );
         feather_tool::frame(
             &mut self.feather,
@@ -2746,6 +2748,7 @@ impl Panel for CompositionViewer {
             &view,
             effective,
             &painter,
+            None,
         );
         let type_cursor = type_tool::frame(
             &mut self.type_tool,
@@ -3048,10 +3051,8 @@ impl Panel for CompositionViewer {
                     paint_anchor_point(&painter, ap, c);
                 }
             }
-            if resp
-                .dnd_release_payload::<crate::effects::EffectDrag>()
-                .is_some()
-            {
+            if crate::drag_feedback::released(ui.ctx()) {
+                egui::DragAndDrop::clear_payload(ui.ctx());
                 crate::effects::drop_on(cx, &[layer], &fx);
             }
         }

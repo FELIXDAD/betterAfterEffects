@@ -59,6 +59,7 @@ fn plan(continuous: bool, effect: bool) -> graph::RenderGraph {
             drawing: None,
             asset: PrimPath::new("/art").unwrap(),
             file: Some(file),
+            layer: None,
             color: Arc::default(),
         }),
     };

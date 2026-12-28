@@ -1,8 +1,5 @@
 use super::{Mesh, gpu};
-use bae_gpu::{
-    GpuContext,
-    wgpu::{self, util::DeviceExt},
-};
+use bae_gpu::{BufferInit as _, GpuContext, wgpu};
 use bae_model::Value;
 use bae_render::RenderError;
 use glam::DVec2;
@@ -148,13 +145,11 @@ impl BrushStroke {
             data[at..at + 16].copy_from_slice(bytes.as_flattened());
         }
         let storage = wgpu::BufferUsages::STORAGE;
-        let original = rt
-            .device
-            .create_buffer_init(&wgpu::util::BufferInitDescriptor {
-                label: Some(LABEL),
-                contents: &data,
-                usage: storage | wgpu::BufferUsages::COPY_SRC,
-            });
+        let original = rt.device.buffer_init(&wgpu::util::BufferInitDescriptor {
+            label: Some(LABEL),
+            contents: &data,
+            usage: storage | wgpu::BufferUsages::COPY_SRC,
+        });
         let create = |usage| {
             rt.device.create_buffer(&wgpu::BufferDescriptor {
                 label: Some(LABEL),

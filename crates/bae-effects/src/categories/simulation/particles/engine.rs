@@ -1,6 +1,6 @@
 use super::{Kind, MOST_AT_ONCE, Scene, emission, surface};
 use crate::{EffectTarget, gpu};
-use bae_gpu::wgpu::{self, util::DeviceExt as _};
+use bae_gpu::{BufferInit as _, wgpu};
 use bae_render::{GpuImage, IRect, RenderError, effect::draws_at_most};
 
 const SPRITE_BYTES: u64 = 64;
@@ -481,13 +481,11 @@ pub(super) fn render(
         } else {
             // Immutable for this submission, including when several effects
             // are encoded before the queue is submitted.
-            let table = rt
-                .device
-                .create_buffer_init(&wgpu::util::BufferInitDescriptor {
-                    label: Some("particle birth intervals"),
-                    contents: records,
-                    usage: wgpu::BufferUsages::STORAGE,
-                });
+            let table = rt.device.buffer_init(&wgpu::util::BufferInitDescriptor {
+                label: Some("particle birth intervals"),
+                contents: records,
+                usage: wgpu::BufferUsages::STORAGE,
+            });
             let mut entries = compute_entries.clone();
             entries[1] = buffer_entry(1, &table);
             table_bind = group(&rt.device, &compute_layout, &entries);

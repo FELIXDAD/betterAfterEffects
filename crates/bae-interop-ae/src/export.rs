@@ -393,6 +393,12 @@ fn shared_setting(prim_type: &str, attr: &str) -> bool {
         "psd:layer",
         "psd:canvas",
         "psd:layer_name",
+        // And one of an Illustrator or PDF file (`bae_model::art_layer`).
+        "ai:layer",
+        "ai:layer_name",
+        "ai:layer_count",
+        "ai:layer_area",
+        "ai:page",
     ];
     const COMP: &[&str] = &[
         "name",
@@ -523,6 +529,8 @@ fn shared_setting(prim_type: &str, attr: &str) -> bool {
         _ => ITEM,
     };
     list.contains(&attr)
+        // (The `.aep` writer has a place for it, a script has not.)
+        || prim_type == "Comp" && attr.starts_with(bae_model::schema::DEFAULT_CAMERA)
 }
 
 /// The AE property of `attr` of a `prim_type` prim laid out as `layout`.
@@ -538,6 +546,35 @@ fn property_of_attr(
             .or_else(|| mapping::property_of_attr(prim_type, attr)),
         _ => mapping::property_of_attr(prim_type, attr),
     }
+}
+
+/// `attr` of the prim `path` in AE's words, as the file has it
+/// (`ae:ADBE_Transform_Group:ADBE_Opacity`, a parameter by its own name);
+/// `None` where AE has no property for it.
+pub fn ae_attr(stage: &Stage, path: &PrimPath, attr: &str) -> Option<String> {
+    let view = stage.prim(path)?;
+    let ty = view.prim_type()?.as_str().to_owned();
+    if attr.starts_with(names::PREFIX) || (ty == "Effect" && attr.starts_with("param:")) {
+        return Some(attr.to_owned());
+    }
+    let mut own = PrimTree {
+        name: String::new(),
+        spec: PrimSpec::default(),
+        children: Vec::new(),
+    };
+    for name in ["kind", "mesh:shape", "selector_type", "units"] {
+        if let Some(a) = view.attr(name) {
+            own.spec.attrs.insert(name.into(), a.clone());
+        }
+    }
+    // (A camera's point of interest is its anchor point: `Exporter::prim`.)
+    let attr = match attr {
+        "transform:point_of_interest" => "transform:anchor_point",
+        attr => attr,
+    };
+    let m = property_of_attr(&ty, attr, layout_of(&own))?;
+    let segments: Vec<Segment> = m.ae.iter().map(|s| Segment::new(*s)).collect();
+    Some(names::encode(&segments))
 }
 
 /// What a Clone Stamp stroke of an earlier version of BAE samples, relative

@@ -3,7 +3,7 @@ use std::sync::OnceLock;
 
 use windows::Win32::Media::MediaFoundation::*;
 use windows::Win32::System::Com::CoTaskMemFree;
-use windows::core::GUID;
+use windows::core::{GUID, Interface};
 
 use super::platform::{Platform, timestamp, write_error};
 use crate::export::convert_frame_cow;
@@ -137,6 +137,35 @@ impl Writer {
         settings: &EncodeSettings,
         video_input: VideoInput,
     ) -> Result<Self, MediaError> {
+        Self::after_trial(settings, video_input, |settings| {
+            try_held_rate(settings, video_input, &std::env::temp_dir())
+        })
+    }
+
+    fn after_trial(
+        settings: &EncodeSettings,
+        video_input: VideoInput,
+        trial: impl FnOnce(&EncodeSettings) -> Result<(), MediaError>,
+    ) -> Result<Self, MediaError> {
+        // AE's Bitrate Encoding ▸ CBR: not found out in the middle of an export.
+        if settings.constant_bit_rate
+            && settings.bit_rate.is_some()
+            && let Err(error) = trial(settings)
+        {
+            tracing::warn!(
+                "{:?}: this encoder fails at a constant bit rate ({error}), variable instead",
+                settings.codec
+            );
+            let settings = EncodeSettings {
+                constant_bit_rate: false,
+                ..settings.clone()
+            };
+            return Self::open(&settings, video_input);
+        }
+        Self::open(settings, video_input)
+    }
+
+    fn open(settings: &EncodeSettings, video_input: VideoInput) -> Result<Self, MediaError> {
         settings.validate()?;
         let subtype = subtype(settings.codec)
             .ok_or_else(|| MediaError::Unsupported(format!("{:?}", settings.codec)))?;
@@ -193,14 +222,12 @@ impl Writer {
                     eAVEncH265VProfile_Main_420_10.0 as u32,
                 )?;
             }
-            output.SetUINT32(
-                &MF_MT_AVG_BITRATE,
-                settings
-                    .bit_rate
-                    .unwrap_or(16_000_000)
-                    .try_into()
-                    .map_err(|_| MediaError::Unsupported("MP4 bitrate exceeds UINT32".into()))?,
-            )?;
+            let bit_rate: u32 = settings
+                .bit_rate
+                .unwrap_or(16_000_000)
+                .try_into()
+                .map_err(|_| MediaError::Unsupported("MP4 bitrate exceeds UINT32".into()))?;
+            output.SetUINT32(&MF_MT_AVG_BITRATE, bit_rate)?;
             let params = platform.attributes()?;
             if let Some(interval) = settings.effective_keyframe_interval() {
                 // Hardware encoders read the codec API value, Microsoft's
@@ -217,38 +244,188 @@ impl Writer {
             if let Some(dir) = settings.path.parent().filter(|p| !p.as_os_str().is_empty()) {
                 std::fs::create_dir_all(dir).map_err(|e| MediaError::io(dir, e))?;
             }
-            let writer: IMFSinkWriter = platform
-                .open_url(&CLSID_MFSinkWriter, &settings.path, &attrs)
-                .map_err(|e| write_error(&settings.path, e))?;
-            let start = || -> windows::core::Result<(u32, Option<u32>)> {
-                let stream = writer.AddStream(&output)?;
-                writer.SetInputMediaType(stream, &input, &params)?;
-                let audio = settings
-                    .audio
-                    .as_ref()
-                    .map(|settings| add_audio(&platform, &writer, settings))
-                    .transpose()?;
-                writer.BeginWriting()?;
-                Ok((stream, audio))
-            };
-            let (stream, audio_stream) = match start() {
-                Ok(stream) => stream,
-                Err(error) => {
-                    drop(writer);
-                    let _ = std::fs::remove_file(&settings.path);
-                    return Err(write_error(&settings.path, error));
+            let open = |constant: bool| -> Result<_, MediaError> {
+                let writer: IMFSinkWriter = platform
+                    .open_url(&CLSID_MFSinkWriter, &settings.path, &attrs)
+                    .map_err(|e| write_error(&settings.path, e))?;
+                let start = || -> windows::core::Result<(u32, Option<u32>)> {
+                    let stream = writer.AddStream(&output)?;
+                    writer.SetInputMediaType(stream, &input, &params)?;
+                    if constant {
+                        hold_rate(&writer, stream, bit_rate)?;
+                    }
+                    let audio = settings
+                        .audio
+                        .as_ref()
+                        .map(|settings| add_audio(&platform, &writer, settings))
+                        .transpose()?;
+                    writer.BeginWriting()?;
+                    Ok((stream, audio))
+                };
+                match start() {
+                    Ok((stream, audio)) => Ok((writer, stream, audio)),
+                    Err(error) => {
+                        drop(writer);
+                        let _ = std::fs::remove_file(&settings.path);
+                        Err(write_error(&settings.path, error))
+                    }
                 }
             };
+            // AE's Bitrate Encoding ▸ CBR.
+            let mut constant = settings.constant_bit_rate && settings.bit_rate.is_some();
+            let opened = match open(constant) {
+                Err(error) if constant => {
+                    // An encoder without it still writes the movie.
+                    tracing::warn!(
+                        "{:?}: no constant bit rate here ({error}), variable instead",
+                        settings.codec
+                    );
+                    constant = false;
+                    open(false)
+                }
+                opened => opened,
+            };
+            let (writer, stream, audio_stream) = opened?;
             Ok(Self {
                 writer,
                 stream,
                 audio_stream,
                 audio_frames: 0,
-                settings: settings.clone(),
+                settings: EncodeSettings {
+                    // What the encoder took.
+                    constant_bit_rate: constant,
+                    ..settings.clone()
+                },
                 video_input,
                 frames: 0,
                 platform,
             })
+        }
+    }
+}
+
+/// How many pictures an encoder is tried with: more than it holds back.
+const TRIED: usize = 24;
+
+/// Writes a few pictures at a constant bit rate, half of them even and half full of grain, to a
+/// file below `parent` that is not kept. An encoder can take the setting and fail once it has to
+/// do it, in the middle of somebody's export.
+fn try_held_rate(
+    settings: &EncodeSettings,
+    input: VideoInput,
+    parent: &std::path::Path,
+) -> Result<(), MediaError> {
+    let Ok(dir) = tempfile::tempdir_in(parent) else {
+        return Ok(());
+    };
+    let tried = write_trial(settings, input, dir.path().join("trial.mp4"));
+    remove(dir);
+    tried
+}
+
+/// Removes the folder of a trial, whatever came of it. Its writer is closed by now, but whoever
+/// looks at new files (a virus scanner) may hold the movie a moment longer.
+fn remove(dir: tempfile::TempDir) {
+    for _ in 0..50 {
+        if std::fs::remove_dir_all(dir.path()).is_ok() || !dir.path().exists() {
+            return;
+        }
+        std::thread::sleep(std::time::Duration::from_millis(10));
+    }
+    tracing::warn!("{}: not removed", dir.path().display());
+}
+
+fn write_trial(
+    settings: &EncodeSettings,
+    input: VideoInput,
+    path: std::path::PathBuf,
+) -> Result<(), MediaError> {
+    let started = std::time::Instant::now();
+    let trial = EncodeSettings {
+        path: path.clone(),
+        audio: None,
+        ..settings.clone()
+    };
+    let mut writer = Writer::open(&trial, input)?;
+    if !writer.settings.constant_bit_rate {
+        // It says so itself, and will again.
+        return Ok(());
+    }
+    let pixels = settings.width as usize * settings.height as usize;
+    let bytes = match input {
+        VideoInput::Bgra => pixels * 4,
+        VideoInput::LimitedNv12 => pixels * 3 / 2,
+        VideoInput::P010 => pixels * 3,
+    };
+    let even = vec![0x60; bytes];
+    let mut seed = 0x9e37_79b9_7f4a_7c15_u64;
+    let mut grain = Vec::with_capacity(bytes + 8);
+    while grain.len() < bytes {
+        seed ^= seed << 13;
+        seed ^= seed >> 7;
+        seed ^= seed << 17;
+        // (Around the same grey, within what video levels have.)
+        grain.extend(((seed & 0x3f3f_3f3f_3f3f_3f3f) | 0x4040_4040_4040_4040).to_le_bytes());
+    }
+    grain.truncate(bytes);
+    for index in 0..TRIED {
+        writer.write_video(if index < TRIED / 2 { &even } else { &grain })?;
+    }
+    Box::new(writer).finish()?;
+    let written = crate::mp4::read_moov(&path)
+        .and_then(|moov| Some(crate::mp4::video_sample_sizes(&moov)?.len()));
+    match written {
+        Some(TRIED) => {
+            tracing::debug!(
+                "{:?} {}x{}: a constant bit rate tried in {:?}",
+                settings.codec,
+                settings.width,
+                settings.height,
+                started.elapsed()
+            );
+            Ok(())
+        }
+        written => Err(MediaError::Unsupported(format!(
+            "{} of {TRIED} pictures at a constant bit rate",
+            written.unwrap_or(0)
+        ))),
+    }
+}
+
+/// Has the encoder of `stream` hold the rate of `bit_rate` bits per second. What the Sink
+/// Writer hands on with an input type comes after the encoder's media types are set, and that
+/// is too late for the kind of rate control: it takes that with its next types.
+fn hold_rate(writer: &IMFSinkWriter, stream: u32, bit_rate: u32) -> windows::core::Result<()> {
+    let writer: IMFSinkWriterEx = writer.cast()?;
+    // SAFETY: live COM objects of a stream nothing was written to yet; the out pointers and
+    // the values outlive their calls.
+    unsafe {
+        let transform = |index| {
+            let (mut category, mut transform) = (GUID::zeroed(), None);
+            writer
+                .GetTransformForStream(stream, index, Some(&mut category), &mut transform)
+                .ok()?;
+            Some((category, transform))
+        };
+        let encoder = (0..)
+            .map_while(transform)
+            .find_map(|(category, transform)| {
+                transform.filter(|_| category == MFT_CATEGORY_VIDEO_ENCODER)
+            })
+            .ok_or(MF_E_UNSUPPORTED_SERVICE)?;
+        let codec: ICodecAPI = encoder.cast()?;
+        let constant = eAVEncCommonRateControlMode_CBR.0 as u32;
+        codec.SetValue(&CODECAPI_AVEncCommonRateControlMode, &constant.into())?;
+        codec.SetValue(&CODECAPI_AVEncCommonMeanBitRate, &bit_rate.into())?;
+        // How far it may run ahead: a second, in bytes. (Some have a length of their own.)
+        let _ = codec.SetValue(&CODECAPI_AVEncCommonBufferSize, &(bit_rate / 8).into());
+        let output = encoder.GetOutputCurrentType(0)?;
+        let input = encoder.GetInputCurrentType(0)?;
+        encoder.SetOutputType(0, &output, 0)?;
+        encoder.SetInputType(0, &input, 0)?;
+        match u32::try_from(&codec.GetValue(&CODECAPI_AVEncCommonRateControlMode)?)? == constant {
+            true => Ok(()),
+            false => Err(MF_E_UNSUPPORTED_SERVICE.into()),
         }
     }
 }
@@ -410,5 +587,75 @@ impl Writer {
                 .map_err(|e| write_error(&self.settings.path, e))?;
         }
         Ok(())
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// `None`: no such encoder here.
+    fn held(path: std::path::PathBuf, width: u32, height: u32) -> Option<EncodeSettings> {
+        if !encoder_available(VideoCodec::H264) {
+            eprintln!("SKIP: no H.264 encoder");
+            return None;
+        }
+        let rate = crate::FrameRate::FPS_30;
+        let mut settings = EncodeSettings::new(path, VideoCodec::H264, width, height, rate);
+        settings.bit_rate = Some(16_000_000);
+        settings.constant_bit_rate = true;
+        Some(settings)
+    }
+
+    #[test]
+    fn an_encoder_that_fails_at_a_constant_bit_rate_writes_the_movie_without() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("movie.mp4");
+        let Some(mut settings) = held(path.clone(), 640, 360) else {
+            return;
+        };
+        let fails = |_: &EncodeSettings| Err(MediaError::Unsupported("in the middle".into()));
+        let mut writer = Writer::after_trial(&settings, VideoInput::Bgra, fails).unwrap();
+        assert!(!writer.settings.constant_bit_rate, "it is told");
+        for _ in 0..10 {
+            writer.write_video(&vec![0x60; 640 * 360 * 4]).unwrap();
+        }
+        assert_eq!(Box::new(writer).finish().unwrap().frames, 10);
+        let moov = crate::mp4::read_moov(&path).unwrap();
+        assert_eq!(crate::mp4::video_sample_sizes(&moov).unwrap().len(), 10);
+        // Nothing is tried for a movie that has not asked for it.
+        settings.constant_bit_rate = false;
+        let tried = |_: &EncodeSettings| panic!("tried");
+        let writer = Writer::after_trial(&settings, VideoInput::Bgra, tried).unwrap();
+        Box::new(writer).abort();
+    }
+
+    #[test]
+    fn a_trial_leaves_nothing() {
+        let dir = tempfile::tempdir().unwrap();
+        let left = || std::fs::read_dir(dir.path()).unwrap().count();
+        for (width, height) in [(640, 360), (3840, 2160)] {
+            let Some(settings) = held(dir.path().join("movie.mp4"), width, height) else {
+                return;
+            };
+            let started = std::time::Instant::now();
+            let tried = try_held_rate(&settings, VideoInput::Bgra, dir.path());
+            println!(
+                "SHOW {width}x{height}: {tried:?} in {:?}",
+                started.elapsed()
+            );
+            assert_eq!(left(), 0);
+        }
+        // One that ends in the middle.
+        let trial = tempfile::tempdir_in(dir.path()).unwrap();
+        let settings = held(trial.path().join("trial.mp4"), 640, 360).unwrap();
+        let mut writer = Writer::open(&settings, VideoInput::Bgra).unwrap();
+        for _ in 0..5 {
+            writer.write_video(&vec![0x60; 640 * 360 * 4]).unwrap();
+        }
+        drop(writer);
+        assert_eq!(left(), 1);
+        remove(trial);
+        assert_eq!(left(), 0);
     }
 }

@@ -3,7 +3,7 @@
 use super::{Kind, Scene, engine::Engine, surface};
 use crate::gpu::{self, UniformWriter};
 use crate::{EffectTarget, common, params::Params};
-use bae_gpu::wgpu::{self, util::DeviceExt};
+use bae_gpu::{BufferInit as _, wgpu};
 use bae_model::{EffectDef, Time, Value};
 use bae_render::{EffectParams, GpuImage, IRect, RenderError};
 
@@ -121,13 +121,11 @@ fn draw(
     let field = target.allocate_format(out, input.pixel_scale, wgpu::TextureFormat::Rgba16Float)?;
     let rt = gpu::runtime(target.gpu());
     let engine = Engine::get(&rt)?;
-    let buffer = rt
-        .device
-        .create_buffer_init(&wgpu::util::BufferInitDescriptor {
-            label: Some("glue gun blobs"),
-            contents: &sprites,
-            usage: wgpu::BufferUsages::VERTEX,
-        });
+    let buffer = rt.device.buffer_init(&wgpu::util::BufferInitDescriptor {
+        label: Some("glue gun blobs"),
+        contents: &sprites,
+        usage: wgpu::BufferUsages::VERTEX,
+    });
     let side = (2. * reach).max(1.);
     let area = side.min(f64::from(out.width())) * side.min(f64::from(out.height()));
     let at_once = (600e6 / area).clamp(1., 8192.) as u32;

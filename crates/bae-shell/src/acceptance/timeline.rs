@@ -850,6 +850,94 @@ fn timeline_right_click_menus() {
     );
 }
 
+/// #2516: the Effect submenu of a layer's right-click menu has the effects of the menu bar,
+/// and puts the one that is chosen on the layer under the pointer, selected before or not.
+#[test]
+fn an_effect_from_the_right_click_menu_of_a_layer() {
+    let mut h = gui_with(Gui::with_app(crate::app_builder().build()));
+    new_comp(&mut h);
+    new_solid(&mut h);
+    new_solid(&mut h);
+    let layers = h.state().layers();
+    assert_eq!(h.state().selected_layers(), [layers[0].clone()]);
+    let below = h.state().layer_names()[1].clone();
+    let entry = |h: &Ui, title: &str| {
+        let all = h.query_all_by_role_and_label(egui::accesskit::Role::Button, title);
+        all.last().unwrap_or_else(|| panic!("no {title}")).rect()
+    };
+    let row = layer_row(&h, &below);
+    right_click(&mut h, row);
+    for submenu in ["Effect", "Blur & Sharpen"] {
+        // (By its text, the last that is painted: the button's name has the arrow in it.)
+        let all = find_texts(&h, |t| t == submenu);
+        let at = all.last().unwrap_or_else(|| panic!("no {submenu}"));
+        click_at(&mut h, at.center());
+        settle(&mut h);
+    }
+    let shown = painted_texts(&h);
+    let of_the_bar: Vec<_> = (h.state().menu_items().into_iter())
+        .filter(|i| i.path == ["Effect", "Blur & Sharpen"])
+        .collect();
+    assert!(of_the_bar.len() > 10, "{}", of_the_bar.len());
+    for item in &of_the_bar {
+        assert!(shown.contains(&item.title), "{} is not there", item.title);
+        let mine = h.query_all_by_role_and_label(egui::accesskit::Role::Button, &item.title);
+        let mine = mine.last().unwrap();
+        use egui_kittest::kittest::NodeT as _;
+        assert_eq!(
+            !mine.accesskit_node().is_disabled(),
+            item.enabled,
+            "{}",
+            item.title
+        );
+    }
+    let blur = entry(&h, "Gaussian Blur").center();
+    click_at(&mut h, blur);
+    settle(&mut h);
+    let effects = |h: &Ui, layer| bae_motion::effect::effects_of(h.state().stage(), layer).len();
+    assert_eq!((effects(&h, &layers[0]), effects(&h, &layers[1])), (0, 1));
+    assert_eq!(h.state().selected_layers(), [layers[1].clone()]);
+    assert!(
+        !painted_texts(&h).contains(&"Blur & Sharpen".to_owned()),
+        "it is still open"
+    );
+}
+
+/// The switches of a layer that are on have a mark in its right-click menu, as in the menu bar.
+#[test]
+fn the_right_click_menu_of_a_layer_marks_the_switches_that_are_on() {
+    let mut h = gui_with(Gui::with_app(crate::app_builder().build()));
+    new_comp(&mut h);
+    new_solid(&mut h);
+    let name = h.state().layer_names()[0].clone();
+    let marked = |h: &mut Ui, title: &str| {
+        use egui_kittest::kittest::NodeT as _;
+        let row = layer_row(h, &name);
+        right_click(h, row);
+        let in_switches = ["Motion Blur", "Shy"].contains(&title);
+        if in_switches {
+            let all = find_texts(h, |t| t == "Switches");
+            click_at(h, all.last().unwrap().center());
+            settle(h);
+        }
+        let (on, at) = {
+            let all = h.query_all_by_role_and_label(egui::accesskit::Role::Button, title);
+            let line = all.last().unwrap_or_else(|| panic!("no {title}"));
+            let state = line.accesskit_node().toggled();
+            let on = state == Some(egui::accesskit::Toggled::True);
+            (on, line.rect().center())
+        };
+        // The line is chosen: the switch is the other way from now on.
+        click_at(h, at);
+        settle(h);
+        on
+    };
+    for title in ["Guide Layer", "3D Layer", "Motion Blur"] {
+        let seen = [(); 3].map(|()| marked(&mut h, title));
+        assert_eq!(seen, [false, true, false], "{title}");
+    }
+}
+
 /// #750: in a small window (down to 640×360 points, a 1000×700 window at
 /// 150 % on Windows) the timeline's layer rows can be seen: directly, or by
 /// scrolling a panel too short for its header.

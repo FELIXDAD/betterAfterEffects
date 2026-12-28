@@ -1058,3 +1058,73 @@ fn wiggles_run_on_the_layers_time_and_hold_their_rate() {
         assert_eq!(got, [time, rate, correlation, phase], "{t} s");
     }
 }
+
+/// A comp made shorter ends the layers that show it there: AE 26.2.1's in and out points of eight
+/// of them, their comp made 2 seconds from 10, and again when it is 8 (they keep their own).
+#[test]
+fn a_layer_ends_with_the_comp_it_shows() {
+    // Start, stretch, in and out as set; in and out at 2 and at 8 seconds.
+    let layers = [
+        ("plain", [0.0, 100.0, 0.0, 10.0], [0.0, 2.0], [0.0, 8.0]),
+        ("late", [3.0, 100.0, 3.0, 13.0], [3.0, 5.0], [3.0, 11.0]),
+        ("trimmed", [0.0, 100.0, 1.0, 6.0], [1.0, 2.0], [1.0, 6.0]),
+        ("past it", [0.0, 100.0, 5.0, 8.0], [2.0, 2.0], [5.0, 8.0]),
+        ("slower", [0.0, 150.0, 0.0, 15.0], [0.0, 3.0], [0.0, 12.0]),
+        (
+            "backwards",
+            [12.0, -100.0, 12.0, 2.0],
+            [12.0, 10.0],
+            [12.0, 4.0],
+        ),
+        (
+            "remapped",
+            [0.0, 100.0, 0.0, 15.0],
+            [0.0, 15.0],
+            [0.0, 15.0],
+        ),
+        // One without an out point of its own.
+        (
+            "to the end",
+            [0.0, 100.0, 0.0, f64::NAN],
+            [0.0, 2.0],
+            [0.0, 8.0],
+        ),
+    ];
+    let main = "/comps/main";
+    let mut s = stage(|b| {
+        b.set(main, "duration", Value::Time(secs(20.0)))
+            .prim("/comps/inner", PrimType::COMP)
+            .folder("/comps/inner/layers");
+        for (name, [start, stretch, from, to], ..) in &layers {
+            let l = b.layer(main, &name.replace(' ', "_"), "pre_comp");
+            b.set(&l, "source", Value::PrimRef(p("/comps/inner")))
+                .set(&l, "start_time", Value::Time(secs(*start)))
+                .set(&l, "stretch", *stretch)
+                .set(&l, "in_point", Value::Time(secs(*from)));
+            if !to.is_nan() {
+                b.set(&l, "out_point", Value::Time(secs(*to)));
+            }
+            if *name == "remapped" {
+                b.set(&l, "time_remap_enabled", true);
+            }
+        }
+    });
+    let mut evaluator = Evaluator::new();
+    for (duration, which) in [(2.0, 0), (8.0, 1)] {
+        let author = AuthorId::new("user:test").unwrap();
+        let length = |tx: &mut Transaction<'_>| {
+            B(tx).set("/comps/inner", "duration", Value::Time(secs(duration)));
+            Ok::<_, bae_model::ModelError>(())
+        };
+        let ((), event) = s.transact(&author, "length", length).unwrap();
+        evaluator.invalidate(&event);
+        let ec = evaluator.evaluate_comp(&s, &p(main), secs(2.5)).unwrap();
+        for (l, (name, _, short, long)) in ec.layers.iter().zip(&layers) {
+            let [from, to] = [short, long][which];
+            let spans = [l.timing.in_point, l.timing.out_point];
+            assert_eq!(spans, [secs(*from), secs(*to)], "{name} at {duration} s");
+            let on = from.min(*to) <= 2.5 && 2.5 < from.max(*to);
+            assert_eq!(l.active, on, "{name} at {duration} s");
+        }
+    }
+}

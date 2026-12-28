@@ -15,7 +15,7 @@ use std::sync::Mutex;
 use after_effects_sys as ae;
 use bae_aex_host::ipc::MaskPath;
 
-use super::{STUB_SLOTS, Stub, bad, by_name, fresh, ok};
+use super::{STUB_SLOTS, Stub, bad, by_name, fresh, locked, ok};
 use crate::host::{FrameCall, When, running, unsupported};
 
 /// The running frame.
@@ -81,7 +81,7 @@ unsafe fn outline<'a>(outline: ae::AEGP_MaskOutlineValH) -> Option<&'a mut MaskP
 fn no_project_change() -> ae::A_Err {
     // SAFETY: called in a command or an idle hook.
     match unsafe { running() } {
-        Some(_) => crate::gaps::refused(ae::A_Err_GENERIC as ae::A_Err),
+        Some(_) => locked(),
         None => bad(),
     }
 }

@@ -497,6 +497,7 @@ mod tests {
                 base: 600,
                 start: 0.,
                 stretch: 100.,
+                preset: false,
             };
             out.source_text("ADBE Text Document", &attr, timing, 7)
                 .unwrap();

@@ -45,6 +45,8 @@ mod native;
 mod paste;
 mod pdf;
 #[cfg(feature = "render")]
+mod reading;
+#[cfg(feature = "render")]
 pub mod render;
 mod svg;
 mod unlike;
@@ -73,7 +75,7 @@ pub use native::drawing::{Kept, KeptKind, OpenedDrawing, OpenedPattern, OpenedSy
 pub use native::palette::Swatches;
 pub use native::save::{Lost, LostKind, SavedDrawing, count_lost};
 pub use native::{Board, write_native};
-pub use pdf::draw::{Lack, Page};
+pub use pdf::draw::{Lack, Layer, Layers, Page};
 use pdf::write_pdf_with;
 pub use pdf::{write_pdf, write_plain_pdf};
 
@@ -259,6 +261,42 @@ pub fn draw_page(path: &Path) -> Result<Page, Error> {
         FileKind::Pdf => pdf::draw::first_page(&bytes),
         _ => read_bytes("", &bytes).map(|_| Page::default()),
     }
+}
+
+/// Draws each layer of an Illustrator or PDF file alone, reading the file once: those of its
+/// first page, or of page `number` (0 the first) where it has as many. A file without layers
+/// has none.
+pub fn draw_layers(path: &Path, number: u32) -> Result<Layers, Error> {
+    let bytes = std::fs::read(path).map_err(|source| Error::Io {
+        path: path.to_owned(),
+        source,
+    })?;
+    match sniff(&bytes) {
+        FileKind::Pdf => pdf::draw::layers(&bytes, number as usize),
+        _ => Ok(Layers::default()),
+    }
+}
+
+/// The artwork of a footage item of `path` in layers and paths: its first artboard, or what
+/// `layer` has of it; and where the item's upper left corner is on the artboard.
+pub fn read_artwork(
+    path: &Path,
+    layer: Option<&bae_model::art_layer::ArtLayer>,
+) -> Result<(Artboard, [f64; 2]), Error> {
+    let found = match layer {
+        None => {
+            let artboards = read_document(path)?.artboards;
+            artboards.into_iter().next().map(|a| (a, [0.0; 2]))
+        }
+        Some(layer) => {
+            let bytes = std::fs::read(path).map_err(|source| Error::Io {
+                path: path.to_owned(),
+                source,
+            })?;
+            pdf::read_layer(&bytes, layer)?
+        }
+    };
+    found.ok_or_else(|| Error::Malformed("no such artboard or layer".into()))
 }
 
 /// Reads a document from memory; `name` becomes the document name.

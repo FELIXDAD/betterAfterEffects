@@ -13,7 +13,7 @@ use std::path::PathBuf;
 use after_effects_sys as ae;
 use bae_aex_host::ipc::{Animation, BesideEffect, FrameContext, LayerDetail};
 
-use super::{Call, FrameCall, Instance, Module, World};
+use super::{Around, Call, FrameCall, Instance, Module, World};
 
 /// A plug-in the one of this process called, and its uses, which stay from frame to frame.
 struct Called {
@@ -115,7 +115,13 @@ pub(crate) unsafe fn call(
                     // An earlier frame's: the plug-in keeps something else of it now.
                     module.forget(called.instances.swap_remove(old));
                 }
-                match module.render_instance(id, &when, size, &context.kept) {
+                let around = Around {
+                    values: &values,
+                    comp,
+                    context: &context,
+                    depth,
+                };
+                match module.render_instance_in(id, &when, size, &context.kept, Some(around)) {
                     Ok(instance) => {
                         called.instances.push(instance);
                         called.instances.len() - 1

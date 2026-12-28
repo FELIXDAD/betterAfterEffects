@@ -67,13 +67,17 @@ pub(super) fn frame(
     view: &View,
     tool: Tool,
     painter: &Painter,
+    on: Option<&PrimPath>,
 ) {
     if tool != Tool::MaskFeather {
         state.drag = None;
         return;
     }
     let stage = cx.stage;
-    let selected = session.lock().selected_layers.clone();
+    let selected = match on {
+        Some(layer) => vec![layer.clone()],
+        None => session.lock().selected_layers.clone(),
+    };
     let paths: Vec<EditablePath> =
         overlay::editable_paths(stage, comp, &selected, None, Some(view))
             .into_iter()

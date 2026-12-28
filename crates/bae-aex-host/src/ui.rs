@@ -154,6 +154,21 @@ pub struct UiAnswer {
     /// It had a window of its own open meanwhile: BAE's comes to the front
     /// again.
     pub window: bool,
+    /// The pointer it wants there (AE's number of it, 0: any).
+    #[serde(default)]
+    pub cursor: i32,
+    /// What it writes into the Info panel.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub info: Option<Info>,
+}
+
+/// What a plug-in shows in the Info panel while the user works with its controls.
+#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Info {
+    /// A colour (red, green, blue, alpha).
+    pub color: Option<[u8; 4]>,
+    /// Its lines, from the top.
+    pub lines: Vec<String>,
 }
 
 /// Straight red, green, blue, alpha.

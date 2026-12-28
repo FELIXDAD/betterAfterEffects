@@ -9,8 +9,8 @@
 
 use std::collections::HashMap;
 
-use bae_anim::EvaluatedComp;
 use bae_anim::glam::{DMat4, DVec2, DVec3};
+use bae_anim::{CameraState, EvaluatedComp};
 use bae_render::camera::{Camera, OrthoView};
 use bae_ui::{Invocation, PanelContext};
 
@@ -159,6 +159,20 @@ impl ViewCamera {
                 target: centre,
                 zoom,
             },
+        }
+    }
+
+    /// A camera as a view has it, which has no turn about its axis: at the
+    /// height of what it looks at, or its zoom ahead.
+    pub(crate) fn of_state(c: &CameraState) -> ViewCamera {
+        let position = c.world_matrix.w_axis.truncate();
+        ViewCamera::Perspective {
+            position,
+            target: match c.two_node {
+                true => c.point_of_interest,
+                false => position + c.world_matrix.z_axis.truncate().normalize() * c.zoom,
+            },
+            zoom: c.zoom,
         }
     }
 
@@ -321,16 +335,34 @@ impl Views {
         self.cameras.insert(view, camera);
     }
 
-    pub fn view_camera(&self, view: View3d, size: DVec2, par: f64) -> ViewCamera {
-        self.cameras
-            .get(&view)
-            .copied()
-            .unwrap_or_else(|| ViewCamera::initial(view, size, par))
+    /// `kept`: the default camera the comp keeps ([`EvaluatedComp::default_camera`]).
+    pub fn view_camera(
+        &self,
+        view: View3d,
+        size: DVec2,
+        par: f64,
+        kept: Option<&CameraState>,
+    ) -> ViewCamera {
+        let moved = self.cameras.get(&view).copied();
+        moved.unwrap_or_else(|| match kept.filter(|_| view == View3d::Default) {
+            Some(c) => ViewCamera::of_state(c),
+            None => ViewCamera::initial(view, size, par),
+        })
     }
 
     /// The camera `view` shows the comp with; `None` for Active Camera.
-    pub fn camera_of(&self, view: View3d, size: DVec2, par: f64) -> Option<Camera> {
-        (view != View3d::Active).then(|| self.view_camera(view, size, par).camera(view))
+    pub fn camera_of(
+        &self,
+        view: View3d,
+        size: DVec2,
+        par: f64,
+        kept: Option<&CameraState>,
+    ) -> Option<Camera> {
+        match kept.filter(|_| view == View3d::Default && !self.cameras.contains_key(&view)) {
+            Some(c) => Some(Camera::new(c.world_matrix, c.zoom)),
+            None if view == View3d::Active => None,
+            None => Some(self.view_camera(view, size, par, kept).camera(view)),
+        }
     }
 }
 
@@ -349,10 +381,11 @@ impl Default for Shortcuts {
     }
 }
 
-/// The comp's active camera: its camera layer, or the default camera.
+/// The comp's active camera: its camera layer, or its default camera.
 pub(crate) fn active_camera(comp: &EvaluatedComp, size: DVec2) -> Camera {
     comp.camera
         .and_then(|i| comp.layers.get(i)?.camera.as_ref())
+        .or(comp.default_camera.as_ref())
         .map_or_else(
             || Camera::default_for(size.x as u32, size.y as u32, comp.pixel_aspect),
             |c| Camera::new(c.world_matrix, c.zoom),
@@ -430,8 +463,9 @@ pub(crate) fn handle(inv: &Invocation, cx: &mut PanelContext<'_>) -> bool {
                 return true;
             };
             let size = DVec2::new(f64::from(info.width), f64::from(info.height));
+            let kept = (cx.stage.prim(&comp)).and_then(|comp| bae_anim::kept_camera(&comp));
             let (eye, target, zoom) = views
-                .view_camera(views.current, size, info.pixel_aspect)
+                .view_camera(views.current, size, info.pixel_aspect, kept.as_ref())
                 .lens(views.current, size, info.pixel_aspect);
             drop(s);
             common::new_layer(

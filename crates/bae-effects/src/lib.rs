@@ -53,6 +53,7 @@ mod packed;
 pub(crate) use packed::wgsl;
 mod params;
 mod picked;
+mod plugin_controls;
 pub mod premiere;
 #[cfg(windows)]
 mod project_warmup;
@@ -74,7 +75,7 @@ use bae_plugin::manifest::{ParamType, ShaderStyle};
 use bae_render::{Effect, EffectLibrary, EffectParams, GpuImage, IRect, RenderError};
 
 pub use blur::Shape as BlurShape;
-pub use catalog::{EffectInfo, Form, box_label, category_zh, layer_stage_id};
+pub use catalog::{BoxText, EffectInfo, Form, box_text, category_zh, layer_stage_id};
 pub use categories::color::ocio::{embed_color_file, ocio_menu};
 pub use categories::controls::is_preset_control;
 pub use categories::simulation::{particle_world_projection, particle_world_scene_projection};

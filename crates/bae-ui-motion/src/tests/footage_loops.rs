@@ -393,7 +393,6 @@ fn footage_that_loops_goes_to_ae_and_back() {
 }
 
 #[test]
-#[ignore = "GIFs need the decoder component"]
 fn a_gif_that_loops_shows_each_pass_whole() {
     let gpu = bae_gpu::testing::shared_context().unwrap();
     let dir = tempfile::tempdir().unwrap();

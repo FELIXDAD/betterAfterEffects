@@ -25,6 +25,7 @@
 use bae_model::ColdSort as _;
 use std::collections::{HashMap, HashSet};
 
+use bae_model::art_layer::ArtLayer;
 use bae_model::gradient::{GradientColors, MIDPOINT_RANGE};
 use bae_model::{
     AttrSpec, BezierPath, Ease, Expression, FrameRate, Interpolation, Keyframe, KeyframeFlags,
@@ -49,13 +50,16 @@ pub(crate) mod arbitrary_map;
 mod color;
 pub use bae_color::ocio::base64;
 pub use color::made as color_profile;
+mod default_camera;
 mod ffx;
+mod ffx_write;
 mod font_records;
 mod footage_colors;
 mod found;
 mod legacy;
 mod liquify;
 pub(crate) mod lumetri;
+mod open_comps;
 mod paint;
 mod pard;
 mod path_names;
@@ -71,11 +75,14 @@ use crate::import::{sanitize, unique_name};
 use crate::mapping::mesh;
 use crate::names;
 pub use ffx::{
-    Ffx, FfxContent, FfxEffect, FfxProperty, FfxStyle, PER_CHAR_3D, PRESET_LAYER, is_ffx, read_ffx,
+    Ffx, FfxContent, FfxEffect, FfxProperty, FfxStyle, PER_CHAR_3D, PRESET_LAYER, ffx_effect,
+    is_ffx, read_ffx,
 };
+pub use ffx_write::{FfxPart, write_ffx};
 pub use font_records::{FontRecord, FontRecords, plainly_named_texts, with_font_records};
 pub use found::FoundFootage;
 pub use lumetri::place_luts;
+pub use open_comps::{OpenComps, comp_in_file, open_comps, with_open_comps};
 pub use pard::is_pseudo;
 pub use update::{mended, patch, save_aep};
 pub use verify::{Missing, ReadBack, missing};
@@ -416,6 +423,8 @@ struct Footage {
     /// (a group's two records count), its name, and whether it keeps the
     /// canvas's size (else its own, cropped).
     psd_layer: Option<(u32, String, bool)>,
+    /// One layer of an Illustrator or PDF file.
+    art_layer: Option<ArtLayer>,
     /// AE's record of a source BAE has none for ([`KEPT_SOURCE`]).
     kept: Option<Value>,
     /// Interpret Footage: the alpha where it is not what AE takes such a file
@@ -597,6 +606,7 @@ fn footage(item: &Chunk<'_>) -> Option<Footage> {
             fps: None,
             audio: false,
             psd_layer: None,
+            art_layer: None,
             kept: None,
             alpha: None,
             inverted: false,
@@ -624,11 +634,30 @@ fn footage(item: &Chunk<'_>) -> Option<Footage> {
             let index = u32::try_from(o.i32(14)?).ok()?;
             Some((index, o.cstr(344, 256), sspc.u8(199) == Some(1)))
         });
+    // One layer of an Illustrator or PDF file (AE 26.2.1, tests/aep/art_layers): its
+    // place at `sspc` 192 (-1: the whole file), its name at 68 of the importer's options,
+    // how many the file has at 48. One of its own size (`sspc` 199) shows what is within
+    // the sides at 16 (16.16), and of a file with more pages than one the second.
+    let art_layer = opti
+        .as_ref()
+        .filter(|o| o.0.get(..4) == Some(b"TEXT"))
+        .and_then(|o| {
+            let own_size = sspc.u8(199) == Some(0);
+            let side = |at| o.i32(at).map(|v| f64::from(v) / 65536.0);
+            let area = || Some([side(16)?, side(20)?, side(24)?, side(28)?]);
+            Some(ArtLayer {
+                index: u32::try_from(sspc.i32(192)?).ok()?,
+                name: o.cstr(68, 514),
+                of: o.u32(48),
+                area: own_size.then(area).flatten(),
+                page: u32::from(own_size),
+            })
+        });
     // No source tag and no file: a placeholder (its name is in `opti`).
     let placeholder = kind.iter().all(|b| *b == 0) && file.is_none();
     let alphabetical = file.as_ref().is_some_and(|f| f.alphabetical);
     let kept = (alphabetical || file.is_none() && !placeholder)
-        .then(|| pard::deflate(pin.data).map(Value::Bytes))
+        .then(|| pard::deflate(pin.data).map(|b| Value::Bytes(b.into())))
         .flatten();
     // Movies: frames / rate, and the rate as 16.16 (stills: 0).
     let duration = sspc.ratio(38, 42).filter(|d| *d > 0.0 && !alphabetical);
@@ -667,6 +696,7 @@ fn footage(item: &Chunk<'_>) -> Option<Footage> {
         file_fps: fps.filter(|_| shown.is_some()),
         audio: sspc.f64(160).is_some_and(|rate| rate > 0.0),
         psd_layer,
+        art_layer,
         kept,
     })
 }
@@ -720,9 +750,10 @@ fn footage_name(item: &Chunk<'_>, f: &Footage) -> String {
         .and_then(|f| f.path.rsplit(['/', '\\']).next())
         .filter(|n| !n.is_empty())
         .unwrap_or("Footage");
-    // One layer of a PSD: "layer/file.psd", as AE names it.
-    match &f.psd_layer {
-        Some((_, layer, _)) if !layer.is_empty() => format!("{layer}/{file}"),
+    // One layer of a file: "layer/file.psd", as AE names it.
+    let of_psd = f.psd_layer.as_ref().map(|(_, layer, _)| layer);
+    match of_psd.or(f.art_layer.as_ref().map(|l| &l.name)) {
+        Some(layer) if !layer.is_empty() => format!("{layer}/{file}"),
         _ => file.to_owned(),
     }
 }
@@ -1130,6 +1161,9 @@ impl<'a> Reader<'a> {
                                 set(&mut t.spec, "psd:layer_name", Value::String(name.clone()));
                             }
                         }
+                        for (k, v) in f.art_layer.iter().flat_map(ArtLayer::attributes) {
+                            set(&mut t.spec, k, v);
+                        }
                         if let Some((first, pattern)) = sequence {
                             set(
                                 &mut t.spec,
@@ -1403,6 +1437,8 @@ impl<'a> Reader<'a> {
             size: it.size.unwrap_or((0, 0)),
             pixel_aspect,
         };
+
+        self.default_camera(chunk, &path, clock, comp, s);
 
         // Layers, topmost first; ids to prim names for parents and mattes.
         let lists: Vec<&Chunk<'_>> = chunk
@@ -3063,11 +3099,7 @@ fn mask(
 ) -> (PrimTree, Option<u32>) {
     let mkif = Fields(info);
     let index = taken.len() + 1;
-    let display = c
-        .child(b"tdsn")
-        .and_then(|n| nested_utf8(n.data))
-        .filter(|n| !n.is_empty() && n != "-_0_/-")
-        .unwrap_or_else(|| format!("Mask {index}"));
+    let display = group_name(c).unwrap_or_else(|| format!("Mask {index}"));
     let name = unique_name(&sanitize(&display, "mask"), |n| {
         taken.iter().any(|t| t.name == n)
     });
@@ -3380,14 +3412,15 @@ fn gradient(xml: &str) -> Option<GradientColors> {
 }
 
 /// One path (`shap`): a header with the closed flag and the bounding box
-/// (a fraction of the layer's size, or pixels), and per vertex three points:
-/// the vertex, its out handle, the next vertex's in handle. A project keeps
-/// their places in the box (0 to 1), a preset (.ffx) the points themselves:
-/// their bounds are the box then (all 256 paths of the presets AE 26.2.1
-/// ships with).
+/// (a fraction of the layer's size `w` × `h`, or pixels), and per vertex three
+/// points: the vertex, its out handle, the next vertex's in handle. A project
+/// keeps their places in the box (0 to 1; bit 0 of the flags), a preset (.ffx)
+/// the points themselves, in pixels: their bounds are the box then (all 269
+/// paths of the presets AE 26.2.1 ships with).
 fn bezier(shap: &Chunk<'_>, (w, h): (f64, f64)) -> Option<BezierPath> {
     let head = Fields(shap.child(b"shph")?.data);
-    let closed = head.u8(3)? & 0x08 == 0;
+    let flags = head.u8(3)?;
+    let closed = flags & 0x08 == 0;
     let [left, top, right, bottom] = [4, 8, 12, 16].map(|o| head.f32(o).map_or(0.0, f64::from));
     let list = shap.list_child(b"list")?;
     let lhd3 = Fields(list.child(b"lhd3")?.data);
@@ -3410,11 +3443,11 @@ fn bezier(shap: &Chunk<'_>, (w, h): (f64, f64)) -> Option<BezierPath> {
         let near = |a: f64, b: f64| (a - b).abs() <= 1e-3;
         near(lo, from) && near(hi, to)
     };
-    let own = same(bounds(0), left, right) && same(bounds(1), top, bottom);
+    let own = flags & 1 == 0 && same(bounds(0), left, right) && same(bounds(1), top, bottom);
     let point = |i: usize| -> [f64; 2] {
         let [u, v] = stored(i);
         if own {
-            return [u * w, v * h];
+            return [u, v];
         }
         [
             (left + u * (right - left)) * w,
@@ -3569,14 +3602,11 @@ impl Effects<'_> {
     ) -> PrimTree {
         let default_name = sspc
             .child(b"fnam")
-            .and_then(|f| nested_utf8(f.data))
+            .map(|f| pard::text(f.data))
+            .filter(|name| !name.is_empty())
             .unwrap_or_else(|| match_name.to_owned());
         let group = sspc.list_child(b"tdgp");
-        let custom = group
-            .and_then(|g| g.child(b"tdsn"))
-            .and_then(|n| nested_utf8(n.data))
-            .filter(|n| !n.is_empty() && n != "-_0_/-");
-        let display = custom.unwrap_or(default_name);
+        let display = group.and_then(group_name).unwrap_or(default_name);
         let name = unique_name(&sanitize(&display, "effect"), |n| {
             taken.iter().any(|t| t == n)
         });
@@ -3601,7 +3631,7 @@ impl Effects<'_> {
         }
         // What the plug-in keeps besides its parameters: written back as it is.
         if let Some(state) = sspc.child(b"sdat").filter(|s| !s.data.is_empty()) {
-            let state = Value::Bytes(state.data.to_vec());
+            let state = Value::Bytes(state.data.to_vec().into());
             set(&mut spec, bae_model::effect::STATE_ATTR, state);
         }
         let enabled = group
@@ -3727,7 +3757,7 @@ impl Effects<'_> {
         let decode = |d: &[u8]| -> Option<Value> {
             match mn {
                 "ADBE Easy Levels-0002" if !d.starts_with(&LEVELS_DATA) => {
-                    Some(Value::Bytes(d.to_vec()))
+                    Some(Value::Bytes(d.to_vec().into()))
                 }
                 "ADBE Easy Levels2-0002" | "ADBE Easy Levels-0002" => {
                     levels(d).map(|b| Value::FloatList(b.into_iter().flatten().collect()))
@@ -3744,7 +3774,7 @@ impl Effects<'_> {
                             .collect(),
                     )
                 }),
-                _ => Some(Value::Bytes(d.to_vec())),
+                _ => Some(Value::Bytes(d.to_vec().into())),
             }
         };
         let values: Vec<Option<Value>> = blocks.iter().map(|d| decode(d)).collect();
@@ -3781,8 +3811,8 @@ impl Effects<'_> {
             }
             "ADBE MESH WARP-0004" => match mesh_warp::grid(data) {
                 Some(grid) => {
-                    set(spec, "param:0004", Value::Bytes(grid));
-                    set(spec, mesh_warp::AS_READ, Value::Bytes(data.to_vec()));
+                    set(spec, "param:0004", Value::Bytes(grid.into()));
+                    set(spec, mesh_warp::AS_READ, Value::Bytes(data.to_vec().into()));
                 }
                 None => unsupported(report, path, Some(mn), NOT_READ_YET),
             },
@@ -3801,7 +3831,7 @@ impl Effects<'_> {
             // `shown::show`.
             // (Of the obsolete Levels only what starts as the new one's.)
             "ADBE Easy Levels-0002" if !data.starts_with(&LEVELS_DATA) => {
-                set(spec, "param:0002", Value::Bytes(data.to_vec()));
+                set(spec, "param:0002", Value::Bytes(data.to_vec().into()));
             }
             "ADBE Easy Levels2-0002" | "ADBE Easy Levels-0002" => match levels(data) {
                 Some(blocks) => set(
@@ -3831,7 +3861,7 @@ impl Effects<'_> {
             // Another effect's data (an AE plug-in's, such as Mocha AE's
             // tracks) as the plug-in flattened it, for the plug-in.
             _ => match param_key(mn) {
-                Some((_, key)) => set(spec, &key, Value::Bytes(data.to_vec())),
+                Some((_, key)) => set(spec, &key, Value::Bytes(data.to_vec().into())),
                 None => unsupported(report, path, Some(mn), NOT_READ_YET),
             },
         }
@@ -4686,8 +4716,10 @@ impl RawProp<'_> {
                 let e = |o: usize| item.f64(o).unwrap_or(0.0);
                 (
                     v,
-                    vec![ease(interp_in, e(16), e(24))],
-                    vec![ease(interp_out, e(32), e(40))],
+                    // (As in a point's key: at 16 is something else, here how many seconds
+                    // of the layer it is to the next one.)
+                    vec![ease(interp_in, e(24), e(32))],
+                    vec![ease(interp_out, e(40), e(48))],
                     None,
                     None,
                 )

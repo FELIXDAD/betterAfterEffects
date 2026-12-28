@@ -211,7 +211,7 @@ mod tests {
             effect: fx.info.match_name.clone(),
             enabled: true,
             params: vec![
-                (2, Value::Bytes(vec![0; 1024])),
+                (2, Value::Bytes(vec![0; 1024].into())),
                 (3, Value::Float(0.2)),
                 (8, Value::Bool(false)),
             ],
@@ -234,7 +234,11 @@ mod tests {
 
         // Every channel's settings are the new Levels'; other data is not.
         let numbers = Value::FloatList([0., 1., 2., 0., 1.].repeat(5));
-        let of_ae = Value::Bytes([&[0, 0x0f, 0x10, 0xa7, 0, 0, 0, 1][..], &[0; 100]].concat());
+        let of_ae = Value::Bytes(
+            [&[0, 0x0f, 0x10, 0xa7, 0, 0, 0, 1][..], &[0; 100]]
+                .concat()
+                .into(),
+        );
         for data in [numbers, of_ae] {
             let mut instance = instance.clone();
             instance.params[0].1 = data.clone();

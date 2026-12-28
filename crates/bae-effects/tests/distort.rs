@@ -297,7 +297,7 @@ fn editable_mesh_translates_pixels_and_other_warps_dispatch() {
             &gpu,
             F32,
             builtin(name),
-            vec![(id, Value::Bytes(grid.clone()))],
+            vec![(id, Value::Bytes(grid.clone().into()))],
             &pixels,
             rect,
             1.,

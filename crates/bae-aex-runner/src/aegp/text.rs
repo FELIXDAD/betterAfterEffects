@@ -65,9 +65,8 @@ enum Found {
     NotSent,
 }
 
-/// AEGP_GetNewTextOutlines: the text layer's character contours at the
-/// frame, at other times too. A layer BAE sent without them makes
-/// the frame render again with them, as walking its tree does.
+/// AEGP_GetNewTextOutlines: the text layer's character contours at that time. A layer BAE
+/// sent without them makes the frame render again with them, as walking its tree does.
 unsafe extern "C" fn new_outlines(
     layer: ae::AEGP_LayerH,
     time: *const ae::A_Time,
@@ -95,15 +94,26 @@ unsafe extern "C" fn new_outlines(
         Some(s) if s.when.layer.kind != LayerKind::Text => Found::NotText,
         Some(s) if !s.tree.is_sent() => Found::NotSent,
         Some(s) => {
-            if !is_now(&s.when, layer_time, t) {
-                crate::gaps::as_now("a text's outlines");
+            let id = when.layer.id;
+            let nested = frame.nested_around(id);
+            let layers = nested.map_or(&frame.comp[..], |n| &n.layers);
+            let now = contours(s, layers);
+            let changes = || s.entries().iter().any(|e| e.animated) || super::may_move(frame, id);
+            let then = (!is_now(&s.when, layer_time, t) && t.scale > 0 && changes())
+                .then(|| f64::from(t.value) / f64::from(t.scale));
+            match (then, nested.is_some()) {
+                (None, _) => Found::Outlines(now),
+                (Some(_), true) => {
+                    crate::gaps::as_now(WHAT);
+                    Found::Outlines(now)
+                }
+                (Some(seconds), false) => {
+                    let comp = s.when.layer.to_comp(seconds);
+                    let then = frame.then_at(comp, WHAT);
+                    let then = then.and_then(|m| Some(contours(m.slot(id)?, m.layers_around(id))));
+                    Found::Outlines(then.unwrap_or(now))
+                }
             }
-            let place = match s.when.layer.three_d {
-                true => super::places::flat(frame, when.layer.id),
-                false => None,
-            };
-            let place = place.or(s.when.layer.to_world).unwrap_or(IDENTITY);
-            Found::Outlines(placed(&s.text_outlines, &place))
         }
     };
     match found {
@@ -117,6 +127,18 @@ unsafe extern "C" fn new_outlines(
             crate::gaps::refused(ae::A_Err_GENERIC as ae::A_Err)
         }
     }
+}
+
+const WHAT: &str = "a text's outlines";
+
+/// The contours of text layer `s`, one of `layers`, where AE has them.
+fn contours(s: &crate::host::CompSlot, layers: &[crate::host::CompSlot]) -> Vec<MaskPath> {
+    let place = match s.when.layer.three_d {
+        true => super::places::flat(layers, s.when.layer.id),
+        false => None,
+    };
+    let place = place.or(s.when.layer.to_world).unwrap_or(IDENTITY);
+    placed(&s.text_outlines, &place)
 }
 
 /// Contours in a layer's pixels where `place` puts them in the comp: AE has

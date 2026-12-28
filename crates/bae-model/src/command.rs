@@ -17,6 +17,10 @@ use crate::event::StageEvent;
 use crate::ids::AuthorId;
 use crate::stage::{Stage, Transaction};
 
+mod schemas;
+#[doc(hidden)]
+pub use schemas::schema_in;
+
 /// A statically typed command.
 ///
 /// Parameter doc comments become descriptions in the generated JSON Schema, which is
@@ -72,9 +76,14 @@ pub struct CommandInfo {
 /// The JSON Schema of a command's parameters (reads as a [`serde_json::Value`]), made when
 /// somebody first asks: only agents and scripts do, and there are two hundred commands to
 /// register at every start.
+///
+/// A debug build makes it from the parameters' type. What makes them all is 0.7 MiB of code,
+/// so a release build has them as text ([`schemas`]), and a test (`command_schemas` of
+/// `bae-agent`) that the text says what the types do.
 #[derive(Clone)]
 pub struct ParamsSchema {
     value: OnceLock<serde_json::Value>,
+    id: &'static str,
     of: Option<Maker>,
 }
 
@@ -85,10 +94,12 @@ type Maker = (
 );
 
 impl ParamsSchema {
-    fn of<T: JsonSchema>() -> Self {
+    /// Of the command, or the tool of `bae-agent`, `id`, which takes a `T`.
+    pub fn of<T: JsonSchema>(id: &'static str) -> Self {
         Self {
             value: OnceLock::new(),
-            of: Some((T::schema_name, T::json_schema)),
+            id,
+            of: cfg!(debug_assertions).then_some((T::schema_name, T::json_schema)),
         }
     }
 }
@@ -97,6 +108,7 @@ impl From<serde_json::Value> for ParamsSchema {
     fn from(value: serde_json::Value) -> Self {
         Self {
             value: OnceLock::from(value),
+            id: "",
             of: None,
         }
     }
@@ -106,9 +118,12 @@ impl std::ops::Deref for ParamsSchema {
     type Target = serde_json::Value;
 
     fn deref(&self) -> &serde_json::Value {
-        self.value.get_or_init(|| {
-            let (name, of) = self.of.expect("either the schema or what makes it");
-            serde_json::to_value(root_schema(name, of)).expect("schema serializes")
+        self.value.get_or_init(|| match self.of {
+            // (Said here too, so that nothing of `schemars` is left in a release build.)
+            Some((name, of)) if cfg!(debug_assertions) => {
+                serde_json::to_value(root_schema(name, of)).expect("schema serializes")
+            }
+            _ => schemas::given(self.id),
         })
     }
 }
@@ -247,7 +262,7 @@ impl CommandRegistry {
         owner: Option<&str>,
     ) -> Result<(), CommandError> {
         let text = [C::ID, C::TITLE, C::DESCRIPTION];
-        let info = command_info(text, ParamsSchema::of::<C::Params>(), owner);
+        let info = command_info(text, ParamsSchema::of::<C::Params>(C::ID), owner);
         self.register_dyn(Arc::new(Typed { cmd, info }))
     }
 

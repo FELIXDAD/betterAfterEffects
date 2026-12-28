@@ -177,7 +177,17 @@ fn supervised_button_click_dispatches_once_with_disk_id_and_time() {
                         depth: 1,
                         now: time,
                     };
-                    value_control(ui, &mut cx, &mut Nothing, row, None, "Edit", false, caption);
+                    value_control(
+                        ui,
+                        &mut cx,
+                        &mut Nothing,
+                        row,
+                        None,
+                        "Edit",
+                        false,
+                        caption,
+                        None,
+                    );
                 },
             );
             output.textures_delta.clear();

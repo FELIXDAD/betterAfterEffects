@@ -735,6 +735,7 @@ impl Index<'_> {
             base: 24_576,
             start: 0.,
             stretch: 100.,
+            preset: false,
         };
         let size = ([1.; 3], false);
         let none = |_: &str| None;

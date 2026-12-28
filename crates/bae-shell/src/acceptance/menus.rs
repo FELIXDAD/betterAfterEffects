@@ -113,6 +113,8 @@ const BAE_ONLY: &[&str] = &[
     "shell.window.agent_activity",
     "shell.window.agent_proposals",
     "shell.window.workspace.agent",
+    // Help ▸ Report a Problem...
+    "shell.help.report_a_problem",
     // File ▸ Scripts ▸ Open Script Editor... (#763).
     "motion.file.script_editor",
     // File ▸ Collaborate: who and what (a project folder is edited together
@@ -967,6 +969,7 @@ fn walk_screens(h: &mut Ui, mut each: impl FnMut(&str, &Ui)) {
     h.state_mut().invoke(Invocation::new(ids::ABOUT));
     settle(h);
     each("about", h);
+    key(h, Modifiers::NONE, Key::Escape);
     for ws in ["review", "agent"] {
         h.state_mut().invoke(Invocation::with_params(
             ids::SWITCH_WORKSPACE,

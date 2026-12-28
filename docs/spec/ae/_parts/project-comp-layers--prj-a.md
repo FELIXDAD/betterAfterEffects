@@ -925,6 +925,17 @@ Conventions used below: "AE" means the current After Effects release (26.x/27.0,
     nominal_rate = most common frame interval of the stream (fallback: frame_count / duration)
     frame_at(t) = the last frame whose PTS <= t + half_frame_epsilon   (PTS relative to first frame)
   ```
+  - **GIF** has a time for each picture and is not treated so (verified in AE 26.2.1 on macOS, 2026-12-27, about 80 files): every picture is shown equally long.
+    ```
+    seconds   = delay_1 * 0.01 + delay_2 * 0.01 + ...      (added up in double precision)
+    all       = floor(seconds * 100)
+    each      = floor(all / pictures);  0 (no times): 33
+    rate      = 100 / each                                 (6 pictures of 0.1 s: 10 fps; no times: 3.03 fps)
+    frames    = floor(all / each);      without times: the number of pictures
+    ```
+    What the sum lacks to a whole number is lost: 50 pictures of 0.05 s play at 25 fps, 6 of them at 20. When there are more frames than pictures the last one stays. One picture: a still. The loop count in the file does nothing (`loop` is 1); the pixel aspect in it neither (square). Alpha is always there, straight.
+    Pictures are drawn by the GIF standard: a place that is cleared is transparent, whatever background colour the file names; before the first picture with a transparent colour, black is where nothing is.
+    At some rates (0.03, 0.06, 0.07, 0.11, 0.12, 0.15, 0.4 s) AE shows the pictures one or two frames late, so that the first stays longer and the last never comes. BAE shows picture `n` in frame `n`.
 - **Priority:** P1 — very common source today; wrong handling causes A/V drift.
 - **Owner:** bae-media
 - **Notes:** UNVERIFIED: AE version that started detecting VFR and warning about it. Implementation hint: build a PTS index at import (keyframe scan) so random access is O(log n).

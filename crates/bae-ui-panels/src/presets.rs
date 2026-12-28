@@ -1,15 +1,17 @@
 //! Animation presets: effects with their values, the layer properties and styles they set, the
-//! masks, shapes and text animators they add. BAE's own files (`.baepreset`, JSON), After
-//! Effects' (`.ffx`) and the ones that come with BAE; where they are, and what is in them. What
-//! applies them is the craft's.
+//! masks, shapes and text animators they add. After Effects' files (`.ffx`), BAE's older ones
+//! (`.baepreset`, JSON) and the ones that come with BAE; where they are, and what is in them.
+//! What applies and saves them is the craft's.
 
+use std::collections::HashMap;
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 
 use bae_model::ColdSort as _;
-use bae_motion::effect::{PresetEffect, PresetLayerContent, PresetProperty, PresetStyle};
+use bae_motion::effect::PresetEffect;
+use bae_motion::preset::PresetContent;
 use bae_ui::tr;
 use serde::{Deserialize, Serialize};
 
@@ -24,84 +26,78 @@ pub const EXTENSION: &str = "baepreset";
 /// Extension of AE's preset files.
 pub const AE_EXTENSION: &str = "ffx";
 
-/// A preset file.
+/// A preset file of BAE's own, as it wrote them before it saved `.ffx`.
+#[cfg(test)]
 #[derive(Debug, Serialize, Deserialize)]
 pub struct Preset {
     /// `bae-animation-preset`.
     pub format: String,
     pub version: u32,
-    pub effects: Vec<PresetEffect>,
-    /// Layer properties it sets.
-    #[serde(default, skip_serializing_if = "Vec::is_empty")]
-    pub properties: Vec<PresetProperty>,
-    /// Layer styles it turns on.
-    #[serde(default, skip_serializing_if = "Vec::is_empty")]
-    pub styles: Vec<PresetStyle>,
-    /// Masks, shape items and text animators it adds.
-    #[serde(default, skip_serializing_if = "Vec::is_empty")]
-    pub contents: Vec<PresetLayerContent>,
-    /// Parts of an AE preset BAE cannot apply yet, by their names.
-    #[serde(skip)]
-    pub skipped: Vec<String>,
-    /// Its layer properties BAE keeps but does not use yet.
-    #[serde(skip)]
-    pub unused: Vec<String>,
+    #[serde(flatten)]
+    pub content: PresetContent,
+}
+
+#[cfg(test)]
+impl From<PresetContent> for Preset {
+    fn from(content: PresetContent) -> Self {
+        Self {
+            format: "bae-animation-preset".into(),
+            version: 1,
+            content,
+        }
+    }
 }
 
 /// What applying a preset adds to a layer.
 #[derive(Clone, Debug, Default)]
 pub struct Parts {
-    pub effects: Arc<[PresetEffect]>,
-    pub properties: Arc<[PresetProperty]>,
-    pub styles: Arc<[PresetStyle]>,
-    pub contents: Arc<[PresetLayerContent]>,
+    pub content: Arc<PresetContent>,
     /// What to tell when it is applied: that the file is no preset, what of
     /// an AE preset BAE leaves out, what it keeps but does not use.
     pub notes: Arc<[String]>,
 }
 
 impl Parts {
-    /// Nothing to apply.
-    pub fn is_empty(&self) -> bool {
-        self.effects.is_empty()
-            && self.properties.is_empty()
-            && self.styles.is_empty()
-            && self.contents.is_empty()
+    /// Whether effects are all it has.
+    pub fn only_effects(&self) -> bool {
+        let c = &self.content;
+        c.properties.is_empty() && c.styles.is_empty() && c.contents.is_empty()
     }
 }
 
 impl From<Vec<PresetEffect>> for Parts {
     fn from(effects: Vec<PresetEffect>) -> Self {
-        Self {
-            effects: effects.into(),
-            ..Self::default()
+        PresetContent {
+            effects,
+            ..Default::default()
         }
+        .into()
     }
 }
 
-impl From<Preset> for Parts {
-    fn from(p: Preset) -> Self {
+impl From<PresetContent> for Parts {
+    fn from(content: PresetContent) -> Self {
         let note = |what: &str, names: &[String]| {
             (!names.is_empty()).then(|| format!("{} {}", tr(what), names.join(", ")))
         };
-        let notes = [note(SKIPPED, &p.skipped), note(UNUSED, &p.unused)];
+        let notes = [
+            note(SKIPPED, &content.skipped),
+            note(UNUSED, &content.unused),
+        ];
         Self {
             notes: notes.into_iter().flatten().collect(),
-            effects: p.effects.into(),
-            properties: p.properties.into(),
-            styles: p.styles.into(),
-            contents: p.contents.into(),
+            content: content.into(),
         }
     }
 }
 
 /// Whether `path` names a preset file (BAE's or AE's).
-fn is_preset_file(path: &Path) -> bool {
+pub fn is_preset_file(path: &Path) -> bool {
     path.extension()
         .is_some_and(|x| x.eq_ignore_ascii_case(EXTENSION) || x.eq_ignore_ascii_case(AE_EXTENSION))
 }
 
-/// The user's presets folder (AE: User Presets). [`PresetIndex`] lists it.
+/// The user presets folder (AE: User Presets), created on first use.
 pub fn folder(resources: &bae_app::Resources) -> Option<PathBuf> {
     let dirs = resources.get::<bae_platform::AppDirs>()?;
     Some(dirs.data.join("Presets"))
@@ -135,12 +131,53 @@ pub fn list(folder: &Path) -> Vec<(String, String, PathBuf)> {
     }
     let mut out = Vec::new();
     walk(folder, "", 0, &mut out);
-    // By folder, name by name, so what is inside a folder stays together.
-    out.cold_sort_by_cached_key(|(folder, name, _)| {
+    in_order(&mut out);
+    out
+}
+
+/// By folder, name by name, so what is inside a folder stays together.
+fn in_order(presets: &mut [(String, String, PathBuf)]) {
+    presets.cold_sort_by_cached_key(|(folder, name, _)| {
         let folder: Vec<String> = folder.split('/').map(str::to_lowercase).collect();
         (folder, name.to_lowercase())
     });
-    out
+}
+
+/// The effect the preset at `path` is for: the one it has, and nothing else.
+fn effect_of(path: &Path) -> Option<String> {
+    if path.extension()?.eq_ignore_ascii_case(AE_EXTENSION) {
+        // AE's say so at their start: thousands can be listed.
+        let mut head = Vec::new();
+        let file = std::fs::File::open(path).ok()?;
+        std::io::Read::read_to_end(&mut std::io::Read::take(file, 4096), &mut head).ok()?;
+        return bae_interop_ae::aep::ffx_effect(&head);
+    }
+    match read(path)?.effects.as_slice() {
+        [only] => Some(only.match_name.clone()),
+        _ => None,
+    }
+}
+
+/// Whether of a file in a cloud folder (OneDrive, iCloud Drive) only the name
+/// is here: reading any of it fetches all of it.
+fn is_away(meta: &std::fs::Metadata) -> bool {
+    #[cfg(windows)]
+    {
+        use std::os::windows::fs::MetadataExt as _;
+        // FILE_ATTRIBUTE_OFFLINE, _RECALL_ON_OPEN and _RECALL_ON_DATA_ACCESS.
+        meta.file_attributes() & (0x1000 | 0x4_0000 | 0x40_0000) != 0
+    }
+    #[cfg(target_os = "macos")]
+    {
+        use std::os::macos::fs::MetadataExt as _;
+        // SF_DATALESS.
+        meta.st_flags() & 0x4000_0000 != 0
+    }
+    #[cfg(not(any(windows, target_os = "macos")))]
+    {
+        let _ = meta;
+        false
+    }
 }
 
 /// A preset file the panel lists. What it holds is read when it is used:
@@ -150,16 +187,24 @@ pub struct IndexedPreset {
     /// The folder it is in, below the one listed.
     pub folder: String,
     pub name: String,
-    pub path: PathBuf,
+    pub path: Arc<Path>,
     /// The one effect it holds (a preset for that effect's own menu); not
-    /// looked up for After Effects' presets.
+    /// looked up for the presets that come with After Effects, nor for one
+    /// that is only in the cloud, until it is here.
     pub effect: Option<String>,
-    stamp: Option<(std::time::SystemTime, u64)>,
+    /// What a search finds it by, in small letters: its name and the folders it is in.
+    pub find: String,
+    /// When it was changed, its size, and whether it is only in the cloud.
+    stamp: Option<(std::time::SystemTime, u64, bool)>,
 }
 
 impl IndexedPreset {
+    fn found_by(folder: &str, name: &str) -> String {
+        format!("{}\n{}", name.to_lowercase(), folder.to_lowercase())
+    }
+
     pub fn source(&self) -> PresetSource {
-        PresetSource::File(self.path.clone())
+        PresetSource::File(self.path.to_path_buf())
     }
 
     /// What applying it adds.
@@ -170,7 +215,8 @@ impl IndexedPreset {
 
 type PresetList = Arc<[IndexedPreset]>;
 
-/// The presets of the After Effects installed here.
+/// The presets that come with an After Effects, or those of a folder the user
+/// added.
 #[derive(Clone)]
 pub struct AePresets {
     /// "After Effects 2026".
@@ -181,16 +227,21 @@ pub struct AePresets {
 #[derive(Default)]
 struct IndexState {
     entries: PresetList,
-    ae: Option<AePresets>,
+    /// The newest first; of an older one, what the newer do not have.
+    ae: Arc<[AePresets]>,
+    /// The user's own folders in After Effects' documents, of every version.
+    own: Vec<PathBuf>,
     /// After Effects was looked for.
     looked: bool,
     scanned: Option<Instant>,
+    /// How long the last listing took.
+    took: Duration,
     busy: bool,
     refresh_again: bool,
 }
 
-/// Finds the After Effects installed here: its name and its Presets folder.
-pub type FindAe = Box<dyn Fn() -> Option<(String, PathBuf)> + Send + Sync>;
+/// Finds the folders After Effects has presets in, the newest first.
+pub type FindAe = Box<dyn Fn() -> Vec<bae_aex::PresetFolder> + Send + Sync>;
 
 /// The startup worker and all panels share one directory snapshot.
 pub struct PresetIndex {
@@ -208,13 +259,25 @@ impl PresetIndex {
         }
     }
 
-    /// The user's presets.
+    /// The user's presets: BAE's folder and After Effects' User Presets.
     pub fn entries(&self) -> PresetList {
         self.state.lock().unwrap().entries.clone()
     }
 
-    /// After Effects' presets, when it is installed here.
-    pub fn ae(&self) -> Option<AePresets> {
+    /// The user's own folders in After Effects' documents, the newest first.
+    pub fn own_folders(&self) -> Vec<PathBuf> {
+        self.state.lock().unwrap().own.clone()
+    }
+
+    /// Whether the user's presets in the folder of `path` are listed.
+    pub fn lists(&self, path: &Path) -> bool {
+        let own = self.own_folders();
+        let own = own.iter().chain(std::iter::once(&self.folder));
+        is_in(path, own)
+    }
+
+    /// The presets that come with every After Effects installed here.
+    pub fn ae(&self) -> Arc<[AePresets]> {
         self.state.lock().unwrap().ae.clone()
     }
 
@@ -231,7 +294,7 @@ impl PresetIndex {
         if !force
             && state
                 .scanned
-                .is_some_and(|t| t.elapsed() < Duration::from_secs(2))
+                .is_some_and(|t| t.elapsed() < Duration::from_secs(2).max(state.took * 20))
         {
             return false;
         }
@@ -239,68 +302,91 @@ impl PresetIndex {
         true
     }
 
-    /// Lists both folders again (on the caller's thread).
+    /// Lists the folders again (on the caller's thread).
     pub fn scan(&self) {
         loop {
-            let previous = self.entries();
-            let entries = list(&self.folder)
-                .into_iter()
-                .filter_map(|(folder, name, path)| {
-                    let stamp = std::fs::metadata(&path)
-                        .ok()
-                        .and_then(|m| Some((m.modified().ok()?, m.len())));
-                    if stamp.is_some()
-                        && let Some(entry) =
-                            previous.iter().find(|e| e.path == path && e.stamp == stamp)
-                    {
-                        return Some(entry.clone());
-                    }
-                    let effect = match read(&path)?.effects.as_slice() {
-                        [only] => Some(only.match_name.clone()),
-                        _ => None,
-                    };
-                    Some(IndexedPreset {
-                        folder,
-                        name,
-                        path,
-                        effect,
-                        stamp,
-                    })
-                })
-                .collect();
-            {
-                let mut state = self.state.lock().unwrap();
-                state.entries = entries;
-                state.scanned = Some(Instant::now());
-            }
+            let begun = Instant::now();
+            self.scan_users();
             bae_gpu::warm_up::request_redraw();
-            // After Effects' folder is only listed, never written to, and
-            // once: it does not change while BAE runs. (After the user's own:
-            // one that was added may be on a server that is away.)
             let looked = std::mem::replace(&mut self.state.lock().unwrap().looked, true);
             if !looked {
-                let found = (self.find_ae)().map(|(app, folder)| AePresets {
-                    app,
-                    entries: list(&folder)
+                // (A folder that was added may be on a server that is away.)
+                let found = (self.find_ae)();
+                let own = found.iter().filter(|f| f.own).map(|f| f.path.clone());
+                self.state.lock().unwrap().own = own.collect();
+                self.scan_users();
+                bae_gpu::warm_up::request_redraw();
+                // What comes with After Effects is only listed, never written
+                // to, and once: it does not change while BAE runs.
+                let mut seen = std::collections::HashSet::new();
+                let mut ae = Vec::new();
+                for folder in found.into_iter().filter(|f| !f.own) {
+                    let mut presets = list(&folder.path);
+                    presets.retain(|(folder, name, _)| seen.insert((folder.clone(), name.clone())));
+                    let entries = presets
                         .into_iter()
                         .map(|(folder, name, path)| IndexedPreset {
+                            find: IndexedPreset::found_by(&folder, &name),
                             folder,
                             name,
-                            path,
+                            path: path.into(),
                             effect: None,
                             stamp: None,
-                        })
-                        .collect(),
-                });
-                self.state.lock().unwrap().ae = found;
+                        });
+                    let entries: PresetList = entries.collect();
+                    if !entries.is_empty() {
+                        let app = folder.app;
+                        ae.push(AePresets { app, entries });
+                    }
+                }
+                self.state.lock().unwrap().ae = ae.into();
             }
             let mut state = self.state.lock().unwrap();
+            state.took = begun.elapsed();
+            state.scanned = Some(Instant::now());
             if !std::mem::take(&mut state.refresh_again) {
                 state.busy = false;
                 break;
             }
         }
         bae_gpu::warm_up::request_redraw();
+    }
+
+    /// Lists the user's own presets again: BAE's folder, then After Effects'
+    /// of every version. One that is in several (After Effects copies them to
+    /// a newer version) is listed once.
+    fn scan_users(&self) {
+        let previous = self.entries();
+        let own = self.state.lock().unwrap().own.clone();
+        let mut presets = list(&self.folder);
+        presets.extend(own.iter().flat_map(|folder| list(folder)));
+        let mut seen = std::collections::HashSet::new();
+        presets.retain(|(folder, name, path)| {
+            let kind = path.extension().map(|x| x.to_ascii_lowercase());
+            seen.insert((folder.clone(), name.clone(), kind))
+        });
+        in_order(&mut presets);
+        let known: HashMap<&Path, &IndexedPreset> =
+            previous.iter().map(|e| (&*e.path, e)).collect();
+        let entries = presets.into_iter().map(|(folder, name, path)| {
+            let meta = std::fs::metadata(&path).ok();
+            let away = meta.as_ref().is_some_and(is_away);
+            let stamp = meta.and_then(|m| Some((m.modified().ok()?, m.len(), away)));
+            if stamp.is_some()
+                && let Some(entry) = known.get(path.as_path()).filter(|e| e.stamp == stamp)
+            {
+                return (*entry).clone();
+            }
+            IndexedPreset {
+                find: IndexedPreset::found_by(&folder, &name),
+                folder,
+                name,
+                effect: if away { None } else { effect_of(&path) },
+                path: path.into(),
+                stamp,
+            }
+        });
+        self.state.lock().unwrap().entries = entries.collect();
     }
 
     pub fn refresh(self: &Arc<Self>, force: bool) {
@@ -346,20 +432,9 @@ pub fn register_preset_index(app: &mut bae_app::App, directory: PathBuf, find_ae
 }
 
 /// Reads a preset file (BAE's, or AE's `.ffx`).
-pub fn read(path: &Path) -> Option<Preset> {
+pub fn read(path: &Path) -> Option<PresetContent> {
     let bytes = std::fs::read(path).ok()?;
-    let content =
-        bae_motion::preset::read_preset(&bytes, &|m| crate::effects::definition(m)).ok()?;
-    Some(Preset {
-        format: "bae-animation-preset".into(),
-        version: 1,
-        effects: content.effects,
-        properties: content.properties,
-        styles: content.styles,
-        contents: content.contents,
-        unused: content.unused,
-        skipped: content.skipped,
-    })
+    bae_motion::preset::read_preset(&bytes, &|m| crate::effects::definition(m)).ok()
 }
 
 /// Where an applied preset came from: its file, or BAE's built-in preset of
@@ -480,6 +555,15 @@ const SKIPPED: &str = "BAE cannot apply these parts of the preset yet, so they w
 /// The alert listing what an AE preset sets that BAE keeps but does not use.
 const UNUSED: &str = "BAE keeps these settings of the preset but does not use them yet:";
 
+/// Whether `path` is in one of `folders`.
+pub(super) fn is_in<'f>(path: &Path, mut folders: impl Iterator<Item = &'f PathBuf>) -> bool {
+    let real = |p: &Path| p.canonicalize().unwrap_or_else(|_| p.to_owned());
+    let path = real(path);
+    folders.any(|f| path.starts_with(real(f)))
+}
+
+/// Chinese for saving (AE 26).
+
 /// Chinese of this module, and of the presets that come with BAE.
 pub fn register_text() {
     bae_ui::i18n::register(ZH);
@@ -500,11 +584,30 @@ const ZH: &[(&str, &str)] = &[
 mod tests {
     use super::*;
 
+    /// A preset OneDrive has not fetched is listed without being read (which
+    /// would fetch it), and read once it is here.
+    #[cfg(windows)]
+    #[test]
+    fn a_file_only_in_the_cloud_is_listed_and_not_read() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("Blur.ffx");
+        let sample = "/../bae-interop-ae/tests/ffx/paint.ffx";
+        std::fs::copy(format!("{}{sample}", env!("CARGO_MANIFEST_DIR")), &path).unwrap();
+        let index = PresetIndex::new(dir.path().to_owned(), Box::new(Vec::new));
+        let effect = |offline: &str| {
+            let mut attrib = std::process::Command::new("attrib");
+            assert!(attrib.arg(offline).arg(&path).status().unwrap().success());
+            index.scan();
+            index.entries()[0].effect.clone()
+        };
+        assert_eq!(effect("-O").as_deref(), Some("ADBE Paint"));
+        assert_eq!(effect("+O"), None);
+        assert_eq!(effect("-O").as_deref(), Some("ADBE Paint"));
+    }
+
     #[test]
     fn presets_round_trip_through_files() {
-        let preset = Preset {
-            format: "bae-animation-preset".into(),
-            version: 1,
+        let preset: Preset = PresetContent {
             effects: vec![PresetEffect {
                 match_name: "ADBE Gaussian Blur 2".into(),
                 values: [("param:1".to_owned(), bae_model::Value::Float(25.0))]
@@ -512,12 +615,9 @@ mod tests {
                     .collect(),
                 ..Default::default()
             }],
-            properties: Vec::new(),
-            styles: Vec::new(),
-            contents: Vec::new(),
-            skipped: Vec::new(),
-            unused: Vec::new(),
-        };
+            ..Default::default()
+        }
+        .into();
         let dir = std::env::temp_dir().join(format!("bae-presets-{}", std::process::id()));
         std::fs::create_dir_all(&dir).unwrap();
         let path = dir.join(format!("Blur.{EXTENSION}"));

@@ -1,5 +1,8 @@
 use bae_anim::glam::DVec3;
-use bae_interop_psd::{format::PsdFile, import::describe};
+use bae_interop_psd::{
+    format::PsdFile,
+    import::{Document, Was, describe},
+};
 use bae_model::{
     AuthorId, CommandRegistry, PrimPath, Stage, Value,
     effect::param_attr,
@@ -42,12 +45,10 @@ fn reload_reuses_the_asset_when_the_source_layer_moves_or_changes_name() {
     let base = leaf.iter_mut().find(|l| l.key == key).unwrap();
     base.name = "Renamed".into();
     base.styles.clear();
-    assert_eq!(doc.replacement(key, Some("Base")), Some(key));
-    assert_eq!(
-        doc.replacement(LayerKey::Index(99), Some("Renamed")),
-        Some(key)
-    );
-    assert_eq!(doc.replacement(LayerKey::Id(99), Some("Missing")), None);
+    let found = |doc: &Document, key, name| doc.replacement(&Was::new(key, Some(name)));
+    assert_eq!(found(&doc, key, "Base"), Some(key));
+    assert_eq!(found(&doc, LayerKey::Index(99), "Renamed"), Some(key));
+    assert_eq!(found(&doc, LayerKey::Id(99), "Missing"), None);
     params["document"] = json!(doc);
     params["replace"] = json!(item);
     params["keep_name"] = json!(true);

@@ -84,7 +84,7 @@ impl Problem {
     pub fn sentence(&self) -> String {
         match self {
             Problem::NoConnection(why) => {
-                tr("There is no connection: neither GitHub nor rimlight.studio answers. ({why})")
+                tr("BAE cannot reach GitHub, where its new versions are. ({why})")
                     .replace("{why}", why)
             }
             Problem::NoRelease => tr("The download page did not say which version is the newest.").into(),
@@ -123,8 +123,8 @@ pub(crate) const ZH: &[(&str, &str)] = &[
         "另一个 BAE 正在下载这一版。",
     ),
     (
-        "There is no connection: neither GitHub nor rimlight.studio answers. ({why})",
-        "连不上网：GitHub 和 rimlight.studio 都没有回答。（{why}）",
+        "BAE cannot reach GitHub, where its new versions are. ({why})",
+        "连不上 GitHub，新版本在那里。（{why}）",
     ),
     (
         "The download page did not say which version is the newest.",

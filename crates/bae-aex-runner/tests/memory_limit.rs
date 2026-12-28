@@ -67,7 +67,16 @@ fn a_process_that_takes_ever_more_is_stopped(plugin: &Path) {
         let values = [ParamValue::Int(megabytes as i32)];
         let input = vec![7; 2 * Depth::Eight.row_bytes(4)];
         let context = FrameContext::default();
-        let drawn = runner.render(1, at, &values, frame(), &input, &[], &[], &context);
+        let drawn = runner.render(
+            1,
+            at,
+            &values,
+            frame(),
+            &input,
+            &[],
+            &Default::default(),
+            &context,
+        );
         drawn.map(<[u8]>::to_vec)
     };
     let mut runner = start();

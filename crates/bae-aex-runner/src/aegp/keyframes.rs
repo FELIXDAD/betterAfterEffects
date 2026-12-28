@@ -40,6 +40,16 @@ unsafe extern "C" fn count(h: Stream, out: *mut ae::A_long) -> ae::A_Err {
     let Some(out) = (unsafe { fresh(out) }) else {
         return bad();
     };
+    // SAFETY: the plug-in's stream, in a command or idle hook.
+    if let Some(marks) = unsafe { streams::marks(h) } {
+        return match marks {
+            Ok(m) => {
+                *out = m.markers.len() as ae::A_long;
+                ok()
+            }
+            Err(e) => e,
+        };
+    }
     // SAFETY: the plug-in's stream, in a command.
     if let Some((frame, index)) = unsafe { parameter(h) } {
         let none = [
@@ -111,6 +121,34 @@ unsafe fn layer_key<'a>(h: Stream, at: Index) -> Option<Result<LayerKey<'a>, ae:
 
 type LayerKey<'a> = (streams::Keyed<'a>, f64, &'a bae_model::Keyframe);
 
+/// Marker `at` of marker stream `h`, and when it is in `mode`. `None`: another stream.
+///
+/// # Safety
+/// `h` is a live stream of the plug-in's, in a command or idle hook.
+unsafe fn mark(
+    h: Stream,
+    at: Index,
+    mode: ae::AEGP_LTimeMode,
+) -> Option<Result<(ae::A_Time, bae_aex_host::ipc::Marker), ae::A_Err>> {
+    // SAFETY: as the caller accepts.
+    let mut marks = match unsafe { streams::marks(h) }? {
+        Ok(marks) => marks,
+        Err(e) => return Some(Err(e)),
+    };
+    let at = usize::try_from(at)
+        .ok()
+        .filter(|i| *i < marks.markers.len());
+    Some(
+        at.map(|i| {
+            (
+                marks.time(&marks.markers[i], mode),
+                marks.markers.swap_remove(i),
+            )
+        })
+        .ok_or_else(bad),
+    )
+}
+
 /// AEGP_GetKeyframeTime.
 unsafe extern "C" fn time(
     h: Stream,
@@ -118,6 +156,18 @@ unsafe extern "C" fn time(
     mode: ae::AEGP_LTimeMode,
     out: *mut ae::A_Time,
 ) -> ae::A_Err {
+    // SAFETY: the plug-in's stream, in a command or idle hook.
+    if let Some(found) = unsafe { mark(h, at, mode) } {
+        // SAFETY: the plug-in's out value.
+        return match (found, unsafe { fresh(out) }) {
+            (Ok((t, _)), Some(out)) => {
+                *out = t;
+                ok()
+            }
+            (Err(e), _) => e,
+            _ => bad(),
+        };
+    }
     // SAFETY: the plug-in's stream, in a command.
     if let Some(found) = unsafe { layer_key(h, at) } {
         // SAFETY: the plug-in's out value.
@@ -154,12 +204,29 @@ unsafe extern "C" fn value(
     at: Index,
     out: *mut ae::AEGP_StreamValue2,
 ) -> ae::A_Err {
+    // SAFETY: the plug-in's stream, in a command or idle hook.
+    if let Some(found) = unsafe { mark(h, at, ae::AEGP_LTimeMode_CompTime as _) } {
+        // SAFETY: the plug-in's out value.
+        return match (found, unsafe { out.as_mut() }) {
+            (Ok((_, m)), Some(out)) => {
+                *out = ae::AEGP_StreamValue2 {
+                    streamH: h,
+                    val: ae::AEGP_StreamVal2 {
+                        markerP: super::markers::new_marker(m),
+                    },
+                };
+                ok()
+            }
+            (Err(e), _) => e,
+            _ => bad(),
+        };
+    }
     // SAFETY: the plug-in's stream, in a command.
     if let Some(found) = unsafe { layer_key(h, at) } {
         // SAFETY: the plug-in's out value.
         return match (found, unsafe { out.as_mut() }) {
             (Ok((of, _, k)), Some(out)) => match bae_aex_host::ipc::stream_numbers(&k.value) {
-                Some(v) if of.which != ae::AEGP_LayerStream_MARKER as i32 => {
+                Some(v) => {
                     *out = ae::AEGP_StreamValue2 {
                         streamH: h,
                         val: streams::layer_value(of.which, &v),
@@ -167,7 +234,7 @@ unsafe extern "C" fn value(
                     ok()
                 }
                 // SAFETY: called in a command.
-                _ => unsafe { running() }.map_or_else(bad, |c| unsupported(c, "a marker")),
+                None => unsafe { running() }.map_or_else(bad, |c| unsupported(c, "that value")),
             },
             (Err(e), _) => e,
             _ => bad(),
@@ -194,6 +261,7 @@ unsafe fn kind_of(h: Stream) -> Option<ae::AEGP_StreamType> {
     // SAFETY: as the caller accepts.
     match unsafe { streams::stream(h) }? {
         StreamRef::Layer { which, .. } => Some(streams::layer_stream_type(which)),
+        StreamRef::CompMarkers { .. } => Some(ae::AEGP_StreamType_MARKER as _),
         // SAFETY: as above.
         _ => unsafe { parameter(h) }.map(|(f, i)| streams::param_stream_type(&f.defs[i])),
     }
@@ -410,6 +478,14 @@ mod tests {
                 assert_eq!(frame.layers_wanted.take(), Some(LayerDetail::Keys));
             }
             let at = |t, v: [f64; 3]| (Time::from_seconds(t), Keyframe::linear(Value::Vec3(v)));
+            let mark = |t| {
+                let marker = bae_aex_host::ipc::Marker {
+                    time: Time::from_seconds(t),
+                    ..Default::default()
+                };
+                let text = serde_json::to_string(&marker).unwrap();
+                (marker.time, Keyframe::linear(Value::String(text)))
+            };
             let layer_starts = 2.0;
             let slot = &mut frame.comp[0];
             slot.when.layer.start = layer_starts;
@@ -420,7 +496,7 @@ mod tests {
             };
             let markers = StreamKeys {
                 which: 6,
-                keys: vec![at(0.3, [0.0; 3]), at(0.8, [0.0; 3]), at(1.3, [0.0; 3])],
+                keys: [0.3, 0.8, 1.3].map(mark).to_vec(),
                 spatial: false,
             };
             let keys = Arc::from([place_keys, markers]);

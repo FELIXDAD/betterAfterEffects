@@ -588,16 +588,33 @@ impl AvSource {
             )
         };
 
-        let rate = rate_from(min_duration, nominal)
-            .ok_or_else(|| MediaError::decode(path, "video track without a frame rate"))?;
+        // SAFETY: AVURLAsset property.
+        let fragments = unsafe { asset.canContainFragments() }
+            .then(|| crate::mp4::fragments(path, &crate::mp4::read_moov(path)?))
+            .flatten();
+        let rate = match fragments {
+            Some(fragments) => frame_rate_from_f64(fragments.rate()),
+            None => rate_from(min_duration, nominal),
+        };
+        let rate =
+            rate.ok_or_else(|| MediaError::decode(path, "video track without a frame rate"))?;
         let start_flicks = cmtime_to_flicks(time_range.start).unwrap_or(0);
         let duration_flicks = cmtime_to_flicks(time_range.duration).unwrap_or(0);
+        // The movie begins with its first picture, not with the wait for it (an empty edit),
+        // as in After Effects.
+        let first = first_shown(&track).unwrap_or(start_flicks);
+        let duration_flicks = duration_flicks - (first - start_flicks).clamp(0, duration_flicks);
+        // In fragments the first picture waits for the sound's encoder: the others are
+        // counted from there.
+        let wait = fragments.map_or(0, |f| f.wait(Time::FLICKS_PER_SECOND));
+        let (start_flicks, duration_flicks) = (first + wait, duration_flicks - wait);
         // Round to whole frames: the last sample's duration may be a hair short.
         let frame_count = rate
             .time_to_frame(Time::from_flicks(
                 duration_flicks + rate.frame_duration().flicks() / 2,
             ))
             .max(0) as u64;
+        let frame_count = fragments.map_or(frame_count, |f| f.samples);
 
         let mut video = VideoInfo {
             width: dims.width.max(0) as u32,
@@ -1540,6 +1557,16 @@ fn rgb_color(file: &ColorInfo) -> ColorInfo {
         matrix: MatrixCoefficients::Identity,
         range: ColorRange::Full,
         ..file.clone()
+    }
+}
+
+/// When a track begins in its movie, after the wait for it (an empty edit), in flicks.
+fn first_shown(track: &AVAssetTrack) -> Option<i64> {
+    // SAFETY: AVAssetTrack and segment properties.
+    unsafe {
+        let segments = track.segments();
+        let shown = segments.iter().find(|segment| !segment.isEmpty());
+        shown.and_then(|segment| cmtime_to_flicks(segment.timeMapping().target.start))
     }
 }
 

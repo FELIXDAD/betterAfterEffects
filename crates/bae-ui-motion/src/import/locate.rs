@@ -4,6 +4,7 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, mpsc};
 use std::time::Duration;
 
+use bae_media::SequenceMode;
 use bae_model::{AssetFile, PrimPath, UNDO_GROUP, UndoGroup};
 use bae_package::{AssetLocator, RelinkPlan};
 use bae_ui::{PanelContext, files::ProjectFile, tr};
@@ -16,6 +17,7 @@ pub(crate) struct Pending {
     project: Option<PathBuf>,
     item: PrimPath,
     chosen: PathBuf,
+    mode: SequenceMode,
 }
 
 impl Drop for Pending {
@@ -28,7 +30,12 @@ fn project(cx: &PanelContext<'_>) -> Option<PathBuf> {
     cx.resources.get::<ProjectFile>().and_then(ProjectFile::get)
 }
 
-pub(super) fn start(cx: &PanelContext<'_>, item: &PrimPath, chosen: &Path) -> bool {
+pub(super) fn start(
+    cx: &PanelContext<'_>,
+    item: &PrimPath,
+    chosen: &Path,
+    mode: SequenceMode,
+) -> bool {
     let Some(view) = cx.stage.prim(item) else {
         return false;
     };
@@ -39,10 +46,11 @@ pub(super) fn start(cx: &PanelContext<'_>, item: &PrimPath, chosen: &Path) -> bo
     let sequence = view.value("kind").and_then(|v| v.as_str()) == Some("sequence");
     // Only the same file (a frame of the same series) relinks. Another one
     // replaces the footage, and where that is missing, the rest that moved
-    // along with it is still looked for.
+    // along with it is still looked for. (One frame of the series, wanted
+    // alone, is another file.)
     let same = if sequence {
         let pattern = view.value("sequence:pattern").and_then(|v| v.as_str());
-        bae_package::resolve::same_series(name, chosen, pattern)
+        mode != SequenceMode::Single && bae_package::resolve::same_series(name, chosen, pattern)
     } else {
         chosen
             .file_name()
@@ -64,6 +72,7 @@ pub(super) fn start(cx: &PanelContext<'_>, item: &PrimPath, chosen: &Path) -> bo
         project: saved.clone(),
         item: item.clone(),
         chosen: chosen.to_owned(),
+        mode,
     };
     let item = item.clone();
     let chosen = chosen.to_owned();
@@ -126,6 +135,10 @@ pub(super) fn start(cx: &PanelContext<'_>, item: &PrimPath, chosen: &Path) -> bo
     true
 }
 
+fn replace(cx: &mut PanelContext<'_>, job: &Pending, group: Option<UndoGroup>) {
+    super::replace_individual(cx, job.item.clone(), job.chosen.clone(), job.mode, group);
+}
+
 pub(crate) fn poll(ctx: &egui::Context, cx: &mut PanelContext<'_>) -> bool {
     let session = crate::common::session(cx.resources);
     let mut state = session.lock();
@@ -154,7 +167,7 @@ pub(crate) fn poll(ctx: &egui::Context, cx: &mut PanelContext<'_>) -> bool {
     let job = state.locating.take().unwrap();
     drop(state);
     match result {
-        Ok(None) => super::replace_individual(cx, job.item.clone(), job.chosen.clone(), None),
+        Ok(None) => replace(cx, &job, None),
         Ok(Some(plan)) => {
             for relink in &plan.relinks {
                 super::auto_reload::invalidate(cx.resources, &relink.file.original);
@@ -170,7 +183,7 @@ pub(crate) fn poll(ctx: &egui::Context, cx: &mut PanelContext<'_>) -> bool {
                 cx.invoke_with("asset.set_files", params);
             }
             if plan.replaced {
-                super::replace_individual(cx, job.item.clone(), job.chosen.clone(), group);
+                replace(cx, &job, group);
             }
             // (Another file chosen for the only one there was, or for one of
             // several that have nothing to do with each other.)

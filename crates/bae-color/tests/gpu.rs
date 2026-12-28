@@ -8,9 +8,9 @@ use bae_color::{
     ColorOp, ColorSpace, ColorTransform, GpuSnippet, Interpolation, Lut1d, Lut3d, LutDimension,
     TransferFunction, builtin,
 };
+use bae_gpu::BufferInit as _;
 use bae_gpu::GpuContext;
 use bae_gpu::wgpu;
-use wgpu::util::DeviceExt;
 
 fn context() -> Option<Arc<GpuContext>> {
     bae_gpu::testing::shared_context()
@@ -131,12 +131,12 @@ fn run(ctx: &GpuContext, snippet: &GpuSnippet, input: &[[f32; 4]], premul: bool)
         .flat_map(|v| v.to_le_bytes())
         .collect();
     let size = bytes.len() as u64;
-    let params = dev.create_buffer_init(&wgpu::util::BufferInitDescriptor {
+    let params = dev.buffer_init(&wgpu::util::BufferInitDescriptor {
         label: None,
         contents: &snippet.params_bytes(),
         usage: wgpu::BufferUsages::UNIFORM,
     });
-    let inp = dev.create_buffer_init(&wgpu::util::BufferInitDescriptor {
+    let inp = dev.buffer_init(&wgpu::util::BufferInitDescriptor {
         label: None,
         contents: &bytes,
         usage: wgpu::BufferUsages::STORAGE,

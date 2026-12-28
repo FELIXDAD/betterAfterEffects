@@ -936,7 +936,7 @@
     | DPX / Cineon | .dpx, .cin | converted to project depth; Cineon log settings in Interpret Footage | — | P1 | own reader (10-bit packed) |
     | Targa | .tga, .vda, .icb, .vst | 8 bpc | per header | P2 | `image` crate |
     | BMP | .bmp, .rle, .dib | 8 bpc | — | P2 | `image` crate |
-    | GIF (still / first frame) | .gif | 8 bpc | index transparency | P2 | `gif` crate; animated GIF see AE-UI-649 |
+    | GIF (still) | .gif | 8 bpc | index transparency | P2 | bae-media `gif`; animated GIF see AE-UI-649 |
     | Radiance HDR | .hdr, .rgbe, .xyze | 32 bpc | — | P2 | `image` crate |
     | SGI | .sgi, .bw, .rgb | 16 bpc | — | P2 | — (not planned) |
     | IFF (Maya) | .iff, .tdi | 8/16 bpc | — | P2 | — (not planned) |
@@ -983,7 +983,7 @@
   | 3GPP | .3gp, .3g2, .amc | import | P2 | system frameworks |
   | AVI (Video for Windows) | .avi | import & export (export Windows only per Adobe page) | P2 | pure-Rust RIFF demuxer for uncompressed/MJPEG; else FFmpeg plugin |
   | Windows Media | .wmv, .wma, .asf, .asx | import, Windows only | P2 | Media Foundation (Windows only) |
-  | Animated GIF | .gif | import | P1 | `gif` crate (frame delays → variable rate footage conformed to the GIF's base rate, UNVERIFIED for AE) |
+  | Animated GIF | .gif | import | P1 | bae-media `gif`; every picture equally long, AE-PRJ-063 |
   | DV stream | .dv | import & export | — | not planned |
   | Flash SWF / FLV / F4V | .swf, .flv, .f4v | import (SWF with alpha, no interactivity) | — | not planned |
   | Open Media Framework | .omf | import & export, Windows only | — | not planned |

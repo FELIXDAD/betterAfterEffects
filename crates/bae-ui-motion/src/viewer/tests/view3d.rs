@@ -393,7 +393,12 @@ fn camera_tools_move_the_default_view_or_the_camera_layer() {
         let v = s.views3d.get(&h.comp).cloned().unwrap_or_default();
         (
             v.current,
-            v.view_camera(v.current, bae_anim::glam::DVec2::new(640.0, 360.0), 1.0),
+            v.view_camera(
+                v.current,
+                bae_anim::glam::DVec2::new(640.0, 360.0),
+                1.0,
+                None,
+            ),
         )
     };
     // No camera layer: Pan Under Cursor switches to Default and pans it (z = 0

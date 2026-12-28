@@ -1,4 +1,6 @@
-use bae_interop_psd::{bounds, decode, format::PsdFile, layer_key, resolve};
+use bae_interop_psd::{
+    Samples, bounds, decode, decode_as_saved, decode_shown, format::PsdFile, layer_key, resolve,
+};
 use bae_model::psd::{LayerImage, LayerKey, PixelMask};
 
 #[test]
@@ -60,5 +62,75 @@ fn layer_precision_alpha_and_bounds_survive_both_containers() {
             assert!((got - want).abs() < 0.0001, "{:?}", merged.rgba[1]);
         }
         assert!(resolve(&file, LayerKey::Id(12)).is_err());
+    }
+}
+
+/// What is handed on in the samples of the file is what the floats say, and only that which is
+/// worked out of several samples comes as floats.
+#[test]
+fn pictures_come_as_they_were_saved() {
+    let files: [(&[u8], &[u32]); 3] = [
+        (include_bytes!("fixtures/art.psd"), &[2, 4]),
+        (include_bytes!("fixtures/ink16.psd"), &[37]),
+        (include_bytes!("fixtures/ink32.psb"), &[37]),
+    ];
+    let mut kinds = Vec::new();
+    for (bytes, layers) in files {
+        let file = PsdFile::from_bytes(bytes).unwrap();
+        let mut selections = vec![None];
+        for id in layers {
+            for canvas in [false, true] {
+                for mask in [PixelMask::AsSaved, PixelMask::Disabled] {
+                    let key = LayerKey::Id(*id);
+                    selections.push(Some(LayerImage { key, canvas, mask }));
+                }
+            }
+        }
+        for selection in selections {
+            let floats = decode(&file, selection).unwrap();
+            let saved = decode_as_saved(&file, selection).unwrap();
+            assert_eq!([saved.width, saved.height], [floats.width, floats.height]);
+            let (kind, same) = match &saved.rgba {
+                Samples::Eight(px) => {
+                    let as_float = px.iter().map(|p| p.map(|v| f32::from(v) / 255.));
+                    (8, as_float.eq(floats.rgba.iter().copied()))
+                }
+                Samples::Sixteen(px) => {
+                    let as_float = |v| f32::from(u16::from_ne_bytes(v)) / 65535.;
+                    let as_float = px.iter().map(|p| p.map(as_float));
+                    (16, as_float.eq(floats.rgba.iter().copied()))
+                }
+                Samples::Floats(px) => (32, *px == floats.rgba),
+            };
+            assert!(same, "{selection:?} in {kind} bits");
+            kinds.push(kind);
+            // The part where the layer is has all that is on the canvas.
+            {
+                let (part, [x, y]) = decode_shown(&file, selection).unwrap();
+                let bytes = |rgba: &Samples| -> Vec<Vec<u8>> {
+                    match rgba {
+                        Samples::Eight(px) => px.iter().map(|p| p.to_vec()).collect(),
+                        Samples::Sixteen(px) => px.iter().map(|p| p.concat()).collect(),
+                        Samples::Floats(px) => {
+                            let bytes = |p: &[f32; 4]| p.map(f32::to_ne_bytes).concat();
+                            px.iter().map(bytes).collect()
+                        }
+                    }
+                };
+                let (all, part_of) = (bytes(&saved.rgba), bytes(&part.rgba));
+                for (i, pixel) in all.iter().enumerate() {
+                    let at = [i as u32 % saved.width, i as u32 / saved.width];
+                    let within = at[0].checked_sub(x).filter(|x| *x < part.width);
+                    let below = at[1].checked_sub(y).filter(|y| *y < part.height);
+                    match within.zip(below) {
+                        Some((x, y)) => assert_eq!(&part_of[(y * part.width + x) as usize], pixel),
+                        None => assert!(pixel.iter().all(|b| *b == 0), "left out at {at:?}"),
+                    }
+                }
+            }
+        }
+    }
+    for kind in [8, 16, 32] {
+        assert!(kinds.contains(&kind), "none in {kind} bits: {kinds:?}");
     }
 }

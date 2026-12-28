@@ -19,7 +19,7 @@ use std::io::{Read, Write};
 use bae_model::{EffectDef, EffectParamDef, ParamFlags, ParamKind, Value};
 use flate2::write::DeflateEncoder;
 
-use super::{Chunk, Fields, nested_utf8, parse_chunks};
+use super::{Chunk, Fields, nested_utf8, old_text, parse_chunks};
 use crate::names;
 use bae_model::effect::OWN_LAYER;
 
@@ -83,9 +83,27 @@ pub(super) fn definition(match_name: &str, sspc: &Chunk<'_>) -> Option<EffectDef
         .map(|f| text(f.data))
         .filter(|n| !n.is_empty())
         .unwrap_or_else(|| match_name.to_owned());
-    let params: Vec<EffectParamDef> = entries(part)
+    let entries = entries(part);
+    // AE on Windows has the names in the computer's own characters, on a Mac
+    // in UTF-8. (One alone may be read as either: 摇 in GBK is Ҡ.)
+    let mut names = entries
+        .iter()
+        .filter_map(|(_, pard, _)| name_of(pard.as_ref()?));
+    let own_characters = names.any(|name| !is_utf8(name));
+    let params: Vec<EffectParamDef> = entries
         .into_iter()
-        .filter_map(|(mn, pard, pdnm)| param(&mn, pard?, pdnm.as_deref()))
+        .filter_map(|(mn, pard, pdnm)| {
+            let pard = pard?;
+            let mut p = param(&mn, pard, pdnm.as_deref())?;
+            if own_characters && let Some(name) = name_of(pard) {
+                // (The field's end may cut a character in two.)
+                let whole = &name[..name.len().min(NAME - 1)];
+                p.name = old_text::from_gbk(name)
+                    .or_else(|| old_text::from_gbk(whole).filter(|_| name.len() == NAME))
+                    .unwrap_or_else(|| old_text::decoded(name));
+            }
+            Some(p)
+        })
         .collect();
     Some(EffectDef {
         match_name: match_name.to_owned(),
@@ -98,6 +116,24 @@ pub(super) fn definition(match_name: &str, sspc: &Chunk<'_>) -> Option<EffectDef
         gpu: false,
     })
 }
+
+/// The bytes of a parameter's name in its `pard`; `None`: it has none.
+fn name_of(pard: &[u8]) -> Option<&[u8]> {
+    let field = pard.get(16..48.min(pard.len()))?;
+    let name = field.split(|b| *b == 0).next()?;
+    (!name.is_empty()).then_some(name)
+}
+
+/// Whether `name` is UTF-8, but for a last character the field's end cuts.
+fn is_utf8(name: &[u8]) -> bool {
+    match std::str::from_utf8(name) {
+        Ok(_) => true,
+        Err(e) => e.error_len().is_none() && name.len() == NAME && e.valid_up_to() > 0,
+    }
+}
+
+/// The longest name a `pard` has room for.
+const NAME: usize = 31;
 
 /// The pseudo effects' definitions a project carries, once each (`EfdG`: per
 /// effect an `EfDf` with its matchName, `tdmn`, and its definition, `sspc`).
@@ -180,7 +216,7 @@ pub(super) fn kept(match_name: &str, data: &[u8]) -> Option<Kept> {
         } else if c.is(b"aRbp") {
             let id = param.map(|id| id as u32);
             if let Some(p) = def.params.iter_mut().find(|p| Some(p.id) == id) {
-                p.default = Some(Value::Bytes(c.data.to_vec()));
+                p.default = Some(Value::Bytes(c.data.to_vec().into()));
             }
         }
     }
@@ -228,7 +264,7 @@ pub(super) fn plug_ins(root: &[Chunk<'_>]) -> BTreeMap<String, Value> {
                     && !out.contains_key(&name)
                     && let Some(data) = deflated(c, part)
                 {
-                    out.insert(name, Value::Bytes(data));
+                    out.insert(name, Value::Bytes(data.into()));
                 }
             } else {
                 find(&c.children, out);
@@ -332,9 +368,15 @@ fn unset_param(mn: &str, pard: &[u8]) -> Option<Unset> {
 }
 
 /// A name chunk's text: `Utf8` + length + bytes, or (older files) a
-/// NUL-terminated string.
+/// NUL-terminated string, in the computer's own characters if it is not UTF-8.
 pub(super) fn text(data: &[u8]) -> String {
-    nested_utf8(data).unwrap_or_else(|| Fields(data).cstr(0, data.len()))
+    nested_utf8(data).unwrap_or_else(|| {
+        let text = data.split(|b| *b == 0).next().unwrap_or(&[]);
+        match std::str::from_utf8(text) {
+            Ok(text) => text.to_owned(),
+            Err(_) => old_text::decoded(text),
+        }
+    })
 }
 
 /// Parameter `mn` (`<effect>-NNNN`; 0, the effect's own layer, is none).
@@ -463,10 +505,12 @@ pub(super) fn param(mn: &str, pard: &[u8], pdnm: Option<&str>) -> Option<EffectP
         _ => return None,
     };
     let mut name = f.cstr(16, 32);
-    if name.is_empty() && !matches!(kind, ParamKind::Popup { .. }) {
+    let nameless = name.trim().is_empty() && matches!(kind, ParamKind::Checkbox);
+    if (name.is_empty() || nameless) && !matches!(kind, ParamKind::Popup { .. }) {
         // A checkbox or button named by its caption.
         name = pdnm.unwrap_or_default().to_owned();
     }
+    let nameless = nameless && !name.is_empty();
     let still = flags & CANNOT_TIME_VARY != 0;
     let slider = matches!(kind, ParamKind::Slider { .. });
     Some(EffectParamDef {
@@ -490,6 +534,7 @@ pub(super) fn param(mn: &str, pard: &[u8], pdnm: Option<&str>) -> Option<EffectP
             ae_type: f.u8(15),
             default_ref,
             former_id: None,
+            nameless,
         },
     })
 }
@@ -651,11 +696,49 @@ mod tests {
         assert!(slider.flags.cannot_time_vary);
         // Named by its caption; hidden.
         assert_eq!(checkbox.name, "Glow");
+        assert!(checkbox.flags.nameless);
         assert_eq!(checkbox.default, Some(Value::Bool(true)));
         assert!(checkbox.flags.hidden);
         // A fraction of the layer's size.
         assert_eq!(point.default, Some(Value::Vec2([0.5, 0.25])));
         assert!(point.flags.relative_default);
+    }
+
+    /// A Chinese Windows has the names in GBK (AE 2025, a localised rig), a Mac in UTF-8: the
+    /// expressions of a project call the parameters by them.
+    #[test]
+    fn names_are_read_in_the_characters_they_were_written_in() {
+        let slider = |name: &[u8]| {
+            let mut data = pard(10, "", 0, 0, &[(120, &1f32.to_be_bytes())]);
+            data[8 + 16..8 + 16 + name.len()].copy_from_slice(name);
+            data
+        };
+        let names = |of: &[&[u8]]| {
+            let mut part = vec![leaf(b"parn", &(of.len() as u32).to_be_bytes())];
+            for (i, name) in of.iter().enumerate() {
+                part.push(cstr(b"tdmn", &format!("Pseudo/sway-{:04}", i + 1)));
+                part.push(slider(name));
+            }
+            let bytes = list(b"sspc", &[utf8_in(b"fnam", "Sway"), list(b"parT", &part)]);
+            let def = definition("Pseudo/sway", &parsed(&bytes)[0]).unwrap();
+            let names = def.params.into_iter().map(|p| p.name);
+            names.collect::<Vec<_>>()
+        };
+        // 旋转(全部), and 摇, whose two bytes alone are a UTF-8 character too.
+        let turn = b"\xd0\xfd\xd7\xaa(\xc8\xab\xb2\xbf)";
+        assert_eq!(names(&[turn, b"\xd2\xa1", b"X"]), ["旋转(全部)", "摇", "X"]);
+        assert_eq!(
+            names(&["旋转(全部)".as_bytes(), "摇".as_bytes()]),
+            ["旋转(全部)", "摇"]
+        );
+        // Ten characters and a third of one: the field is full.
+        let long = &"风循环周期风循环周期风循".as_bytes()[..NAME];
+        assert_eq!(names(&[long]).len(), 1);
+        assert!(is_utf8(long));
+        assert_eq!(names(&[b"\xe9t\xe9"]), ["été"]);
+        let mut cut = b"\xc8\xab".repeat(15);
+        cut.push(0xb2);
+        assert_eq!(names(&[&cut]), ["全".repeat(15)]);
     }
 
     #[test]

@@ -4,13 +4,15 @@
 //! open comps, the active one and the current time of each). On save it is written into
 //! `project.json` under `"view"` (the manifest keeps fields it does not know, so
 //! older builds and programs without the craft preserve it); it is not project data, so
-//! it does not go through a command and does not mark the project as changed. On open
-//! each craft gets it back ([`bae_ui::Craft::project_opened`]).
+//! it does not go through a command and does not mark the project as changed. An After
+//! Effects project is read and written with motion's in AE's own way ([`bae_host::view`]).
+//! On open each craft gets it back ([`bae_ui::Craft::project_opened`]).
 //!
 //! The shell and the acceptance harness both run file commands through
 //! [`run_file_command`] / [`confirm_quit`], so they cannot drift apart.
 
 use bae_app::App;
+pub use bae_host::view::MANIFEST_KEY;
 #[cfg(windows)]
 use bae_model::PrimPath;
 use bae_model::Stage;
@@ -19,9 +21,6 @@ use serde_json::{Map, Value};
 
 use crate::document::Document;
 use crate::files::{self, FileDialogs, FileOutcome};
-
-/// `project.json` key of the saved view.
-pub const MANIFEST_KEY: &str = "view";
 
 fn crafts(app: &App) -> Vec<std::sync::Arc<dyn Craft>> {
     app.get_registry::<dyn Craft>()
@@ -51,6 +50,7 @@ pub fn restore(app: &App, doc: &Document) {
         place: doc.location(),
         view: &view,
         from: doc.origin(),
+        recovered: doc.recovered().is_some(),
     };
     for craft in crafts(app) {
         craft.project_opened(&project);
@@ -439,6 +439,72 @@ mod tests {
         assert_eq!(s.open_comps, [b.clone(), a.clone()]);
         assert_eq!(s.active_comp.as_ref(), Some(&a));
         assert_eq!(s.time(&b), Time(Time::FLICKS_PER_SECOND));
+    }
+
+    /// The comps that were open and their times come back from an `.aep`, too, new or saved
+    /// again, with comps in folders among them.
+    #[test]
+    fn an_ae_project_opens_with_the_comps_that_were_open() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("View.aep");
+        let (app, mut doc) = app_and_doc();
+        run(&mut doc, "folder.create", json!({"name": "Shots"}));
+        for name in ["A", "B", "C", "D"] {
+            run(&mut doc, "comp.create", json!({"name": name, "fps": 25}));
+        }
+        run(
+            &mut doc,
+            "item.move",
+            json!({"items": ["/comps/B"], "folder": "/Shots"}),
+        );
+        let comp = |doc: &Document, name: &str| {
+            let stage = doc.stage();
+            let mut comps = query::comps(stage).into_iter();
+            comps
+                .find(|c| query::display_name_of(stage, c) == name)
+                .unwrap()
+        };
+        let time = |frame: i64| Time(Time::FLICKS_PER_SECOND / 25 * frame);
+        let show = |app: &App, doc: &mut Document, comps: &[(&str, i64)], front: &str| {
+            let session = app.resource::<SharedSession>().unwrap().clone();
+            let mut s = session.lock();
+            for open in s.open_comps.clone() {
+                s.close_comp(&open);
+            }
+            for (name, frame) in comps {
+                let path = comp(doc, name);
+                s.open_comp(&path);
+                let info = query::comp_info(doc.stage(), &path).unwrap();
+                s.set_time(&info, time(*frame));
+            }
+            s.open_comp(&comp(doc, front));
+            drop(s);
+            remember(app, doc);
+        };
+        let opened = |comps: &[(&str, i64)], front: &str| {
+            let (mut app, mut doc) = app_and_doc();
+            doc.open(&path).unwrap();
+            restore(&mut app, &doc);
+            let s = app.resource::<SharedSession>().unwrap().lock();
+            let tabs: Vec<_> = comps.iter().map(|(name, _)| comp(&doc, name)).collect();
+            assert_eq!(s.open_comps, tabs);
+            assert_eq!(s.active_comp, Some(comp(&doc, front)));
+            for (tab, (name, frame)) in tabs.iter().zip(comps) {
+                assert_eq!(s.time(tab), time(*frame), "{name}");
+            }
+            drop(s);
+            (app, doc)
+        };
+        let first = [("D", 0), ("B", 7), ("A", 24)];
+        show(&app, &mut doc, &first, "B");
+        doc.save_as(&path).unwrap();
+        assert!(!doc.is_dirty(), "the view is not project data");
+        let (app, mut doc) = opened(&first, "B");
+
+        let then = [("A", 3), ("C", 11)];
+        show(&app, &mut doc, &then, "C");
+        doc.save().unwrap();
+        opened(&then, "C");
     }
 
     /// Opening a project keeps the session that the script host and the audio

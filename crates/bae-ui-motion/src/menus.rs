@@ -407,6 +407,23 @@ pub(crate) fn within_reach(spec: MenuItemSpec) -> MenuItemSpec {
     spec.and_when(move |cx| !crate::item_keys::is_out_of_reach(cx.focused, &action))
 }
 
+/// Whether the menu bar marks `item` now: a switch that is on. `None`: it is none.
+pub(crate) fn is_checked(
+    stage: &bae_model::Stage,
+    resources: &bae_app::Resources,
+    item: &'static Item,
+) -> Option<bool> {
+    // (Which panels and what workspace are open only the shell knows.)
+    use bae_ui::action::ids::{OPEN_PANEL, SWITCH_WORKSPACE};
+    if [OPEN_PANEL, SWITCH_WORKSPACE].contains(&item.action) {
+        return None;
+    }
+    // (Where it is says when it can be chosen, not whether it is marked.)
+    let spec = spec(&[""], item, Vec::new());
+    let cx = MenuContext::new(stage, resources, WORKSPACE);
+    spec.is_checkable().then(|| spec.is_checked(&cx))
+}
+
 /// The menu item of a catalog entry.
 fn spec(path: &[&str], item: &'static Item, levels: Vec<MenuPos>) -> MenuItemSpec {
     let mut spec = MenuItemSpec::new(path, catalog::shown_title(item.title), item.action)
@@ -611,7 +628,7 @@ fn spec(path: &[&str], item: &'static Item, levels: Vec<MenuPos>) -> MenuItemSpe
         }),
         crate::effects::LAST_EFFECT => spec.enabled_when(crate::effects::last_effect_enabled),
         actions::ids::SAVE_PRESET => spec.enabled_when(|cx| {
-            !crate::presets::effects_to_save(&common::session(cx.resources)).is_empty()
+            crate::presets::save::can_save(cx.stage, &common::session(cx.resources))
         }),
         crate::effects::REMOVE_ALL => spec.enabled_when(crate::effects::remove_all_enabled),
         actions::ids::LAYER_SWITCH => {

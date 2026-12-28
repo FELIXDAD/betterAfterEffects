@@ -386,6 +386,38 @@ fn only_the_layer_that_goes_on_is_converted() {
     assert_eq!(there.collect::<Vec<_>>(), [false, true, true, true]);
 }
 
+/// What an effect is told of the other layers while the user works with it is so, though they
+/// are not drawn.
+#[test]
+fn the_layers_around_one_are_told_of_without_pictures() {
+    let mut b = SceneBuilder::new();
+    let long = Time::from_flicks(4 * S);
+    let comp = b.comp("main", 400, 300, FrameRate::FPS_30, long).unwrap();
+    let [own, other] = ["own", "other"].map(|name| {
+        let at = [30.0, 40.0];
+        b.solid_layer(&comp, name, [1.0; 4], [20, 20], at).unwrap()
+    });
+    b.set(&other, "blend_mode", Value::Enum("dancing_dissolve".into()))
+        .unwrap();
+    b.set(&other, "in_point", Value::Time(t(0.5))).unwrap();
+    let stage = b.into_stage();
+    let mut eval = AnimEvaluator::new(None);
+    let whole = eval.evaluate(&stage, &comp, t(1.0)).unwrap();
+    let around = eval.evaluate_around(&stage, &comp, t(1.0), &own).unwrap();
+    let find = |of: &bae_render::RenderComp| {
+        let mut all = of.layers.iter();
+        all.find(|l| l.path == other).unwrap().clone()
+    };
+    let (told, is) = (find(&around), find(&whole));
+    assert_eq!((told.blend_mode, told.in_point), (is.blend_mode, t(0.5)));
+    assert_eq!(told.blend_mode, bae_render::BlendMode::DancingDissolve);
+    assert_eq!(told.transform, is.transform);
+    assert!(!told.active && matches!(told.content, LayerContent::None));
+    // Only then.
+    let read = eval.evaluate_beyond(&stage, &comp, t(1.0), &own).unwrap();
+    assert_eq!(find(&read).blend_mode, bae_render::BlendMode::Normal);
+}
+
 /// Before its effects an adjustment layer is what is below it: that is converted with it.
 #[test]
 fn what_is_below_an_adjustment_layer_goes_on_with_it() {

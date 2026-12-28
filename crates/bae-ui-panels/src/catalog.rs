@@ -298,6 +298,11 @@ pub trait CatalogSide {
         let _ = (cx, folder, dragged);
     }
 
+    /// The list is drawn in `area`: what else can be dropped on it.
+    fn over(&mut self, ui: &mut Ui, cx: &mut PanelContext<'_>, area: Rect) {
+        let _ = (ui, cx, area);
+    }
+
     /// A command while the panel has the focus. The arrow keys are added to `keys`.
     fn action(
         &mut self,
@@ -452,6 +457,7 @@ impl Catalog {
         self.navigate(&look);
         let below = side.below_height();
         let mut did = Did::default();
+        let area = ui.available_rect_before_wrap();
         let mut scroll = egui::ScrollArea::vertical().auto_shrink([false, false]);
         if below > 0.0 {
             scroll = scroll.max_height((ui.available_height() - below).max(0.0));
@@ -462,6 +468,7 @@ impl Catalog {
         scroll.show_viewport(ui, |ui, view| {
             self.rows(side, ui, cx, &look, view, &mut did);
         });
+        side.over(ui, cx, area.with_max_y(area.bottom() - below));
         if below > 0.0 {
             let rect = ui.available_rect_before_wrap();
             let line = Rect::from_min_size(rect.min, vec2(rect.width(), below));

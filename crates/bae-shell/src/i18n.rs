@@ -112,8 +112,8 @@ const ZH: &[(&str, &str)] = &[
         "显卡停止了响应。BAE 已重新连接显卡；工程没有改动，缓存的帧已清空。",
     ),
     (
-        "BAE ran out of GPU memory. Cached frames were dropped so you can keep working. If this happens again, lower Maximum GPU Memory Usage in Preferences > Memory & CPU, or quit other applications that use the GPU.",
-        "BAE 的显存已用完。已丢弃缓存的帧，以便继续工作。如果再次出现，请在“首选项 > 内存和 CPU”中调低“最大显存占用”，或退出其他使用显卡的应用程序。",
+        "Not enough graphics memory: BAE draws with less at a time, which is slower, and leaves out what it cannot draw. Your project is safe and can be saved.",
+        "显存不足：分几次画，会慢一些；画不出来的停在上一帧。工程没有受影响，可以照常保存。",
     ),
     (
         "Other programs have {others} of the graphics card's {total} of memory. BAE takes less for now and is slower.",
@@ -137,12 +137,22 @@ const ZH: &[(&str, &str)] = &[
     (crate::autosave::SILENT, "项目所在的文件夹没有响应。"),
     (
         crate::autosave::ON_THIS_COMPUTER,
-        "无法访问项目所在的文件夹。自动保存已把副本存到这台电脑：{path}",
+        "{error}自动保存已把副本存到这台电脑：{path}",
     ),
     (
         crate::autosave::LEFT_COPY,
-        "上次无法访问这个项目所在的文件夹时，那段时间的改动存在这台电脑的一份副本里：\n\n{path}\n\n要打开这份副本吗？项目本身不会改变。",
+        "上次写不进这个项目所在的文件夹，那段时间的改动存在这台电脑的一份副本里：\n\n{path}\n\n要打开这份副本吗？项目本身不会改变。",
     ),
+    (
+        crate::autosave::UNSAVED_COPY,
+        "BAE 上次没有正常退出。没保存的修改在 {time} 存的一份副本里：\n\n{path}\n\n要打开这份副本吗？打开后是一个还没保存过的项目，不会覆盖任何文件。",
+    ),
+    (
+        crate::autosave::UNSAVED_PROJECT,
+        "BAE 上次没有正常退出，“{name}”还有没保存的修改：\n\n{path}\n\n打开这个项目就能恢复，现在打开吗？",
+    ),
+    (crate::autosave::NOT_NEEDED, "不用了"),
+    ("{name} (recovered)", "{name}（恢复）"),
     ("Open Copy", "打开副本"),
     ("Not Now", "以后再说"),
     (
@@ -532,6 +542,7 @@ const ZH: &[(&str, &str)] = &[
         "Plugin {plugin} stopped working and was disabled for this session: {detail}",
         "插件 {plugin} 多次出错，本次运行中已停用：{detail}",
     ),
+    ("{plugin} says: {detail}", "{plugin} 说：{detail}"),
     (
         "{plugin} took {detail} of memory and was stopped before the computer ran out: try smaller settings.",
         "{plugin} 占了 {detail} 内存，为了不拖垮电脑已被结束。请把参数改小再试。",
@@ -564,6 +575,7 @@ pub fn register_tables() {
     bae_host::register_words();
     i18n::register(crate::collab::ZH);
     i18n::register(crate::updates::ZH);
+    i18n::register(crate::ui::about::ZH);
     i18n::register(crate::ui::downloads::ZH);
     bae_update::register_words();
     i18n::register(bae_ui_collab::ZH);
@@ -663,6 +675,10 @@ mod tests {
                 crate::autosave::SILENT,
                 crate::autosave::ON_THIS_COMPUTER,
                 crate::autosave::LEFT_COPY,
+                crate::autosave::UNSAVED_COPY,
+                crate::autosave::UNSAVED_PROJECT,
+                crate::autosave::NOT_NEEDED,
+                "{name} (recovered)",
                 "Open Copy",
                 "Not Now",
                 crate::autosave::IN_USE,
@@ -704,6 +720,7 @@ mod tests {
                 bae_plugin::NoticeKind::Crashed,
                 bae_plugin::NoticeKind::Disabled,
                 bae_plugin::NoticeKind::TooMuchMemory,
+                bae_plugin::NoticeKind::Says,
             ]
             .map(|kind| crate::ui::plugin_notice_template(kind).to_owned()),
         );

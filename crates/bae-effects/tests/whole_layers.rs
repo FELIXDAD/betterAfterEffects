@@ -1937,9 +1937,17 @@ fn an_effect_on_a_masked_layer_draws_beyond_the_mask() {
         }];
         layer
     };
-    // (Particles, two that others draw for, and those that read the colours under what the
-    // masks took away, which a comp does not keep here.)
+    // (Particles, two that others draw for, those that show another layer, and those that
+    // read the colours under what the masks took away, which a comp does not keep here.)
     for name in [
+        "ADBE Blend",
+        "ADBE Color Link",
+        "ADBE Set Channels",
+        "APC Caustics",
+        "APC CardWipeCam",
+        "CC Glass Wipe",
+        "CC Mr. Smoothie",
+        "CC WarpoMatic",
         "CC Rain",
         "CC Snow",
         "CC Particle World",

@@ -692,7 +692,7 @@ Property.prototype = {
     }
     return $bm_div(acc, samples);
   },
-  __loop: function (out, type, numKeyframes, duration, fn) {
+  __loop: function (out, type, numKeyframes, duration, fn, byDuration) {
     if (type === undefined) type = "cycle";
     // The type is case-insensitive; no keyframes at all is an error (AE).
     var given = type;
@@ -700,19 +700,30 @@ Property.prototype = {
     if (["cycle", "pingpong", "offset", "continue"].indexOf(type) < 0) {
       throw new Error(given + " is not a legal value for argument 1 to " + fn);
     }
+    if (type === "continue" && (numKeyframes !== undefined || duration !== undefined)) {
+      throw new Error(fn + " does not allow a second argument when argument 1 is \"CONTINUE\"");
+    }
     var ks = this.__keys(), t = __now;
     if (ks.length === 0) throw new Error("This property has no keyframes");
     if (ks.length < 2) return this.__pre(t);
+    if (byDuration) duration = duration || 0;
+    // The last keyframe of a layer that runs backwards is the comp's first: after it is before
+    // that, and a number of seconds back from it is ahead of it (AE 26.2.1).
+    if (ks[0].time > ks[ks.length - 1].time) {
+      ks = ks.slice().reverse();
+      out = !out;
+      if (byDuration) duration = -duration;
+    }
     var first, last;
-    var bounds = duration === 0 ? __layerInfo(this.__c, this.__l) : null;
+    var bounds = byDuration && !duration ? __layerInfo(this.__c, this.__l) : null;
     if (out) {
       last = ks[ks.length - 1].time;
-      first = bounds ? Math.min(bounds.inPoint, bounds.outPoint) : duration > 0 ? last - duration
+      first = bounds ? Math.min(bounds.inPoint, bounds.outPoint) : byDuration ? last - duration
         : ks[numKeyframes > 0 && numKeyframes < ks.length ? ks.length - 1 - numKeyframes : 0].time;
       if (t <= last) return this.__pre(t);
     } else {
       first = ks[0].time;
-      last = bounds ? Math.max(bounds.inPoint, bounds.outPoint) : duration > 0 ? first + duration
+      last = bounds ? Math.max(bounds.inPoint, bounds.outPoint) : byDuration ? first + duration
         : ks[numKeyframes > 0 && numKeyframes < ks.length ? numKeyframes : ks.length - 1].time;
       if (t >= first) return this.__pre(t);
     }
@@ -743,10 +754,10 @@ Property.prototype = {
   __preVel: function (t) {
     return __unwrap(__h.vel(this.__c, this.__l, this.__p, this.__a, t, true));
   },
-  loopOut: function (type, numKeyframes) { return this.__loop(true, type, numKeyframes || 0, undefined, "loopOut"); },
-  loopIn: function (type, numKeyframes) { return this.__loop(false, type, numKeyframes || 0, undefined, "loopIn"); },
-  loopOutDuration: function (type, duration) { return this.__loop(true, type, 0, duration || 0, "loopOutDuration"); },
-  loopInDuration: function (type, duration) { return this.__loop(false, type, 0, duration || 0, "loopInDuration"); },
+  loopOut: function (type, numKeyframes) { return this.__loop(true, type, numKeyframes, undefined, "loopOut", false); },
+  loopIn: function (type, numKeyframes) { return this.__loop(false, type, numKeyframes, undefined, "loopIn", false); },
+  loopOutDuration: function (type, duration) { return this.__loop(true, type, undefined, duration, "loopOutDuration", true); },
+  loopInDuration: function (type, duration) { return this.__loop(false, type, undefined, duration, "loopInDuration", true); },
   get propertyIndex() { return this.__chain().index; },
 };
 // ---- property names and groups (AE: thisProperty.name, propertyGroup(n)) ----

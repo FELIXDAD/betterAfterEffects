@@ -477,7 +477,7 @@ fn setting_time(view: &PrimView<'_>, prim_type: &PrimType, attr: &str) -> Option
 }
 
 /// A comp's width and height.
-fn comp_size(comp: &PrimView<'_>) -> (u32, u32) {
+pub(crate) fn comp_size(comp: &PrimView<'_>) -> (u32, u32) {
     let int = |attr, default| {
         setting_f64(comp, &PrimType::COMP, attr)
             .unwrap_or(default)
@@ -527,6 +527,8 @@ pub(crate) struct CompiledComp {
     pub(crate) motion_blur: MotionBlur,
     pub(crate) frame_blending: bool,
     pub(crate) advanced_3d: bool,
+    /// The default camera it keeps ([`crate::kept_camera()`]).
+    pub(crate) default_camera: Option<CameraState>,
     /// Those that did not change are the next compilation's, too.
     pub(crate) layers: Vec<Arc<CompiledLayer>>,
     /// When they are there and what their time is then, where the layers do not
@@ -628,15 +630,23 @@ pub(crate) enum CompiledSource {
 /// pixels are wider than the comp's is squeezed about its anchor point, and
 /// one turned out of the comp's plane turns as it looks.
 #[derive(Clone, Copy)]
-struct SquarePixels {
+pub(crate) struct SquarePixels {
     parent: f64,
     own: f64,
 }
 
 impl SquarePixels {
+    /// Of what a comp of `pixel_aspect` has itself.
+    pub(crate) fn of_comp(pixel_aspect: f64) -> Self {
+        SquarePixels {
+            parent: pixel_aspect,
+            own: pixel_aspect,
+        }
+    }
+
     /// `local`, built from `tf` as if every pixel were square, in pixels
     /// (cameras and lights have no anchor point: `camera`).
-    fn matrix(self, tf: &Transform, local: DMat4, camera: bool) -> DMat4 {
+    pub(crate) fn matrix(self, tf: &Transform, local: DMat4, camera: bool) -> DMat4 {
         if self.parent == 1.0 && self.own == 1.0 {
             return local;
         }
@@ -653,7 +663,7 @@ impl SquarePixels {
     }
 
     /// A direction in the parent's pixels, in square pixels.
-    fn dir(self, d: DVec3) -> DVec3 {
+    pub(crate) fn dir(self, d: DVec3) -> DVec3 {
         DVec3::new(d.x * self.parent, d.y, d.z)
     }
 }
@@ -986,9 +996,22 @@ pub fn layer_timing(view: &PrimView<'_>, comp_duration: Time) -> LayerTiming {
         in_point: setting_time(view, t, l::IN_POINT).unwrap_or(Time::ZERO),
         out_point: setting_time(view, t, l::OUT_POINT).unwrap_or(comp_duration),
     };
-    match assumed_end(view) {
+    match shown_end(view) {
         Some(end) if !setting_bool(view, t, l::TIME_REMAP_ENABLED) => timing.ending_at(end),
         _ => timing,
+    }
+}
+
+/// Where layer `layer` ends at the latest without Time Remap: with the comp it
+/// shows, or where [`assumed_end`] says. One of a comp that was made shorter
+/// keeps its in and out points and has them again when the comp is as long
+/// as that (AE 26.2.1).
+pub fn shown_end(layer: &PrimView<'_>) -> Option<Time> {
+    let source = layer.value(l::SOURCE)?.as_prim_ref()?;
+    let item = layer.stage().prim(source)?;
+    match item.is_a(&PrimType::COMP) {
+        true => Some(comp_duration(&item)).filter(|end| *end > Time::ZERO),
+        false => bae_model::asset::interpreted_end(&item),
     }
 }
 
@@ -1094,6 +1117,7 @@ fn compile_settings(stage: &Stage, path: &PrimPath) -> Result<CompiledComp, Eval
         motion_blur,
         frame_blending: setting_bool(&view, ct, c::FRAME_BLENDING),
         advanced_3d: setting_str(&view, ct, "renderer").as_deref() == Some("advanced_3d"),
+        default_camera: crate::kept_camera(&view),
         markers: Arc::new([]),
         layers: Vec::new(),
         timings: Vec::new(),
@@ -2711,6 +2735,7 @@ impl CompiledComp {
             advanced_3d: self.advanced_3d,
             layers: out,
             camera,
+            default_camera: self.default_camera,
             errors: Vec::new(),
             outer: Vec::new(),
             unseen: false,
@@ -2809,8 +2834,7 @@ impl CompiledComp {
                 look_along(square.dir(layer.transform.point_of_interest.vec3(&cx) - tf.position))
             }
             (AutoOrient::Towards, _) if three_d => {
-                let default =
-                    || crate::default_camera(self.width, self.height, self.pixel_aspect).0;
+                let default = || self.default_camera().0;
                 let eye = camera.and_then(|c| world[c]).unwrap_or_else(default);
                 self.towards_camera(i, tf.position, parent_world, eye.w_axis.truncate())
             }
@@ -4798,9 +4822,18 @@ impl CompiledComp {
         Time(((self.frame_rate.frame_duration().0 as f64) / 1024.0).round() as i64)
     }
 
+    /// The default camera (camera space → comp space) and its zoom: the one it
+    /// keeps, else AE's own for its size.
+    fn default_camera(&self) -> (DMat4, f64) {
+        match &self.default_camera {
+            Some(kept) => (kept.world_matrix, kept.zoom),
+            None => crate::default_camera(self.width, self.height, self.pixel_aspect),
+        }
+    }
+
     /// View matrix (comp space → camera space, camera looking along +z) and zoom of the
     /// active camera at comp time `ct`: the topmost enabled camera layer that is active,
-    /// else AE's default camera at (w/2, h/2, −zoom), zoom = width·50/36.
+    /// else the comp's default camera.
     pub(crate) fn camera_at(&self, ct: Time, comp_id: usize, js: Option<&Ctx<'_>>) -> (DMat4, f64) {
         let cam = self.layers.iter().position(|l| {
             l.kind == LayerKind::Camera && l.switches.enabled && l.timing.is_active(ct)
@@ -4826,8 +4859,7 @@ impl CompiledComp {
                 (self.world_at(i, ct, comp_id, js).inverse(), zoom)
             }
             None => {
-                let (world, zoom) =
-                    crate::default_camera(self.width, self.height, self.pixel_aspect);
+                let (world, zoom) = self.default_camera();
                 (world.inverse(), zoom)
             }
         }

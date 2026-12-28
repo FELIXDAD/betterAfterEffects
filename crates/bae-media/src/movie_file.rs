@@ -30,7 +30,11 @@ pub(crate) fn encoder(
     }
     match create(&written) {
         Ok(inner) => Ok(Box::new(MovieFile {
-            settings: settings.clone(),
+            settings: EncodeSettings {
+                // What the encoder took.
+                constant_bit_rate: inner.settings().constant_bit_rate,
+                ..settings.clone()
+            },
             written: written.path,
             inner,
         })),

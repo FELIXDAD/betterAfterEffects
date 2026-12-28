@@ -132,7 +132,7 @@ impl CameraDrag {
                 let v = views.current;
                 (
                     Target::View(v),
-                    views.view_camera(v, size, comp.pixel_aspect),
+                    views.view_camera(v, size, comp.pixel_aspect, comp.default_camera.as_ref()),
                 )
             }
         };

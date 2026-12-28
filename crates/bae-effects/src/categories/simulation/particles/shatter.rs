@@ -91,8 +91,8 @@ struct Draw {
 }
 
 fn buffer(device: &wgpu::Device, usage: wgpu::BufferUsages, bytes: &[u8]) -> wgpu::Buffer {
-    use wgpu::util::DeviceExt;
-    device.create_buffer_init(&wgpu::util::BufferInitDescriptor {
+    use bae_gpu::BufferInit as _;
+    device.buffer_init(&wgpu::util::BufferInitDescriptor {
         label: Some(LABEL),
         contents: bytes,
         usage,

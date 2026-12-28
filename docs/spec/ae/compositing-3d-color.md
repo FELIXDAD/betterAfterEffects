@@ -1273,10 +1273,14 @@
   point_of_interest = (W/2, H/2, 0)
   orientation/rotation = 0; depth of field = Off
   ```
-  UNVERIFIED: the default camera zoom equals the 50 mm preset (strongly supported by matching a new 50 mm camera layer, which renders identically to the no-camera view); exact value may differ in older versions.
-  - Because a point at depth `zc = zoom` maps 1:1, every 3D layer at comp z = 0 with no rotation renders identically to 2D; changing the default camera zoom only changes perspective for z ≠ 0.
+  Those are the values of a new comp. AE keeps the default camera with the comp, and they stay what they were when the comp changes (measured in AE 26.2.1, `crates/bae-interop-ae/tests/aep/build_default_camera.jsx`):
+  - It is a camera layer like any other, hidden (`DLay` in an `.aep`), and all a camera layer has counts: position, point of interest or none (one-node), orientation, rotations, zoom, depth of field. A comp with a camera layer's settings in it is drawn pixel for pixel as with that layer. The file leaves out what is still AE's own.
+  - **Resizing the comp or changing its pixel aspect ratio does not change it.** 1080 x 1080 made 2160 x 2160 is still seen with zoom 1500, not 3000: layers off z = 0 keep their perspective. From a script (`comp.width = …`) the position stays too, so 3D layers move against 2D ones; a file with a zoom and no position has it at `(W/2, H/2, -zoom)`.
+  - The camera tools in the Default view, and View > Default Camera Settings (AE 25.x), change it, and with it the render.
+  - An effect on a 3D layer is told this camera (`AEGP_GetEffectCamera`, `AEGP_GetEffectCameraMatrix`); one on a 2D layer gets AE's own for the comp's size from `AEGP_GetEffectCameraMatrix`, and so does `AEGP_GetDefaultCameraDistanceToImagePlane`.
+  - BAE keeps it in the comp's `default_camera:*`, named like a camera layer's attributes; unset is AE's own. `comp.set_settings` keeps the zoom when the size changes, and the place around the comp's middle.
+  - Because a point at depth `zc = zoom` maps 1:1, every 3D layer at comp z = 0 with no rotation renders identically to 2D while the camera stands its zoom in front of the comp.
   - Selection rule: the default camera is used if no camera layer is active at time t (AE-CMP-423), and in the "Default Camera" view even when cameras exist.
-  - Default Camera Settings (AE 25.x, 2025): View > Default Camera Settings / Layer > Camera > Default Camera Settings lets the user edit the default camera and custom views with the same Camera Settings dialog; orthographic views (Front, Left, Top, Back, Right, Bottom) are not editable. Stored per comp. UNVERIFIED: exact version (help page dated 2025).
 - **Priority:** P0
 - **Owner:** bae-render (+ bae-model)
 - **Notes:** Nested comps that are not collapsed render their 3D layers with their own active camera or this default camera (AE-CMP-424).

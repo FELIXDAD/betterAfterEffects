@@ -99,7 +99,7 @@ fn expressions_add_pick_whip_switch_and_multiline_edit() {
                 repeat: false,
                 modifiers: cmd(),
             },
-            Event::Text("time".into()),
+            Event::Text("30".into()),
         ],
         Modifiers::NONE,
     );
@@ -110,13 +110,13 @@ fn expressions_add_pick_whip_switch_and_multiline_edit() {
     );
     let r = h.frame(&mut tl, vec![pad_enter()], Modifiers::NONE);
     h.apply(&r);
-    assert_eq!(expr(&h), Some(("time\n+ 1".into(), false)));
+    assert_eq!(expr(&h), Some(("30\n+ 1".into(), false)));
     // Alt+Shift+= again removes it; undo brings it back.
     let r = h.action(&mut tl, Invocation::new(ids::ADD_EXPRESSION));
     h.apply(&r);
     assert_eq!(expr(&h), None);
     h.undo();
-    assert_eq!(expr(&h), Some(("time\n+ 1".into(), false)));
+    assert_eq!(expr(&h), Some(("30\n+ 1".into(), false)));
 }
 
 #[test]
@@ -178,6 +178,159 @@ fn typing_and_accepting_an_expression_completion_edits_the_draft() {
             .source,
         "transform.position"
     );
+}
+
+/// The keys alone, as in AE: the list opens with its first line chosen, Enter
+/// writes it, the arrows choose another, Escape closes the list and not the
+/// field, and without a list Enter is a new line.
+#[test]
+fn the_completion_of_an_expression_needs_no_mouse() {
+    use egui::Key;
+    let mut h = H::new();
+    let layer = h.layer.clone();
+    h.session().lock().selected_props = vec![(layer.clone(), POS.to_owned())];
+    let mut tl = h.bars();
+    let action = h.action(
+        &mut tl,
+        Invocation::new(crate::actions::ids::ADD_EXPRESSION),
+    );
+    h.apply(&action);
+    h.frame(&mut tl, vec![], Modifiers::NONE);
+    h.frame(&mut tl, vec![], Modifiers::NONE);
+    let all = || Event::Key {
+        key: Key::A,
+        physical_key: None,
+        pressed: true,
+        repeat: false,
+        modifiers: cmd(),
+    };
+    let draft = |tl: &TimelinePanel| tl.expr_edit.as_ref().unwrap().2.clone();
+    // Each step a frame of its own, as a hand is slower than a frame.
+    let mut write = |tl: &mut TimelinePanel, steps: Vec<Event>| {
+        h.frame(tl, vec![all()], Modifiers::NONE);
+        for step in steps {
+            let r = h.frame(tl, vec![step], Modifiers::NONE);
+            assert!(r.invocations.is_empty(), "still writing");
+            h.time += 0.05;
+        }
+        h.frame(tl, vec![], Modifiers::NONE);
+        draft(tl)
+    };
+    let text = |t: &str| Event::Text(t.into());
+    let undo = || Event::Key {
+        key: Key::Z,
+        physical_key: None,
+        pressed: true,
+        repeat: false,
+        modifiers: cmd(),
+    };
+    let enter = || press(Key::Enter);
+    assert_eq!(
+        write(&mut tl, vec![text("wig"), enter(), text("2, 10")]),
+        "wiggle(2, 10)"
+    );
+    assert_eq!(
+        write(&mut tl, vec![text("loop"), press(Key::ArrowDown), enter()]),
+        "loopInDuration()"
+    );
+    assert_eq!(
+        write(&mut tl, vec![text("thisC"), enter(), text(".width")]),
+        "thisComp.width"
+    );
+    // One Ctrl+Z takes back what the list wrote, and only that.
+    assert_eq!(
+        write(&mut tl, vec![text("loopO"), enter(), undo()]),
+        "loopO"
+    );
+    // Escape: the list is gone, the field is not.
+    assert_eq!(
+        write(
+            &mut tl,
+            vec![text("wig"), press(Key::Escape), enter(), text("1")]
+        ),
+        "wig\n1"
+    );
+    // A cursor that was moved finds no list.
+    assert_eq!(
+        write(
+            &mut tl,
+            vec![
+                text("wig"),
+                press(Key::ArrowLeft),
+                press(Key::ArrowRight),
+                enter(),
+                text("1")
+            ]
+        ),
+        "wig\n1"
+    );
+    // The whole word: Enter closes the list, the next is a new line.
+    assert_eq!(
+        write(&mut tl, vec![text("time"), enter(), enter(), text("1")]),
+        "time\n1"
+    );
+    // The keypad's Enter is the list's while there is one.
+    assert_eq!(write(&mut tl, vec![text("wig"), pad_enter()]), "wiggle()");
+    // No list after a number, nor in a comment.
+    assert_eq!(
+        write(&mut tl, vec![text("1 +"), enter(), text("2")]),
+        "1 +\n2"
+    );
+    assert_eq!(
+        write(&mut tl, vec![text("// wig"), enter(), text("2")]),
+        "// wig\n2"
+    );
+    // An input method at work has the keys to itself.
+    let preedit = |t: &str| {
+        Event::Ime(egui::ImeEvent::Preedit {
+            text: t.into(),
+            active_range_chars: None,
+        })
+    };
+    let commit = Event::Ime(egui::ImeEvent::Commit("wig".into()));
+    assert_eq!(
+        write(
+            &mut tl,
+            vec![preedit("wi"), preedit("wig"), commit, enter()]
+        ),
+        "wiggle()"
+    );
+}
+
+/// The list goes along with the choice, and leaves the line that is written free.
+#[test]
+fn the_list_of_a_completion_follows_the_choice_and_covers_no_line() {
+    let mut h = H::new();
+    let layer = h.layer.clone();
+    h.session().lock().selected_props = vec![(layer.clone(), POS.to_owned())];
+    let mut tl = h.bars();
+    let action = h.action(
+        &mut tl,
+        Invocation::new(crate::actions::ids::ADD_EXPRESSION),
+    );
+    h.apply(&action);
+    h.painted_text = Some(Vec::new());
+    h.frame(&mut tl, vec![], Modifiers::NONE);
+    h.frame(&mut tl, vec![], Modifiers::NONE);
+    h.frame(&mut tl, vec![Event::Text("t".into())], Modifiers::NONE);
+    for _ in 0..4 {
+        h.frame(&mut tl, vec![], Modifiers::NONE);
+    }
+    let at = |h: &H, what: &str| {
+        let text = h.painted_text.as_ref().unwrap();
+        text.iter().find(|(t, _)| t == what).map(|(_, r)| *r)
+    };
+    let line = at(&h, "t").expect("what is written");
+    let first = at(&h, "tan").expect("the first line of the list");
+    assert!(!first.intersects(line), "{first:?} {line:?}");
+    for _ in 0..12 {
+        h.frame(&mut tl, vec![press(egui::Key::ArrowDown)], Modifiers::NONE);
+    }
+    for _ in 0..30 {
+        h.frame(&mut tl, vec![], Modifiers::NONE);
+    }
+    let moved = at(&h, "tan").is_none_or(|r| r.top() < first.top() - 20.0);
+    assert!(moved, "the list has scrolled");
 }
 
 #[test]
@@ -305,6 +458,10 @@ fn expression_language_menu_groups_follow_ae() {
         "attr.set_expression",
         json!({"path": layer, "attr": POS, "source": "value"}),
     );
+    h.session()
+        .lock()
+        .open_expressions
+        .insert((layer.clone(), POS.to_owned()));
     let mut tl = h.bars();
     h.frame(&mut tl, Vec::new(), Modifiers::NONE);
     let (_, _, eq, _) = tl.last_expr[0].clone();

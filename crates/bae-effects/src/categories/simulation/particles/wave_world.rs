@@ -320,14 +320,13 @@ fn wire(
 
     let rt = gpu::runtime(target.gpu());
     let pipeline = waves.pipeline(&rt.device)?;
-    use wgpu::util::DeviceExt;
+    use bae_gpu::BufferInit as _;
     let buffer = |contents: &[u8], usage| {
-        rt.device
-            .create_buffer_init(&wgpu::util::BufferInitDescriptor {
-                label: Some(LABEL),
-                contents,
-                usage,
-            })
+        rt.device.buffer_init(&wgpu::util::BufferInitDescriptor {
+            label: Some(LABEL),
+            contents,
+            usage,
+        })
     };
     let corners = buffer(&lines.corners, wgpu::BufferUsages::VERTEX);
     let pairs: Vec<u8> = lines.pairs.iter().flat_map(|i| i.to_ne_bytes()).collect();

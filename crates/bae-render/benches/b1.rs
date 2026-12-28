@@ -133,13 +133,15 @@ fn main() {
         if readback.is_full() {
             readback.wait_next().expect("in flight").expect("readback");
         }
-        readback.submit(
-            &mut renderer,
-            &frame,
-            OutputAlpha::Straight,
-            ReadbackFormat::Rgba8,
-            f as u64,
-        );
+        readback
+            .submit(
+                &mut renderer,
+                &frame,
+                OutputAlpha::Straight,
+                ReadbackFormat::Rgba8,
+                f as u64,
+            )
+            .expect("submit");
         while let Some(done) = readback.try_next() {
             done.expect("readback");
         }

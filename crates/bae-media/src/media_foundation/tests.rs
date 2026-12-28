@@ -568,7 +568,7 @@ fn h264_422_10_uses_the_component_or_reports_the_missing_decoder_at_open() {
         matches!(error, MediaError::UnsupportedH264422TenBit),
         "{error}"
     );
-    assert_eq!(library.open_error(&path), Some(error.to_string()));
+    assert_eq!(library.open_error(&path, None), Some(error.to_string()));
     let direct = MediaFormats::builtin().open(&path, &options).err().unwrap();
     assert_eq!(direct.to_string(), error.to_string());
     library

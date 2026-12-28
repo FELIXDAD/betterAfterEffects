@@ -215,12 +215,12 @@ fn arbitrary_data_parameters_hold_the_plugins_flattened_data() {
     let floats = |v: [f32; 4]| v.iter().flat_map(|f| f.to_le_bytes()).collect::<Vec<u8>>();
     // The first box, ARGB: orange.
     assert_eq!(&default[..16], floats([1.0, 1.0, 0.5, 0.0]));
-    let mut blue = default.clone();
+    let mut blue = default.to_vec();
     blue[..16].copy_from_slice(&floats([1.0, 0.0, 0.0, 1.0]));
     let gpu = &installed.gpu;
     let layer = IRect::new(0, 0, 30, 30);
     let input = testing::upload(gpu, layer, 1.0, &[[0.5, 0.5, 0.5, 1.0]; 900]).unwrap();
-    let instance = instance("ADBE ColorGrid", vec![(grid.id, Value::Bytes(blue))]);
+    let instance = instance("ADBE ColorGrid", vec![(grid.id, Value::Bytes(blue.into()))]);
     let params = EffectParams::new(&instance);
     let out = testing::render_effect(gpu, &*effect, &params, &input, layer).unwrap();
     let [r, g, b, _] = testing::read_pixels(gpu, &out).unwrap()[0];

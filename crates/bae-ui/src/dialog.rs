@@ -354,6 +354,7 @@ fn blocker_layer(id: Id) -> egui::LayerId {
 /// work, and nothing says so.
 pub fn block_background(ctx: &egui::Context, id: Id) {
     let rect = ctx.content_rect();
+    crate::panel::set_see_through(ctx, blocker_layer(id).id);
     egui::Area::new(blocker_layer(id).id)
         .order(Order::Foreground)
         .fixed_pos(rect.min)
@@ -1809,7 +1810,10 @@ pub fn alert(ctx: &egui::Context, id: Id, alert: &Alert) -> Option<usize> {
             );
         });
     if let Some(shown) = shown {
+        // The alert is right above its blocker wherever that is, so that goes to the
+        // top too: a page opened in the same frame (Home at the start) would cover both.
         let layer = shown.response.layer_id;
+        ctx.move_to_top(blocker_layer(id));
         ctx.move_to_top(layer);
         ctx.set_sublayer(blocker_layer(id), layer);
     }

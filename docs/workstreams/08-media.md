@@ -256,7 +256,8 @@ Windows 5090，DXVA，release，3840×2160、30 fps、210 帧、GOP 60。每轮�
 | MOV | ProRes Proxy、LT、422、HQ、4444、4444 XQ、Animation、PNG | 内置 QuickTime 读入器 |
 | MOV | DNxHD、DNxHR、CineForm | 可选组件 |
 | MKV、WebM | AV1、VP9 | 可选组件 |
-| AVI、MXF、MTS、WMV、GIF | MJPEG、MPEG-2、H.264、WMV2、GIF 动画 | 可选组件 |
+| AVI、MXF、MTS、WMV | MJPEG、MPEG-2、H.264、WMV2 | 可选组件 |
+| GIF | 静止和动画 | 内置（`gif.rs`） |
 | WAV、AIFF、MP3、M4A、FLAC | PCM、MP3、AAC、FLAC | 内置音频读入器 |
 | AAC、OGG、WMA | AAC、Vorbis、WMA2 | 内置读入器无法解码时由组件读取 |
 | MPG、VOB、FLV、DV、OGV | MPEG-1、MPEG-2、Sorenson Spark、DV（PAL 和 NTSC）、Theora | 可选组件 |

@@ -375,7 +375,7 @@ fn project() {
                     tx.apply(Op::SetValue {
                         path: layer.clone(),
                         attr: "pixels".into(),
-                        value: Some(Value::Bytes(value)),
+                        value: Some(Value::Bytes(value.into())),
                     })
                 })
                 .unwrap();

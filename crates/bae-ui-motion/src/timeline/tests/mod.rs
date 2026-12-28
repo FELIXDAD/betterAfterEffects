@@ -474,6 +474,7 @@ impl H {
 }
 
 mod columns;
+mod empty_places;
 mod expressions;
 mod graph;
 mod input;
@@ -486,6 +487,7 @@ mod mask_row;
 mod multi_edit;
 mod outline;
 mod preview;
+mod reveal;
 mod search;
 mod sound;
 mod switches;

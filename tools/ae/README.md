@@ -181,7 +181,7 @@ BAE_AE_SAVED_COPIES=/private/tmp/saved bcargo test -p bae-interop-ae --test impo
 
 `aep_resave` 用 `aerender` 让 AE 打开、画一帧、再存一次，不碰正开着的 AE；存过的留在 `~/Library/Caches/bae-aep-saved`，文件一个字节没变就用留着的，不再开 AE。没有合成的工程（`formats`）它存不了，用 `aep_check --save-copy`。AE 画过再存时自己会改两样东西，对 AE 自己写的工程也一样，所以不比：木偶的网格（重新算）和蒙版羽化点的转角（−0.25 存成 0.5）。
 
-第一步把 `tests/aep` 里 BAE 写得出的每个工程写成 `<名字>_bae.aep`，最后一步把 AE 另存的文件读回，和原工程逐个属性比较（效果按在效果栈里的位置比，因为 AE 会把没改过名的效果存成它自己语言的名字；AE 存盘时略去的、值等于默认值的属性算作一致）。应用里按冒烟清单建的工程：`BAE_SMOKE_AEP_OUT=<文件> bcargo test -p bae --bin bae -- a_new_comp_with_footage` 把另存的 `.aep` 复制出来。
+第一步把 `tests/aep` 里 BAE 写得出的每个工程写成 `<名字>_bae.aep`，最后一步把 AE 另存的文件读回，和原工程逐个属性比较（效果按在效果栈里的位置比，因为 AE 会把没改过名的效果存成它自己语言的名字；AE 存盘时略去的、值等于默认值的属性算作一致）。应用里按冒烟清单建的工程：`BAE_SMOKE_AEP_OUT=<文件> bcargo test -p bae-shell --lib -- a_new_comp_with_footage` 把另存的 `.aep` 复制出来。
 
 第一步还多写一个 `t26_keys_bae.aep`：t26 改成脚本做不出来的关键帧（色阶每个关键帧、每个通道都不同，曲线第二个关键帧在四个通道上各有一条曲线），读回时和 BAE 自己读这个文件的结果比较。
 

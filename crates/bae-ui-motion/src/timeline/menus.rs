@@ -334,8 +334,7 @@ fn run_property_entry(
             }
         }
         "Edit Expression" => {
-            session.lock().focus_expression =
-                Some((path.clone(), attr.to_owned(), std::time::Instant::now()));
+            session.lock().edit_expression(path, attr);
             if spec.expression.is_none() {
                 cx.invoke_with(
                     "attr.set_expression",
@@ -450,12 +449,7 @@ pub(crate) fn catalog_node(ui: &mut Ui, cx: &mut PanelContext<'_>, node: &'stati
             }
         }
         Node::Submenu(_) => {}
-        // The effect list comes from the effect registry (not wired to menus yet).
-        Node::Effects => {
-            for c in catalog::effect_categories() {
-                ui.add_enabled(false, egui::Button::new(tr(c)));
-            }
-        }
+        Node::Effects => crate::effects::layer_menu(ui, cx),
     }
 }
 
@@ -465,10 +459,20 @@ fn catalog_item(ui: &mut Ui, cx: &mut PanelContext<'_>, it: &'static catalog::It
         return;
     }
     let enabled = crate::context_menu::runs(cx, it);
-    if ui
-        .add_enabled(enabled, egui::Button::new(tr(menu_title(it.title))))
-        .clicked()
-    {
+    let title = tr(menu_title(it.title));
+    let mut line = ui.add_enabled(enabled, egui::Button::new(title));
+    // A switch that is on has a mark, as in the menu bar (AE). There is room for it before
+    // every line.
+    if let Some(on) = crate::menus::is_checked(cx.stage, cx.resources, it) {
+        line = line.labeled_toggle(egui::WidgetType::Button, title, on);
+        if on {
+            let center = line.rect.left_center() + egui::vec2(1.0, 0.0);
+            let mark = egui::Rect::from_center_size(center, egui::vec2(12.0, 12.0));
+            let color = ui.visuals().text_color();
+            bae_ui::widgets::paint_check(ui.painter(), mark, color);
+        }
+    }
+    if line.clicked() {
         let params = if it.params.is_empty() {
             json!({})
         } else {

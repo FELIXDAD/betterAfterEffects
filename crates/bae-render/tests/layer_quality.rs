@@ -293,6 +293,13 @@ fn the_export_settings_for_the_layers_switches() {
         read(LayerSwitchUse::CURRENT),
         ["guide best 0, soloed draft 1", "soloed draft 1"].map(str::to_owned)
     );
+    let heard = |set: LayerSwitchUse| {
+        let mut eval = AnimEvaluator::new(None);
+        eval.set_layer_switches(set);
+        eval.guides_count()
+    };
+    let sets = [LayerSwitchUse::BEST, LayerSwitchUse::CURRENT];
+    assert_eq!(sets.map(heard), [false, true], "their sound");
     let set = LayerSwitchUse {
         solo: false,
         effects: SwitchUse::Checked,

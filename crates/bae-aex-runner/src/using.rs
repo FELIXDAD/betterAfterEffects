@@ -285,10 +285,10 @@ pub(crate) fn comp_layers(match_name: &str) -> Vec<CompLayer> {
 
 fn comp_info(downsample: u32) -> CompInfo {
     CompInfo {
-        project: None,
         preserve_frame_rate: false,
         label: 0,
         comment: String::new(),
+        default_camera: None,
         id: 50,
         name: "comp".into(),
         width: SIZE[0],
@@ -308,6 +308,7 @@ fn comp_info(downsample: u32) -> CompInfo {
         hide_shy_layers: false,
         preserve_resolution: false,
         downsample,
+        ..CompInfo::default()
     }
 }
 

@@ -434,9 +434,14 @@ pub fn encode(
     } else {
         None
     };
+    let inner = sink.create(&mp4)?;
     Ok(Box::new(Movie {
-        settings: settings.clone(),
-        inner: sink.create(&mp4)?,
+        settings: EncodeSettings {
+            // What the encoder took.
+            constant_bit_rate: inner.settings().constant_bit_rate,
+            ..settings.clone()
+        },
+        inner,
         stage,
         pcm,
     }))

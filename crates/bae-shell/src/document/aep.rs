@@ -3,6 +3,7 @@
 //! together. Both advance only after a successful replacement.
 use super::{AssetLocator, Document, OpenedProject, Project};
 use anyhow::Context as _;
+use bae_host::{aep::Saving, view::ViewState};
 use bae_interop_ae::{EffectLookup, ImportReport};
 use std::path::Path;
 
@@ -49,8 +50,9 @@ impl Document {
     /// Writes the project as the AE project `path`; what to tell the user of
     /// it besides ([`Document::take_save_notes`]).
     pub(super) fn write_aep(&self, path: &Path) -> anyhow::Result<(AepSource, Vec<String>)> {
-        let (base_dir, source) = (self.project.base_dir(), self.aep.as_ref());
-        bae_host::aep::write_aep(self.stage(), base_dir, source, self.ae_without, path)
+        let view = ViewState::saved_in(&self.project.manifest);
+        let (what, source) = (self.saving(view.as_ref()), self.aep.as_ref());
+        bae_host::aep::write_aep(what, source, self.ae_without, path)
     }
 
     /// Writes a copy for the older After Effects `to` at `path`; what to tell the
@@ -60,9 +62,17 @@ impl Document {
         path: &Path,
         to: bae_interop_ae::aep::Older,
     ) -> anyhow::Result<Vec<String>> {
-        let (base_dir, source) = (self.project.base_dir(), self.aep.as_ref());
-        let without = self.ae_without;
-        bae_host::aep::write_older_copy(self.stage(), base_dir, source, without, path, to)
+        let view = ViewState::saved_in(&self.project.manifest);
+        let (what, source) = (self.saving(view.as_ref()), self.aep.as_ref());
+        bae_host::aep::write_older_copy(what, source, self.ae_without, path, to)
+    }
+
+    fn saving<'a>(&'a self, view: Option<&'a ViewState>) -> Saving<'a> {
+        Saving {
+            stage: self.stage(),
+            base_dir: self.project.base_dir(),
+            view,
+        }
     }
 }
 

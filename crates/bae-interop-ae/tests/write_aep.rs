@@ -510,7 +510,7 @@ fn orientation_and_jpeg_survive_a_rename_with_an_opaque_effect() {
     let layer = &mut doc.prims[1].children[0].children[0].children[0];
     layer.children[0].children[0].spec.attrs.insert(
         "param:0002".into(),
-        AttrSpec::with_value(Value::Bytes(vec![1, 2, 3])),
+        AttrSpec::with_value(Value::Bytes(vec![1, 2, 3].into())),
     );
     let mut edited = doc.clone();
     edited.prims[1].children[0].children[0].children[0]
@@ -824,5 +824,46 @@ fn what_a_layer_parameter_reads_is_kept() {
         assert!(matches!(attrs["param:0001"].value, Some(Value::PrimRef(_))));
         let read = attrs.get(stage.as_str()).and_then(|a| a.value.clone());
         assert_eq!(read, (menu != 1).then_some(Value::Int(menu)));
+
+        // The way the app saves: a new file, and what was changed into the file it opened.
+        let mut project = bae_model::Stage::new();
+        let path = std::path::Path::new("/nonexistent/matte.aep");
+        bae_interop_ae::open_document_into(&back, path, &mut project, &MATTE).unwrap();
+        let export =
+            |of: &bae_model::Stage| bae_interop_ae::export::export(of, &Default::default());
+        let stages = |bytes: &[u8]| -> Vec<i32> {
+            let tags = bytes
+                .windows(12)
+                .filter(|w| w.starts_with(b"tdps\0\0\0\x04"));
+            let all = tags.map(|w| i32::from_be_bytes(w[8..].try_into().unwrap()));
+            all.filter(|n| *n != 0).collect()
+        };
+        let before = export(&project);
+        assert_eq!(stages(&aep::encode(&before, &MATTE).unwrap()), kept);
+        let mut look = vec![PrimPath::root()];
+        let effect = std::iter::from_fn(|| {
+            let path = look.pop()?;
+            look.extend(project.children(&path));
+            Some(path)
+        })
+        .find(|path| {
+            project
+                .prim(path)
+                .is_some_and(|p| p.is_a(&PrimType::EFFECT))
+        });
+        let effect = effect.expect("the effect was opened");
+        let (next, ae) = [(2, -2), (3, -1), (2, -2)][menu as usize - 1];
+        let set = serde_json::json!({"path": effect, "attr": stage, "value": Value::Int(next)});
+        bae_model::CommandRegistry::with_builtins()
+            .execute(
+                &mut project,
+                &bae_model::AuthorId::new("user:test").unwrap(),
+                "attr.set",
+                set,
+            )
+            .unwrap();
+        let after = aep::with_ids(export(&project), Some((&before, &bytes)));
+        let edited = aep::encode_edits(&bytes, &before, &after, &MATTE).unwrap();
+        assert_eq!(stages(&edited), [ae], "{menu} to {next}");
     }
 }

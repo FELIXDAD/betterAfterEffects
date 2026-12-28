@@ -15,7 +15,9 @@ use crate::effects::image_grid;
 use crate::gpu::{
     self, Binding, Kernel, KernelKey, KernelSource, Resource, Runtime, UniformWriter,
 };
+use crate::plugin_controls::{Holds, Known, Told};
 use crate::target::{EffectTarget, TargetEffect, in_texel_space};
+use Holds::{Menu, Number, Switch};
 
 const WGSL: bae_gpu::Wgsl = crate::wgsl!("shadow.wgsl");
 const UNIFORM: u32 = 112;
@@ -48,36 +50,43 @@ enum Control {
     Fade,
 }
 
-/// What a control holds.
-#[derive(Clone, Copy, Debug)]
-enum Kind {
-    Number,
-    Switch,
-    Color,
-    /// With so many choices.
-    Menu(usize),
+/// The effect whose numbers these are.
+const NUMBERED: &str = "PC_CratesLongShadow";
+
+const fn is(control: Control, id: u32, name: &'static str, holds: Holds) -> Known<Control> {
+    Known {
+        control,
+        id,
+        name,
+        holds,
+    }
 }
 
-const CONTROLS: &[(Control, &str, Kind)] = &[
-    (Control::Expands, "Expand Bounds", Kind::Switch),
-    (Control::Sides, "Expand Mode", Kind::Menu(2)),
-    (Control::All, "Expand", Kind::Number),
-    (Control::Left, "Expand Left", Kind::Number),
-    (Control::Top, "Expand Top", Kind::Number),
-    (Control::Right, "Expand Right", Kind::Number),
-    (Control::Bottom, "Expand Bottom", Kind::Number),
-    (Control::Length, "Length", Kind::Number),
-    (Control::Opacity, "Opacity", Kind::Number),
-    (Control::Direction, "Direction", Kind::Number),
-    (Control::Color, "Color", Kind::Color),
-    (Control::Offset, "Height Offset", Kind::Number),
-    (Control::Preview, "Preview Mode", Kind::Switch),
-    (Control::Fades, "Shadow Decay", Kind::Switch),
-    (Control::Fade, "Shadow Decay", Kind::Number),
+const CONTROLS: &[Known<Control>] = &[
+    is(Control::Expands, 3, "Expand Bounds", Switch),
+    is(
+        Control::Sides,
+        14,
+        "Expand Mode",
+        Menu(&[&["Simple", "Advanced"]]),
+    ),
+    is(Control::All, 15, "Expand", Number),
+    is(Control::Left, 16, "Expand Left", Number),
+    is(Control::Top, 17, "Expand Top", Number),
+    is(Control::Right, 18, "Expand Right", Number),
+    is(Control::Bottom, 19, "Expand Bottom", Number),
+    is(Control::Length, 4, "Length", Number),
+    is(Control::Opacity, 5, "Opacity", Number),
+    is(Control::Direction, 6, "Direction", Number),
+    is(Control::Color, 7, "Color", Holds::Color),
+    is(Control::Offset, 8, "Height Offset", Number),
+    is(Control::Preview, 9, "Preview Mode", Switch),
+    is(Control::Fades, 10, "Shadow Decay", Switch),
+    is(Control::Fade, 11, "Shadow Decay", Number),
 ];
 
 /// It changes nothing itself: the plug-in sets the other controls from it.
-const PRESETS: &str = "Plugin Presets";
+const PRESETS: &[(u32, &str)] = &[(2, "Plugin Presets")];
 
 /// Where an installed version has the controls.
 #[derive(Debug)]
@@ -91,18 +100,17 @@ struct Controls {
 impl Controls {
     /// Those of `plugin`; `None`: it is no such shadow, or another version of it.
     fn of(plugin: &EffectDef) -> Option<Self> {
+        let told = Told::of(plugin, NUMBERED, CONTROLS);
         let (mut found, mut others) = (Vec::new(), Vec::new());
         for p in &plugin.params {
-            let known = CONTROLS.iter().find(|(_, name, kind)| {
-                *name == p.name
-                    && match (kind, &p.kind) {
-                        (Kind::Number, ParamKind::Slider { .. } | ParamKind::Angle)
-                        | (Kind::Switch, ParamKind::Checkbox)
-                        | (Kind::Color, ParamKind::Color) => true,
-                        (Kind::Menu(n), ParamKind::Popup { options }) => options.len() == *n,
-                        _ => false,
-                    }
-            });
+            // (A menu with more in it is another version's.)
+            let whole = |known: &&'static Known<Control>| match (known.holds, &p.kind) {
+                (Menu(menus), ParamKind::Popup { options }) => {
+                    menus.iter().any(|menu| menu.len() == options.len())
+                }
+                _ => true,
+            };
+            let known = told.control(p).filter(whole);
             let empty = matches!(
                 p.kind,
                 ParamKind::GroupStart
@@ -111,13 +119,13 @@ impl Controls {
                     | ParamKind::Display
             );
             match known {
-                Some((control, ..)) => found.push((*control, p.id, p.default.clone())),
-                None if empty || p.name == PRESETS => {}
+                Some(known) => found.push((known.control, p.id, p.default.clone())),
+                None if empty || told.is_one(p, PRESETS) => {}
                 None => others.push((p.id, p.default.clone())),
             }
         }
         let has = |control| found.iter().any(|f| f.0 == control);
-        let all = CONTROLS.iter().all(|c| has(c.0)) && found.len() == CONTROLS.len();
+        let all = CONTROLS.iter().all(|c| has(c.control)) && found.len() == CONTROLS.len();
         all.then_some(Self { found, others })
     }
 

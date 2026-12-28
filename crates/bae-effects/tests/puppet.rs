@@ -123,3 +123,85 @@ fn the_layer_alpha_is_traced_in_the_background() {
         "taken once"
     );
 }
+
+/// What meshes of After Effects cost a frame on the processor: five characters' worth of layers
+/// whose pins all move, each drawn and matting a layer over it. `cargo test --release -p
+/// bae-effects --test puppet moving_meshes_cost -- --ignored --nocapture`.
+#[test]
+#[ignore = "a measurement"]
+fn moving_meshes_cost() {
+    use bae_effects::effects::puppet::{DENSITY, EXPANSION, MESHES};
+    use bae_render::{TrackMatte, TrackMatteMode};
+    let Some(gpu) = bae_gpu::testing::shared_context() else {
+        return;
+    };
+    let mut renderer = Renderer::new(gpu);
+    bae_effects::register(
+        &mut bae_model::EffectRegistry::new(),
+        renderer.effects_mut(),
+    );
+    renderer.set_continuous(true);
+    let mesh: &[u8] = include_bytes!("../../bae-anim/tests/fixtures/puppet_four_pins.bin");
+    let places = [[180.0, 50.0], [100.0, 50.0], [20.0, 50.0], [60.0, 20.0]];
+    let solid = |name: String, color: [f32; 4]| {
+        let (width, height) = (200, 100);
+        let content = LayerContent::Solid {
+            color,
+            width,
+            height,
+        };
+        RenderLayer::new(path(&format!("/comps/main/layers/{name}")), content)
+    };
+    let comp = |frame: usize| {
+        let mut comp = RenderComp::new(path("/comps/main"), 1920, 1080);
+        for i in 0..5 {
+            let mut over = solid(format!("over{i}"), [0.0, 0.0, 1.0, 1.0]);
+            over.track_matte = Some(TrackMatte {
+                layer: comp.layers.len() + 1,
+                mode: TrackMatteMode::Alpha,
+            });
+            let mut puppet = solid(format!("puppet{i}"), [1.0, 0.5, 0.0, 1.0]);
+            let sway = (frame as f64 * 0.1 + f64::from(i)).sin() * 10.0;
+            let pins =
+                places.map(|[x, y]| pin([x, y], [x + sway * y / 50.0, y + sway * x / 100.0]));
+            puppet.effects = vec![RenderEffect {
+                path: path(&format!("/comps/main/layers/puppet{i}/effects/Puppet")),
+                enabled: true,
+                effect: MATCH_NAME.into(),
+                params: vec![
+                    (EXPANSION, bae_model::Value::Float(3.0)),
+                    (DENSITY, bae_model::Value::Float(10.0)),
+                    (MESHES, bae_model::Value::Bytes(mesh.to_vec().into())),
+                    (PINS_PARAM, pack(&pins)),
+                ],
+            }];
+            let to = DVec2::new(f64::from(i) * 300.0 + 40.0, 200.0);
+            for layer in [&mut over, &mut puppet] {
+                layer.transform = glam::DAffine2::from_translation(to);
+            }
+            comp.layers.extend([over, puppet]);
+        }
+        comp
+    };
+    let mut times = Vec::new();
+    for frame in 0..120 {
+        let comp = comp(frame);
+        let began = std::time::Instant::now();
+        let request = RenderRequest::default();
+        let stats = renderer.render_frame(&comp, &request).unwrap().stats;
+        if frame >= 20 {
+            let planned = stats.build.as_secs_f64() * 1e3;
+            times.push((began.elapsed().as_secs_f64() * 1e3, planned));
+        }
+    }
+    let median = |of: fn(&(f64, f64)) -> f64| {
+        let mut all: Vec<f64> = times.iter().map(of).collect();
+        all.sort_by(f64::total_cmp);
+        all[all.len() / 2]
+    };
+    println!(
+        "five moving meshes: {:.2} ms of the processor a frame, {:.2} of them for the plan",
+        median(|t| t.0),
+        median(|t| t.1)
+    );
+}

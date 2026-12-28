@@ -126,9 +126,11 @@ pub struct Placement {
     pub key: String,
     /// The panel's area in egui points.
     pub rect: egui::Rect,
-    /// Something BAE draws (a menu, a dialog, a floating panel) lies over
-    /// part of it: the WebView, always above, hides meanwhile.
-    pub covered: bool,
+    /// The parts of it that something BAE draws lies over (a menu, a dialog, a
+    /// floating panel): the WebView, always above, leaves them out.
+    pub over: Vec<egui::Rect>,
+    /// A modal dialog is open: the page is seen and takes nothing.
+    pub inert: bool,
     /// The window it is in (a floating panel's is its own).
     pub viewport: egui::ViewportId,
 }
@@ -481,7 +483,8 @@ impl bae_ui::DialogHost for Modals {
                 panel: panel.clone(),
                 key: panel.as_str().to_owned(),
                 rect,
-                covered: covered(ctx, rect, ui.layer_id()),
+                over: over(ctx, rect, ui.layer_id()),
+                inert: false,
                 viewport: ctx.viewport_id(),
             });
         });
@@ -568,12 +571,12 @@ impl Panel for CepPanel {
             cx.grow_window(size - rect.size());
         }
         ui.allocate_rect(rect, egui::Sense::hover());
-        let covered = bae_ui::panel::modal_open(ui.ctx()) || covered(ui.ctx(), rect, ui.layer_id());
         self.frame.drawn.lock().unwrap().placements.push(Placement {
             panel: cx.panel.clone(),
             key: self.key.clone(),
             rect,
-            covered,
+            over: over(ui.ctx(), rect, ui.layer_id()),
+            inert: bae_ui::panel::modal_open(ui.ctx()),
             viewport: ui.ctx().viewport_id(),
         });
     }
@@ -679,24 +682,54 @@ pub fn page_key_events(press: &bae_cep::bridge::KeyPress) -> Option<[egui::Event
     ])
 }
 
-/// Whether another layer is on top somewhere in `rect` (sampled on a grid:
-/// menus, dialogs and floating panels are rectangles), above `layer`.
-fn covered(ctx: &egui::Context, rect: egui::Rect, layer: egui::LayerId) -> bool {
-    const STEPS: usize = 6;
-    (0..=STEPS).any(|i| {
-        (0..=STEPS).any(|j| {
-            let at = rect.min
-                + egui::vec2(
-                    rect.width() * i as f32 / STEPS as f32,
-                    rect.height() * j as f32 / STEPS as f32,
-                );
-            let inside = rect.shrink(1.0).clamp(at);
-            // Only what is drawn at the panel's order or above covers it: a
-            // floating window's rounded corner shows the dock below.
-            ctx.layer_id_at(inside)
-                .is_some_and(|top| top != layer && top.order >= layer.order)
+/// The parts of `rect` that menus, dialogs and floating panels lie over: the areas that
+/// are drawn above `layer`.
+fn over(ctx: &egui::Context, rect: egui::Rect, layer: egui::LayerId) -> Vec<egui::Rect> {
+    let above: Vec<_> = ctx.memory(|m| {
+        let visible = m.areas().visible_layer_ids();
+        // From the lowest to the highest. (What is no area, as the dock, is below them all.)
+        let own = m.layer_ids().position(|l| l == layer);
+        m.layer_ids()
+            .enumerate()
+            .filter(|(i, l)| visible.contains(l) && own.map_or(*l != layer, |own| *i > own))
+            .filter_map(|(_, l)| Some((l, m.area_rect(l.id)?)))
+            .collect()
+    });
+    above
+        .into_iter()
+        .filter(|(l, _)| !bae_ui::panel::see_through(ctx, l.id))
+        .map(|(l, area)| match ctx.layer_transform_to_global(l) {
+            Some(moved) => (moved * area).intersect(rect),
+            None => area.intersect(rect),
         })
-    })
+        .filter(|area| area.width() >= 1.0 && area.height() >= 1.0)
+        .collect()
+}
+
+/// `size` without `holes`, as rectangles beside each other: `[x, y, width, height]`.
+pub fn without(size: [f64; 2], holes: &[[f64; 4]]) -> Vec<[f64; 4]> {
+    let mut parts = vec![[0.0, 0.0, size[0], size[1]]];
+    for &[hx, hy, hw, hh] in holes {
+        let mut left = Vec::new();
+        for [x, y, w, h] in parts {
+            let (x0, y0) = (hx.clamp(x, x + w), hy.clamp(y, y + h));
+            let (x1, y1) = ((hx + hw).clamp(x, x + w), (hy + hh).clamp(y, y + h));
+            if x0 >= x1 || y0 >= y1 {
+                left.push([x, y, w, h]);
+                continue;
+            }
+            // Above it and below it, then at its sides.
+            let around = [
+                [x, y, w, y0 - y],
+                [x, y1, w, y + h - y1],
+                [x, y0, x0 - x, y1 - y0],
+                [x1, y0, x + w - x1, y1 - y0],
+            ];
+            left.extend(around.into_iter().filter(|p| p[2] > 0.0 && p[3] > 0.0));
+        }
+        parts = left;
+    }
+    parts
 }
 
 /// `PlayerDebugMode` of CEP 12 is `1`: unsigned extensions load, as in AE.
@@ -1080,6 +1113,11 @@ impl HostCalls {
             "util/zlib" => Some(bae_cep::node::zlib(&args)),
             "util/hash" => Some(bae_cep::node::hash(&args)),
             "util/env" => Some(bae_cep::node::env()),
+            "util/pbkdf2" => Some(bae_cep::node::pbkdf2(&args)),
+            "util/scrypt" => Some(bae_cep::node::scrypt(&args)),
+            "util/aes" => Some(bae_cep::node::aes(&args)),
+            "util/power" => Some(bae_cep::node::power(&args)),
+            "util/system" => Some(json!({ "err": 0, "data": computer() })),
             "util/openURL" => {
                 let url = args.get("url").and_then(|u| u.as_str()).unwrap_or("");
                 let web = ["http://", "https://", "mailto:"]
@@ -1094,6 +1132,29 @@ impl HostCalls {
             _ => None,
         }
     }
+}
+
+/// What Node's `os` says of the computer.
+fn computer() -> serde_json::Value {
+    use bae_platform::{memory, system};
+    let about = system::system();
+    let connections: Vec<_> = system::addresses()
+        .iter()
+        .map(|a| {
+            let hardware = a.hardware.map(|b| format!("{b:02x}")).join(":");
+            json!({
+                "name": a.connection, "address": a.address.to_string(), "prefix": a.prefix,
+                "v6": a.address.is_ipv6(), "mac": hardware, "internal": a.internal,
+                "scope": a.scope,
+            })
+        })
+        .collect();
+    json!({
+        "hostname": about.hostname, "release": about.release, "version": about.version,
+        "processor": about.processor, "total": memory::total_bytes(),
+        "free": memory::reclaimable_bytes(), "load": system::load(), "uptime": system::uptime(),
+        "addresses": connections,
+    })
 }
 
 /// `cep.fs.showOpenDialog(Ex)` / `showSaveDialogEx`: the system's file
@@ -1145,8 +1206,16 @@ fn file_dialog(kind: &str, args: &serde_json::Value) -> serde_json::Value {
 
 impl HostCalls {
     fn process(&self, panel: &PanelId, op: &str, args: &serde_json::Value) -> serde_json::Value {
+        use bae_cep::process::{Characters, Output, Start};
         let pid = args.get("pid").and_then(|p| p.as_u64()).unwrap_or(0) as u32;
         let flag = |ok: bool| json!({ "err": if ok { 0 } else { 1 } });
+        // Node's pages take what programs write as bytes, `cep.process` as text.
+        let bytes = args["bytes"] == true;
+        let encoded = |bytes: &[u8]| json!(bae_cep::fs::base64_encode(bytes));
+        let failed = |start: &bae_cep::process::Start, error: std::io::Error| {
+            tracing::info!("CEP panel: {:?}: {error}", start.args.first());
+            json!({ "err": bae_cep::fs::err::NOT_FOUND, "code": bae_cep::files::code(&error) })
+        };
         match op {
             "isRunning" => json!({ "err": 0, "data": self.processes.is_running(pid) }),
             "terminate" => flag(self.processes.terminate(pid)),
@@ -1154,28 +1223,47 @@ impl HostCalls {
                 self.processes.wait(pid);
                 json!({ "err": 0 })
             }
-            "stdin" => flag(
-                self.processes
-                    .write_stdin(pid, args.get("data").and_then(|d| d.as_str()).unwrap_or(""))
-                    .is_ok(),
-            ),
+            "signal" => {
+                let signal = args["signal"].as_i64().and_then(|s| i32::try_from(s).ok());
+                let done = bae_platform::process::signal(pid, signal.unwrap_or(15));
+                match done {
+                    Ok(()) => json!({ "err": 0 }),
+                    Err(error) if error.kind() == std::io::ErrorKind::PermissionDenied => {
+                        json!({ "err": "EPERM" })
+                    }
+                    Err(_) => json!({ "err": "ESRCH" }),
+                }
+            }
+            "stdin" => {
+                let data = args["data"].as_str().unwrap_or("");
+                let data = match bytes {
+                    true => bae_cep::fs::base64_decode(data).unwrap_or_default(),
+                    false => data.as_bytes().to_vec(),
+                };
+                flag(self.processes.write_stdin(pid, &data).is_ok())
+            }
+            "stdinEnd" => {
+                self.processes.end_stdin(pid);
+                json!({ "err": 0 })
+            }
             "create" => {
-                let list: Vec<String> = args
-                    .get("args")
-                    .and_then(|a| a.as_array())
-                    .map(|a| {
-                        a.iter()
-                            .filter_map(|v| v.as_str().map(str::to_owned))
-                            .collect()
-                    })
-                    .unwrap_or_default();
+                let start = Start::asked(args);
                 let (outbox, wake, panel) = (self.outbox.clone(), self.wake.clone(), panel.clone());
-                let created = self.processes.create(&list, move |pid, output| {
-                    use bae_cep::process::Output;
+                let text = Mutex::new([Characters::default(), Characters::default()]);
+                let created = self.processes.create(&start, move |pid, output| {
+                    let written = |i: usize, data: &[u8]| match bytes {
+                        true => encoded(data),
+                        false => json!(text.lock().unwrap()[i].text(data)),
+                    };
                     let (kind, data) = match output {
-                        Output::Stdout(text) => ("stdout", json!(text)),
-                        Output::Stderr(text) => ("stderr", json!(text)),
-                        Output::Quit(code) => ("quit", json!(code)),
+                        Output::Stdout(data) => ("stdout", written(0, &data)),
+                        Output::Stderr(data) => ("stderr", written(1, &data)),
+                        Output::Quit { ended, open } if bytes => (
+                            "quit",
+                            json!({ "code": ended.code, "signal": ended.signal, "open": open }),
+                        ),
+                        Output::Quit { ended, .. } => ("quit", json!(ended.code.unwrap_or(-1))),
+                        Output::Closed => ("closed", json!(null)),
                     };
                     let script = format!("window.__bae_cep.process({pid}, \"{kind}\", {data});");
                     outbox.lock().unwrap().push((panel.clone(), script));
@@ -1183,20 +1271,21 @@ impl HostCalls {
                 });
                 match created {
                     Ok(pid) => json!({ "err": 0, "data": pid }),
-                    Err(error) => {
-                        tracing::info!("CEP panel: {list:?}: {error}");
-                        json!({ "err": bae_cep::fs::err::NOT_FOUND })
-                    }
+                    Err(error) => failed(&start, error),
                 }
             }
             "run" => {
-                let command = args.get("command").and_then(|c| c.as_str()).unwrap_or("");
-                match bae_cep::process::run(command) {
-                    Ok((status, stdout, stderr)) => json!({
-                        "err": if status == 0 { 0 } else { 1 },
-                        "data": { "status": status, "stdout": stdout, "stderr": stderr },
-                    }),
-                    Err(_) => json!({ "err": bae_cep::fs::err::NOT_FOUND }),
+                let start = Start::asked(args);
+                let input = args["input"].as_str().and_then(bae_cep::fs::base64_decode);
+                let limit = args["timeout"].as_u64().filter(|ms| *ms > 0);
+                let limit = limit.map(std::time::Duration::from_millis);
+                match bae_cep::process::run(&start, input.unwrap_or_default(), limit) {
+                    Ok(ran) => json!({ "err": 0, "data": {
+                        "pid": ran.pid, "code": ran.ended.code, "signal": ran.ended.signal,
+                        "late": ran.late,
+                        "stdout": encoded(&ran.stdout), "stderr": encoded(&ran.stderr),
+                    } }),
+                    Err(error) => failed(&start, error),
                 }
             }
             _ => json!({ "err": bae_cep::fs::err::INVALID_PARAMS }),
@@ -1276,6 +1365,25 @@ fn percent_decode(text: &str) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_page_keeps_what_nothing_lies_over() {
+        let size = [100.0, 50.0];
+        let area = |parts: &[[f64; 4]]| parts.iter().map(|p| p[2] * p[3]).sum::<f64>();
+        assert_eq!(without(size, &[]), [[0.0, 0.0, 100.0, 50.0]]);
+        // At a corner, and a second one over a part of it.
+        let holes = [[80.0, -5.0, 40.0, 25.0], [90.0, 10.0, 10.0, 20.0]];
+        let parts = without(size, &holes);
+        assert_eq!(area(&parts), 5000.0 - 400.0 - 100.0, "{parts:?}");
+        for [x, y, w, h] in &parts {
+            assert!(*x >= 0.0 && *y >= 0.0 && x + w <= 100.0 && y + h <= 50.0);
+        }
+        // In the middle: four parts around it.
+        assert_eq!(without(size, &[[40.0, 20.0, 10.0, 10.0]]).len(), 4);
+        // Beside it, and all of it.
+        assert_eq!(area(&without(size, &[[100.0, 0.0, 9.0, 9.0]])), 5000.0);
+        assert!(without(size, &[[-1.0, -1.0, 200.0, 200.0]]).is_empty());
+    }
 
     #[test]
     fn pages_have_file_addresses_as_in_cep() {

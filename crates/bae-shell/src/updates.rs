@@ -836,8 +836,8 @@ mod tests {
         h.run_steps(3);
         assert!(says(&h, &Problem::NotInstalled.sentence()));
         assert!(h.query_by_label(tr("Update")).is_none());
-        for place in ["GitHub Downloads", "rimlight.studio Downloads"] {
-            h.get_by_label(tr(place));
+        for place in crate::ui::downloads::places(None) {
+            h.get_by_label(tr(place.name));
         }
     }
 
@@ -881,8 +881,8 @@ mod tests {
         h.state_mut().updates.news = Some(News::Incomplete);
         h.run_steps(3);
         assert!(says(&h, tr("BAE was not updated completely")));
-        for place in ["GitHub Downloads", "rimlight.studio Downloads"] {
-            h.get_by_label(tr(place));
+        for place in crate::ui::downloads::places(None) {
+            h.get_by_label(tr(place.name));
         }
     }
 }

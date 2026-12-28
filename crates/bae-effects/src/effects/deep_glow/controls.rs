@@ -1,10 +1,12 @@
-//! Where an installed Deep Glow has the controls of the glow: found by name, as the
-//! two effects and their versions number them differently and do not all have the same
-//! ones; and whether BAE draws an effect with what they are set to.
+//! Where an installed Deep Glow has the controls of the glow: found by the numbers Deep Glow 2
+//! has for them, or by name, as not all versions have the same ones and the first Deep Glow's
+//! numbers are not known; and whether BAE draws an effect with what they are set to.
 
 use bae_model::effect::OWN_LAYER;
 use bae_model::{EffectDef, EffectParamDef, ParamKind, Value};
 use bae_render::effect::ParameterKeys;
+
+use crate::plugin_controls::{Holds, Known, LINE, Told, in_english};
 
 /// A control of the glow.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -45,90 +47,153 @@ pub(super) enum Control {
     Unmult,
 }
 
-/// What a control holds.
-#[derive(Clone, Copy, Debug)]
-enum Kind {
-    Number,
-    Switch,
-    Color,
-    /// A layer, for something only the plug-in draws.
-    Layer,
-    /// A menu: its texts, and what each is here. Any other is the plug-in's.
-    Menu(&'static [(&'static str, i64)]),
+use Holds::{Layer, Menu, Number, Switch};
+
+/// The effect whose numbers are in [`CONTROLS`], [`NO_MATTER`] and [`OLD`]: Deep Glow 2, whose
+/// versions 1.0.2 and 1.1.0 have the same ones. (Those of the first Deep Glow are not known.)
+const NUMBERED: &str = "PEDG2";
+
+const fn is(control: Control, id: u32, name: &'static str, holds: Holds) -> Known<Control> {
+    Known {
+        control,
+        id,
+        name,
+        holds,
+    }
 }
 
-use Kind::{Layer, Menu, Number, Switch};
-
-const CONTROLS: &[(Control, &str, Kind)] = &[
-    (Control::Radius, "Radius", Number),
-    (Control::Exposure, "Exposure", Number),
-    (Control::Mode, "Glow Mode", Menu(&[("Exponential", 1)])),
-    (
-        Control::Blend,
-        "Blend Mode",
-        Menu(&[("Screen", 1), ("Add", 2)]),
+const CONTROLS: &[Known<Control>] = &[
+    is(Control::Radius, 17, "Radius", Number),
+    is(Control::Exposure, 18, "Exposure", Number),
+    is(
+        Control::Mode,
+        103,
+        "Glow Mode",
+        Menu(&[&["Exponential", "Lens Iris"]]),
     ),
-    (
+    is(
+        Control::Blend,
+        24,
+        "Blend Mode",
+        Menu(&[&["Screen", "Add"]]),
+    ),
+    is(
         Control::By,
+        95,
         "Threshold Mode",
-        // (1.0.2 calls the first one so, and has Saturation too.)
         Menu(&[
+            &["Chrominance", "Luminance"],
+            &["Standard (Per Channel)", "Saturation", "Luminance"],
+        ]),
+    ),
+    is(Control::Threshold, 20, "Threshold", Number),
+    is(Control::Soft, 21, "Threshold Smooth", Number),
+    is(Control::Saturation, 96, "Saturation Bias", Number),
+    is(Control::MaskLayer, 150, "Mask Layer", Layer),
+    is(Control::AutoGamma, 26, "Auto Detect Gamma", Switch),
+    is(Control::Gamma, 154, "Gamma Correction", Number),
+    is(Control::Aspect, 31, "Aspect Ratio", Number),
+    is(Control::Angled, 32, "Enable Angle", Switch),
+    is(Control::Angle, 33, "Aspect Angle", Number),
+    is(Control::Moved, 36, "Enable Pixel Aberration", Switch),
+    is(
+        Control::MovedChannels,
+        37,
+        "Aberration Channels",
+        Menu(&[&["Red & Green", "Red & Blue", "Green & Blue"]]),
+    ),
+    is(Control::MovedBy, 38, "Pixel Offset", Number),
+    is(Control::Widths, 1036, "Enable Glow Aberration", Switch),
+    is(Control::WidthRed, 97, "Multiply Red", Number),
+    is(Control::WidthGreen, 98, "Multiply Green", Number),
+    is(Control::WidthBlue, 99, "Multiply Blue", Number),
+    is(
+        Control::Tint,
+        43,
+        "Tint Mode",
+        Menu(&[&["Off", LINE, "Monocolor", "Duocolor"]]),
+    ),
+    is(
+        Control::TintBlend,
+        67,
+        "Tint Blend Mode",
+        Menu(&[&["Multiply", "Overlay", "Soft Light"]]),
+    ),
+    is(Control::Color, 42, "Color", Holds::Color),
+    is(Control::Outer, 66, "Color Outer", Holds::Color),
+    is(Control::TintStrength, 44, "Tint Strength", Number),
+    is(
+        Control::Tone,
+        93,
+        "Operation",
+        Menu(&[&[
+            "None",
+            LINE,
+            "ACES Filmic",
+            "Filmic",
+            "Hable Filmic",
+            "Reinhard",
+            "Reinhard 2",
+            LINE,
+            "Clamp Chroma",
+        ]]),
+    ),
+    is(Control::ToneMix, 82, "Mix", Number),
+    is(Control::Dirt, 86, "Texture", Layer),
+    is(
+        Control::Quality,
+        48,
+        "Quality Preset",
+        Menu(&[&[
+            "Draft", "Low", "Medium", "Standard", "High", "Extreme", LINE, "Custom",
+        ]]),
+    ),
+    is(
+        Control::View,
+        135,
+        "View",
+        Menu(&[&[
+            "Final Result",
+            "Glow Input",
+            LINE,
+            "Lens Dirt Input",
+            "Lens Dirt Matte",
+            "Lens Dirt Matted",
+        ]]),
+    ),
+    is(
+        Control::DebugView,
+        136,
+        "Debug View",
+        Menu(&[&["Blur W", "Blur H", "None"]]),
+    ),
+    is(Control::SourceOpacity, 54, "Source Opacity", Number),
+    is(Control::Unmult, 55, "Unmult", Switch),
+];
+
+/// What the text of a menu is here; any other is the plug-in's.
+fn meaning(control: Control, text: &str) -> Option<i64> {
+    let texts: &[(&str, i64)] = match control {
+        Control::Mode => &[("Exponential", 1)],
+        Control::Blend => &[("Screen", 1), ("Add", 2)],
+        // (1.0.2 calls the first one so, and has Saturation too.)
+        Control::By => &[
             ("Chrominance", 1),
             ("Standard (Per Channel)", 1),
             ("Luminance", 2),
-        ]),
-    ),
-    (Control::Threshold, "Threshold", Number),
-    (Control::Soft, "Threshold Smooth", Number),
-    (Control::Saturation, "Saturation Bias", Number),
-    (Control::MaskLayer, "Mask Layer", Layer),
-    (Control::AutoGamma, "Auto Detect Gamma", Switch),
-    (Control::Gamma, "Gamma Correction", Number),
-    (Control::Aspect, "Aspect Ratio", Number),
-    (Control::Angled, "Enable Angle", Switch),
-    (Control::Angle, "Aspect Angle", Number),
-    (Control::Moved, "Enable Pixel Aberration", Switch),
-    (
-        Control::MovedChannels,
-        "Aberration Channels",
-        Menu(&[("Red & Green", 1), ("Red & Blue", 2), ("Green & Blue", 3)]),
-    ),
-    (Control::MovedBy, "Pixel Offset", Number),
-    (Control::Widths, "Enable Glow Aberration", Switch),
-    (Control::WidthRed, "Multiply Red", Number),
-    (Control::WidthGreen, "Multiply Green", Number),
-    (Control::WidthBlue, "Multiply Blue", Number),
-    (
-        Control::Tint,
-        "Tint Mode",
-        Menu(&[("Off", 1), ("Monocolor", 3), ("Duocolor", 4)]),
-    ),
-    (
-        Control::TintBlend,
-        "Tint Blend Mode",
-        Menu(&[("Multiply", 1), ("Overlay", 2), ("Soft Light", 3)]),
-    ),
-    (Control::Color, "Color", Kind::Color),
-    (Control::Outer, "Color Outer", Kind::Color),
-    (Control::TintStrength, "Tint Strength", Number),
-    (
-        Control::Tone,
-        "Operation",
-        Menu(&[
+        ],
+        Control::MovedChannels => &[("Red & Green", 1), ("Red & Blue", 2), ("Green & Blue", 3)],
+        Control::Tint => &[("Off", 1), ("Monocolor", 3), ("Duocolor", 4)],
+        Control::TintBlend => &[("Multiply", 1), ("Overlay", 2), ("Soft Light", 3)],
+        Control::Tone => &[
             ("None", 0),
             ("ACES Filmic", 3),
             ("Filmic", 4),
             ("Hable Filmic", 5),
             ("Reinhard", 6),
             ("Reinhard 2", 7),
-        ]),
-    ),
-    (Control::ToneMix, "Mix", Number),
-    (Control::Dirt, "Texture", Layer),
-    (
-        Control::Quality,
-        "Quality Preset",
-        Menu(&[
+        ],
+        Control::Quality => &[
             ("Draft", 0),
             ("Low", 1),
             ("Medium", 2),
@@ -136,61 +201,62 @@ const CONTROLS: &[(Control, &str, Kind)] = &[
             ("High", 4),
             ("Extreme", 5),
             ("Custom", 6),
-        ]),
-    ),
-    (
-        Control::View,
-        "View",
-        Menu(&[("Final Result", 1), ("Glow Input", 2)]),
-    ),
-    (Control::DebugView, "Debug View", Menu(&[("None", 0)])),
-    (Control::SourceOpacity, "Source Opacity", Number),
-    (Control::Unmult, "Unmult", Switch),
-];
+        ],
+        Control::View => &[("Final Result", 1), ("Glow Input", 2)],
+        Control::DebugView => &[("None", 0)],
+        _ => &[],
+    };
+    texts.iter().find(|(t, _)| *t == text).map(|t| t.1)
+}
 
 /// Controls that change nothing BAE draws, whatever they are set to: they are for what
 /// a [`Layer`] or a menu above already leaves to the plug-in, or say how it computes.
 /// (Checked: the picture stays as it is.)
-const NO_MATTER: &[&str] = &[
-    // For Lens Iris.
-    "Iris Layer",
-    "Iris Sampling Quality",
-    "Iris Iterations",
-    "Radii Easing",
-    "Iris Sample Quality",
-    "Iris Cull Small Values",
-    "Quality Preset Iris",
-    "View Iris",
+const NO_MATTER: &[(u32, &str)] = &[
+    // For Lens Iris. (Of the two called View the first has it; by name they are told apart by
+    // what is in them.)
+    (53, "View Iris"),
+    (105, "Iris Layer"),
+    (107, "Iris Sampling Quality"),
+    (118, "Iris Iterations"),
+    (119, "Radii Easing"),
+    (131, "Iris Sample Quality"),
+    (146, "Iris Cull Small Values"),
+    (1048, "Quality Preset Iris"),
     // For a mask layer, and the texture of the lens dirt.
-    "Mask Mode",
-    "Mask Invert",
-    "Opacity",
-    "Inherit Glow Color",
-    "Matte Exposure",
-    "Matte Gamma",
-    "Repeat Edges",
+    (151, "Mask Mode"),
+    (152, "Mask Invert"),
+    (88, "Opacity"),
+    (148, "Inherit Glow Color"),
+    (89, "Matte Exposure"),
+    (90, "Matte Gamma"),
+    (120, "Repeat Edges"),
     // How it computes. (The first three are for the quality Custom, which has the look
     // of what they start at.)
-    "Resolution",
-    "Steps Multiplier",
-    "Glow Iterations",
-    "Half Float",
-    "Render Quality (Quantization)",
-    "Buffer Expansion Mode",
-    "Aux Buffer Expansion",
-    "Simplified Exposure",
-    "Pre Proc Solid Fill",
-    "Left",
-    "Top",
-    "Right",
-    "Bottom",
-    "Metal GPU Capture",
-    "Shaders Per Frame",
-    "Show Buffers",
-    "Draw Dimensions Comp UI",
-    "cout PreRender Rects",
-    "cout Buffer Dims",
+    (49, "Resolution"),
+    (50, "Steps Multiplier"),
+    (51, "Glow Iterations"),
+    (94, "Half Float"),
+    (1107, "Render Quality (Quantization)"),
+    (64, "Buffer Expansion Mode"),
+    (65, "Aux Buffer Expansion"),
+    (143, "Simplified Exposure"),
+    (155, "Pre Proc Solid Fill"),
+    (59, "Left"),
+    (60, "Top"),
+    (61, "Right"),
+    (62, "Bottom"),
+    (109, "Metal GPU Capture"),
+    (137, "Shaders Per Frame"),
+    (57, "Show Buffers"),
+    (132, "Draw Dimensions Comp UI"),
+    (114, "cout PreRender Rects"),
+    (115, "cout Buffer Dims"),
 ];
+
+/// What the plug-in keeps for old projects only, which does nothing: a group of these, and
+/// two outside of it. Also what has the word in its name.
+const OLD: &[(u32, &str)] = &[(133, "Deprecated"), (58, "Deprecated"), (102, "Deprecated")];
 
 /// A control that decides whether BAE draws the effect.
 #[derive(Clone, Debug)]
@@ -253,6 +319,10 @@ impl Controls {
         let mut parts = version.unwrap_or_default().split('.');
         let mut part = || parts.next().and_then(|n| n.parse::<u32>().ok());
         let draws_widths = (part(), part()) >= (Some(1), Some(1));
+        let told = Told::of(plugin, NUMBERED, CONTROLS);
+        let is_old = |p: &EffectParamDef| {
+            p.name.contains("Deprecated") || (told.by_number && told.is_one(p, OLD))
+        };
         let mut found: Vec<Found> = Vec::new();
         let mut decide = Vec::new();
         // The groups a parameter is in; what the plug-in keeps for old projects only
@@ -261,7 +331,7 @@ impl Controls {
         for p in &plugin.params {
             match p.kind {
                 ParamKind::GroupStart => {
-                    let old = p.name.contains("Deprecated") || groups.last() == Some(&true);
+                    let old = is_old(p) || groups.last() == Some(&true);
                     groups.push(old);
                 }
                 ParamKind::GroupEnd => {
@@ -269,51 +339,43 @@ impl Controls {
                 }
                 _ => {}
             }
-            let old = groups.last() == Some(&true) || p.name.contains("Deprecated");
+            let old = groups.last() == Some(&true) || is_old(p);
             if old || !holds_a_value(&p.kind) {
                 continue;
             }
-            // (2 has two of it: the one with the iris in it is for Lens Iris.)
+            // (2 has two called View: the one with the iris in it is for Lens Iris.)
             let for_iris = |p: &EffectParamDef| {
                 matches!(&p.kind, ParamKind::Popup { options }
                     if options.iter().any(|o| o == "View Iris"))
             };
             let views = plugin.params.iter().filter(|q| q.name == p.name).count();
-            if NO_MATTER.contains(&p.name.as_str()) || (views > 1 && for_iris(p)) {
+            let iris = !told.by_number && views > 1 && for_iris(p);
+            if told.is_one(p, NO_MATTER) || iris {
                 continue;
             }
-            let known = CONTROLS.iter().find(|(control, name, kind)| {
-                *name == p.name
-                    && found.iter().all(|f| f.control != *control)
-                    && matches!(
-                        (kind, &p.kind),
-                        (Number, ParamKind::Slider { .. } | ParamKind::Angle)
-                            | (Switch, ParamKind::Checkbox)
-                            | (Kind::Color, ParamKind::Color)
-                            | (Layer, ParamKind::Layer)
-                            | (Menu(_), ParamKind::Popup { .. })
-                    )
-            });
+            let known = told
+                .control(p)
+                .filter(|k| found.iter().all(|f| f.control != k.control));
             let mut numbers = Vec::new();
-            match (known, &p.kind) {
-                (Some((_, _, Menu(texts))), ParamKind::Popup { options }) => {
-                    let here = |text: &String| texts.iter().find(|(t, _)| t == text).map(|t| t.1);
-                    numbers = options.iter().map(here).collect();
+            match (known.map(|k| (k.control, k.holds)), &p.kind) {
+                (Some((control, Menu(menus))), ParamKind::Popup { options }) => {
+                    let texts = in_english(options, menus).into_iter();
+                    numbers = texts.map(|text| meaning(control, text)).collect();
                     let drawn = numbers.iter().map(Option::is_some).collect();
                     decide.push((p.id, Decides::Menu(drawn)));
                 }
-                (Some((_, _, Layer)), _) if p.flags.default_ref != OWN_LAYER => {
+                (Some((_, Layer)), _) if p.flags.default_ref != OWN_LAYER => {
                     decide.push((p.id, Decides::NoLayer));
                 }
-                (Some((Control::Widths, ..)), _) if !draws_widths => {
+                (Some((Control::Widths, _)), _) if !draws_widths => {
                     decide.push((p.id, Decides::Stays(p.default.clone())));
                 }
-                (Some((_, _, Number | Switch | Kind::Color)), _) => {}
+                (Some((_, Number | Switch | Holds::Color)), _) => {}
                 _ => decide.push((p.id, Decides::Stays(p.default.clone()))),
             }
-            if let Some((control, ..)) = known {
+            if let Some(known) = known {
                 found.push(Found {
-                    control: *control,
+                    control: known.control,
                     id: p.id,
                     default: p.default.clone(),
                     numbers,
@@ -466,6 +528,100 @@ pub(super) mod tests {
             slider(32, "Old Sparkle", 1.0),
             param(33, "", ParamKind::GroupEnd, None),
         ])
+    }
+
+    /// Deep Glow 2 with the controls known of it, each text as `text` has it.
+    fn second(text: impl Fn(&str) -> String) -> EffectDef {
+        let control = |k: &Known<Control>| match k.holds {
+            Number => slider(k.id, k.name, 1.0),
+            Switch => param(k.id, k.name, ParamKind::Checkbox, Some(Value::Bool(false))),
+            Holds::Color => param(k.id, k.name, ParamKind::Color, None),
+            Layer => param(k.id, k.name, ParamKind::Layer, None),
+            Menu(menus) => menu(k.id, k.name, menus[0], 1),
+        };
+        let mut params = vec![param(2, "Deep Glow 2 v1.1.0", ParamKind::Button, None)];
+        params.extend(CONTROLS.iter().map(control));
+        params.extend([
+            menu(53, "View", &["Final Result", "Glow Input", "View Iris"], 1),
+            slider(118, "Iris Iterations", 10.0),
+            slider(9999, "New", 1.0),
+            param(133, "Deprecated", ParamKind::GroupStart, None),
+            slider(27, "Gamma Correction", 1.0),
+            param(134, "", ParamKind::GroupEnd, None),
+        ]);
+        for p in &mut params[1..] {
+            p.name = text(&p.name);
+            if let ParamKind::Popup { options } = &mut p.kind {
+                for option in options.iter_mut().filter(|o| *o != LINE) {
+                    *option = text(option);
+                }
+            }
+        }
+        EffectDef {
+            match_name: NUMBERED.into(),
+            ..plugin(params)
+        }
+    }
+
+    /// The names of a translated one are others, its numbers are not.
+    #[test]
+    fn a_translated_plug_in_has_the_same_controls() {
+        let english = second(str::to_owned);
+        let translated = second(|text| format!("译 {text}"));
+        let layer = Value::PrimRef("/comp/layers/matte".parse().unwrap());
+        for effect in [&english, &translated] {
+            let glow = Controls::of(effect).unwrap();
+            assert_eq!(glow.found.len(), CONTROLS.len());
+            for (found, known) in glow.found.iter().zip(CONTROLS) {
+                assert_eq!((found.control, found.id), (known.control, known.id));
+            }
+            let set = [(43, Value::Int(4)), (24, Value::Int(2))];
+            let value = |id| set.iter().find(|v| v.0 == id).map(|v| &v.1);
+            assert_eq!(glow.choice(Control::Tint, value), Some(4));
+            assert_eq!(glow.choice(Control::Blend, value), Some(2));
+            assert_eq!(glow.choice(Control::Quality, |_| None), Some(0));
+            for (id, value, drawn) in [
+                (17, Value::Float(200.0), true),
+                (118, Value::Float(3.0), true),
+                (53, Value::Int(3), true),
+                (27, Value::Float(3.0), true),
+                (93, Value::Int(7), true),
+                // Clamp Chroma, Lens Iris, a mask layer, and what is not known.
+                (93, Value::Int(9), false),
+                (103, Value::Int(2), false),
+                (150, layer.clone(), false),
+                (9999, Value::Float(3.0), false),
+            ] {
+                let draws = glow.draws(&[(id, value)], &[]);
+                assert_eq!(draws, drawn, "{id}, {}", effect.params[1].name);
+            }
+        }
+    }
+
+    /// A version with other numbers is told by its names, or left to the plug-in: never by
+    /// numbers that mean something else.
+    #[test]
+    fn other_numbers_are_not_taken_for_those_known() {
+        let renumbered = |mut effect: EffectDef| {
+            // (Radius is where Glow Mode was, and the other way round.)
+            for p in &mut effect.params {
+                p.id = match p.id {
+                    17 => 103,
+                    103 => 17,
+                    id => id,
+                };
+            }
+            effect
+        };
+        let glow = Controls::of(&renumbered(second(str::to_owned))).unwrap();
+        let radius = glow.place(Control::Radius).unwrap();
+        assert_eq!(radius.id, 103);
+        assert!(glow.draws(&[(103, Value::Float(5.0))], &[]));
+        assert!(Controls::of(&renumbered(second(|text| format!("译 {text}")))).is_none());
+        // The first Deep Glow has numbers of its own.
+        let mut first = second(|text| format!("译 {text}"));
+        first.match_name = "PEDG".into();
+        assert!(Controls::of(&first).is_none());
     }
 
     #[test]

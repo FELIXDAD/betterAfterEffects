@@ -2222,6 +2222,47 @@ fn psd_layers_are_laid_out_as_ae() {
     assert_eq!(looks(&theirs), looks(&ours));
 }
 
+/// Each Illustrator footage item's layer fields, sorted: its place (`sspc` 192, -1 for the
+/// whole file), whether it is as large as the page (`sspc` 199), the sides it shows and the
+/// name in the importer's options (`opti` 16, 68), and the name after `sspc`.
+type ArtFields = (i32, u8, [i32; 4], String, String);
+fn art_items(nodes: &[Node<'_>], out: &mut Vec<ArtFields>) {
+    for n in nodes {
+        if n.kind == Some(*b"Pin ")
+            && let (Some(sspc), Some(opti)) = (child(n, b"sspc"), child(n, b"opti"))
+            && opti.data.starts_with(b"TEXT")
+        {
+            let (s, o) = (sspc.data, opti.data);
+            let be = |b: &[u8], at: usize| i32::from_be_bytes(b[at..at + 4].try_into().unwrap());
+            let at = n.children.iter().position(|c| &c.id == b"sspc").unwrap();
+            let after = n.children.get(at + 1).filter(|c| &c.id == b"Utf8");
+            let end = o[68..].iter().position(|b| *b == 0).unwrap();
+            out.push((
+                be(s, 192),
+                s[199],
+                [16, 20, 24, 28].map(|at| be(o, at)),
+                utf8(&o[68..68 + end]),
+                after.map_or(String::new(), |c| utf8(c.data)),
+            ));
+        }
+        art_items(&n.children, out);
+    }
+    out.sort();
+}
+
+/// One layer of an Illustrator file as footage is written where AE keeps it (art_layers).
+#[test]
+fn illustrator_layers_are_laid_out_as_ae() {
+    let ae = fixture("art_layers");
+    let bae = written_by_bae("art_layers", &ae);
+    let (mut theirs, mut ours) = (vec![], vec![]);
+    art_items(&top(&ae), &mut theirs);
+    art_items(&top(&bae), &mut ours);
+    assert_eq!(theirs.len(), 33);
+    assert_eq!((theirs[0].0, theirs[0].3.as_str()), (-1, ""));
+    assert_eq!(theirs, ours);
+}
+
 /// A PSD layer BAE keys by Photoshop's id (as BAE's own PSD import does)
 /// is written with its index, which AE finds it by, looked up in the file;
 /// with its file gone it is listed as what a new `.aep` cannot carry.

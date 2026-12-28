@@ -620,7 +620,7 @@ mod tests {
             }
         }
         let bounds = [DVec2::ZERO, DVec2::new(100.0, 60.0)];
-        let mesh = mesh_of(Some(&Value::Bytes(data)), bounds, 0.0, 10.0);
+        let mesh = mesh_of(Some(&Value::Bytes(data.into())), bounds, 0.0, 10.0);
         let in_one = |p: &DVec2, left: f64| {
             p.x > left - 2.0 && p.x < left + 32.0 && (p.x - left) / 30.0 + p.y / 60.0 < 1.1
         };

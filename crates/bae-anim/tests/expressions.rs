@@ -437,6 +437,20 @@ fn loops_cover_each_mode_in_both_directions() {
         ("offset", -25.0, 125.0),
         ("continue", -25.0, 125.0),
     ];
+    let evaluated = |call: String, time: f64| {
+        let s = stage(|b| {
+            let l = b.layer(MAIN, "Animated", "null");
+            let mut rotation = AttrSpec::default();
+            let mut key = |t: f64, v: f64| {
+                rotation.keyframes.insert(secs(t), Keyframe::linear(v));
+            };
+            key(1.0, 0.0);
+            key(3.0, 100.0);
+            rotation.expression = Some(Expression::new(call));
+            b.spec(&l, "transform:rotation", rotation);
+        });
+        eval(&s, time)
+    };
     for (mode, before, after) in modes {
         for (method, arg, time, expected) in [
             ("loopIn", 1, 0.5, before),
@@ -444,17 +458,16 @@ fn loops_cover_each_mode_in_both_directions() {
             ("loopOut", 1, 3.5, after),
             ("loopOutDuration", 2, 3.5, after),
         ] {
-            let s = stage(|b| {
-                let l = b.layer(MAIN, "Animated", "null");
-                let mut rotation = AttrSpec::default();
-                rotation.keyframes.insert(secs(1.0), Keyframe::linear(0.0));
-                rotation
-                    .keyframes
-                    .insert(secs(3.0), Keyframe::linear(100.0));
-                rotation.expression = Some(Expression::new(format!("{method}('{mode}',{arg})")));
-                b.spec(&l, "transform:rotation", rotation);
-            });
-            let comp = eval(&s, time);
+            // AE 26.2.1: "continue" takes no second argument, and the expression is off with one.
+            let two = format!("{method}('{mode}',{arg})");
+            let comp = match mode {
+                "continue" => {
+                    let errors = evaluated(two, time).errors;
+                    assert!(errors[0].message.contains("second argument"), "{errors:?}");
+                    evaluated(format!("{method}('{mode}')"), time)
+                }
+                _ => evaluated(two, time),
+            };
             assert!(comp.errors.is_empty(), "{:?}", comp.errors);
             assert!(
                 (comp.layers[0].transform.rotation.z - expected).abs() < 0.01,
@@ -1066,6 +1079,55 @@ fn to_comp_projects_3d_layers_through_the_default_camera() {
     let want = 960.0 + (800.0 - 960.0) * zoom / (300.0 + zoom);
     assert!((ec.layers[0].transform.rotation.z - want).abs() < 1e-9);
     assert_eq!(ec.layers[0].transform.opacity, 30.0);
+}
+
+/// The default camera a comp keeps is a camera like a layer's: AE 26.2.1's `toComp` of a 3D
+/// solid through one that is turned, with a point of interest and without, and through one that
+/// only has the zoom of another size, which is its distance as well.
+#[test]
+fn to_comp_looks_through_the_default_camera_the_comp_keeps() {
+    let shown = |camera: &[(&str, bae_model::Value)]| {
+        let s = stage(|b| {
+            b.set(MAIN, "width", 1000_i64).set(MAIN, "height", 800_i64);
+            for (attr, v) in camera {
+                b.set(MAIN, &format!("default_camera:{attr}"), v.clone());
+            }
+            let l = b.layer(MAIN, "far", "null");
+            b.set(&l, "three_d", true)
+                .set(&l, "transform:position", [300.0, 300.0, 400.0])
+                .set(&l, "transform:anchor_point", [100.0, 100.0, 0.0]);
+            let probe = b.layer(MAIN, "probe", "null");
+            let to_comp = "thisComp.layer('far').toComp([0, 0, 0])";
+            b.set(&probe, "three_d", true)
+                .expr(&probe, "transform:position", [0.0; 3], to_comp);
+        });
+        let ec = eval(&s, 0.0);
+        assert!(ec.errors.is_empty(), "{:?}", ec.errors);
+        let probe = ec.layers.iter().find(|l| &*l.name == "probe").unwrap();
+        probe.transform.position.truncate().to_array()
+    };
+    use bae_model::Value::{Enum, Float, Vec3};
+    let mut turned = vec![
+        ("position", Vec3([700.0, 200.0, -1100.0])),
+        ("point_of_interest", Vec3([450.0, 420.0, 50.0])),
+        ("orientation", Vec3([5.0, 10.0, 15.0])),
+        ("rotation_x", Float(3.0)),
+        ("rotation_y", Float(-7.0)),
+        ("rotation", Float(11.0)),
+        ("zoom", Float(900.0)),
+    ];
+    let near = |got: [f64; 2], want: [f64; 2]| {
+        let off = (got[0] - want[0]).abs().max((got[1] - want[1]).abs());
+        assert!(off < 1e-6, "{got:?}, AE {want:?}");
+    };
+    near(shown(&turned), [348.20928903832714, 455.95825147803265]);
+    turned.push(("type", Enum("one_node".into())));
+    near(shown(&turned), [227.39957443066737, 703.1076372401347]);
+    let k = 500.0 / (500.0 + 400.0);
+    near(
+        shown(&[("zoom", Float(500.0))]),
+        [500.0 - 300.0 * k, 400.0 - 200.0 * k],
+    );
 }
 
 /// fromComp on a 3D layer: a point given at depth 0 (or behind the camera)
@@ -4489,7 +4551,8 @@ fn layers_tell_whether_they_are_still() {
 
 /// One keyframe of another layer's property is found without going through all of them
 /// (#2542: sound turned into keyframes has one for every frame), and it is the one that
-/// counting through them finds, in the comp's order also where a layer runs backwards.
+/// counting through them finds. They count in the layer's order, which is the comp's from its
+/// end where the layer runs backwards (AE 26.2.1).
 #[test]
 fn a_keyframe_is_found_as_counting_finds_it() {
     let times = [0.5, 1.0, 1.25, 2.0, 3.5, 3.75];
@@ -4540,6 +4603,12 @@ fn a_keyframe_is_found_as_counting_finds_it() {
             let text = |i: usize| comp.layers[i].text.as_ref().unwrap().text.clone();
             assert_eq!(text(1), text(2), "stretch {stretch}, {i}");
             assert!(text(1).starts_with("6|"), "{}", text(1));
+            let first = if stretch < 0.0 {
+                "|3.5|10|15|"
+            } else {
+                "|10|15|"
+            };
+            assert!(text(1).contains(first), "{}", text(1));
             let own = comp.layers[3].transform.rotation.z;
             assert!((6111.0..6147.0).contains(&own), "{own}");
         }

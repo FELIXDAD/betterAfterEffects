@@ -10,6 +10,7 @@
 use std::collections::BTreeMap;
 use std::path::Path;
 
+use bae_model::art_layer::ArtLayer;
 use bae_model::asset::AssetFile;
 use bae_model::{Command, CommandError, LayerKind, PrimPath, PrimType, Time, Transaction, Value};
 use schemars::JsonSchema;
@@ -97,6 +98,11 @@ const ATTRS: &[&str] = &[
     bae_model::psd::LayerImage::CANVAS,
     "psd:ignore_styles",
     "psd:layer_name",
+    ArtLayer::KEY,
+    ArtLayer::NAME,
+    ArtLayer::COUNT,
+    ArtLayer::AREA,
+    ArtLayer::PAGE,
     crate::text_convert::PSD_TEXT,
     crate::text_convert::PSD_TEXT_ORIGIN,
     bae_model::data::SOURCE,

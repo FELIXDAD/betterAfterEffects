@@ -262,6 +262,12 @@ pub struct EncodeSettings {
     pub quality: Option<f32>,
     /// Average bit rate in bits per second; `None` = encoder default.
     pub bit_rate: Option<u64>,
+    /// H.264 / HEVC with a `bit_rate`: hold that rate all the time (AE's
+    /// Bitrate Encoding ▸ CBR) instead of on average (VBR, 1 pass). An
+    /// encoder that cannot says so in its [`Encoder::settings`] and keeps
+    /// the rate as near as it can.
+    #[serde(default)]
+    pub constant_bit_rate: bool,
     /// Maximum distance between keyframes; `None` = encoder default.
     pub keyframe_interval: Option<u32>,
     /// Number of the first file of an image sequence (AE default 0).
@@ -350,6 +356,7 @@ impl EncodeSettings {
             color,
             quality: None,
             bit_rate: None,
+            constant_bit_rate: false,
             keyframe_interval: None,
             start_number: 0,
             start_timecode: None,
@@ -494,7 +501,8 @@ impl EncodeStats {
 
 /// Writes frames, in order, to a file or an image sequence.
 pub trait Encoder: Send {
-    /// The settings the encoder was created with.
+    /// The settings the encoder was created with; `constant_bit_rate` says
+    /// whether the encoder took it.
     fn settings(&self) -> &EncodeSettings;
 
     /// Appends the next frame. The frame must have the output size; any

@@ -731,8 +731,8 @@ pub(crate) mod tests {
         }
     }
 
-    /// A layer that is too much for a render of its own is missing, the others are there; and
-    /// each frame says so, one that comes from a cache and one with the comp in it too.
+    /// A layer that is too much for a render of its own is drawn in parts. One that is too much
+    /// for a render in one spot is missing, the others are there; and each frame says so, one that comes from a cache and one with the comp in it too.
     #[test]
     fn a_layer_that_is_too_much_is_said_to_be_missing() {
         use bae_render::{LayerContent, OutputAlpha, RenderComp, RenderLayer, RenderRequest};
@@ -745,7 +745,12 @@ pub(crate) mod tests {
         keeping.providers_mut().register(shapes);
         let size = [1920, 1080];
         let mut comp = starry(size, 3, 1, &|_, _| ());
-        comp.layers[1].content = starry(size, 1, 9000, &|_, _| ()).layers[0].content.clone();
+        let crowd = |n| starry(size, 1, n, &|_, _| ()).layers[0].content.clone();
+        comp.layers[1].content = crowd(9000);
+        let frame = keeping.render_frame(&comp, &RenderRequest::full()).unwrap();
+        assert!(frame.effect_failures.is_empty(), "drawn in parts");
+        comp.layers[1].content = crowd(60_000);
+        comp.layers[1].transform = glam::DAffine2::from_scale(glam::DVec2::splat(0.02));
         let crowded = comp.layers[1].path.clone();
         let missing = |frame: &bae_render::RenderedFrame| {
             let said = frame.effect_failures.iter();

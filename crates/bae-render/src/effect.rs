@@ -220,6 +220,8 @@ pub struct LayerFacts {
     pub quality: String,
     pub bicubic: bool,
     pub source: Option<SourceFacts>,
+    /// Of a light its kind (`point`, `spot` …), and the layer an environment light shows.
+    pub light: Option<(String, Option<PrimPath>)>,
 }
 
 impl LayerFacts {
@@ -253,6 +255,7 @@ impl LayerFacts {
             &self.auto_orient,
             &self.quality,
             self.bicubic,
+            &self.light,
         )
             .hash(h);
         if let Some(s) = &self.source {
@@ -296,11 +299,31 @@ pub struct SourceFacts {
 
 pub use crate::source_sound::{CompSound, SourceSound};
 
+/// A marker of a comp or of a layer.
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct MarkerFacts {
+    /// In the comp's time or the layer's.
+    pub time: Time,
+    pub duration: Time,
+    pub comment: String,
+    pub chapter: String,
+    pub url: String,
+    pub frame_target: String,
+    pub cue_point_name: String,
+    /// The cue point's parameters: name (as its attribute has it) and value.
+    pub parameters: Vec<(String, String)>,
+    /// Label colour, 0 none.
+    pub label: i64,
+    /// The cue point is an event, not a place to go to.
+    pub event: bool,
+    pub protected: bool,
+}
+
 /// The keyframes of a layer's own properties, and its markers, by layer time.
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct LayerCurves {
     pub curves: Vec<LayerCurve>,
-    pub markers: Vec<Time>,
+    pub markers: Vec<MarkerFacts>,
     /// Of all of it: effect caches key on it.
     pub(crate) hash: u64,
     /// What effects make of it ([`Self::made`]).
@@ -387,6 +410,8 @@ pub struct EffectScene {
     pub light: Option<([f64; 3], [f32; 3])>,
     /// Active composition camera for volumetric effects.
     pub camera: Option<crate::camera::Camera>,
+    /// The default camera the composition keeps ([`crate::RenderComp::default_camera`]).
+    pub default_camera: Option<crate::camera::Camera>,
     /// Composition size in pixels.
     pub size: [u32; 2],
     /// Layer placement used to map projected particles back to effect pixels.
@@ -620,8 +645,17 @@ pub struct CompFacts {
     /// Label colour, 0 none.
     pub label: i64,
     pub comment: String,
+    /// The default camera it keeps, when it is not AE's own for its size.
+    pub default_camera: Option<bae_anim::CameraState>,
     /// The file the project is in, once it was saved.
     pub project: Option<std::path::PathBuf>,
+    /// Drop-frame timecode.
+    pub drop_frame: bool,
+    /// The project shows time in frames, not in timecode.
+    pub in_frames: bool,
+    pub markers: Vec<MarkerFacts>,
+    /// The project's working space and its name, if it has one of three colours and a curve.
+    pub working_space: Option<(String, bae_color::ColorSpace)>,
 }
 
 impl NestedScene {
@@ -747,11 +781,18 @@ pub struct EffectParams<'a> {
     /// The layers of the comp the effect's layer is in, top first; empty
     /// unless [`Effect::uses_comp_layers`].
     pub comp_layers: &'a [SceneLayer],
+    /// The table [`Self::comp_layers`] are, for who works something out of it for all the
+    /// effects that get the same one. `None`: they are of nobody else's.
+    pub comp_table: Option<&'a Arc<[SceneLayer]>>,
     /// Evaluated parameters requested through [`Effect::parameter_sample_times`].
     pub history: &'a [(Time, RenderEffect)],
     /// What is otherwise than now at each [`Self::history`] time, for an effect with a scene
     /// ([`Effect::uses_scene`]); empty otherwise.
     pub history_at: &'a [AtTime],
+    /// The comp at the times asked for ([`Effect::scene_times`]).
+    pub moments: &'a [Moment],
+    /// Some of [`Self::mask_paths`] may be otherwise at other times.
+    pub masks_move: bool,
     /// The frame is not the rendered comp's own at its time: another one reads it, as an
     /// Echo after the effect does at earlier times.
     pub aside: bool,
@@ -840,6 +881,18 @@ pub struct AtTime {
     pub masks: Vec<RenderMask>,
 }
 
+/// The comp at another time, for an effect that asks what is in it then
+/// ([`Effect::scene_times`]).
+#[derive(Clone, Debug)]
+pub struct Moment {
+    /// Comp time.
+    pub time: Time,
+    /// [`EffectParams::comp_layers`] then.
+    pub layers: Arc<[SceneLayer]>,
+    /// [`EffectParams::mask_paths`] then.
+    pub masks: Vec<RenderMask>,
+}
+
 /// One of the parts an effect draws in ([`Effect::layers_at_once`]).
 #[derive(Clone, Copy, Debug)]
 pub struct EffectPart<'a> {
@@ -886,8 +939,11 @@ impl<'a> EffectParams<'a> {
             comp_background: [0.0, 0.0, 0.0, 1.0],
             mask_paths: &[],
             comp_layers: &[],
+            comp_table: None,
             history: &[],
             history_at: &[],
+            moments: &[],
+            masks_move: false,
             aside: false,
             ahead: &[],
             layer_time_scale: 1.0,
@@ -1070,19 +1126,6 @@ impl LayerDependency {
             PrimPath::new("/transition/comes").expect("a path"),
             Time::ZERO,
         )
-    }
-
-    /// The comp `path` at the dependency's time, as an effect that reads this layer has
-    /// it: its own layer goes on outside its in and out points.
-    pub(crate) fn comp_from(
-        &self,
-        frames: &mut (dyn crate::graph::CompFrames + '_),
-        path: &PrimPath,
-    ) -> Result<Option<crate::input::RenderComp>, crate::error::RenderError> {
-        match self.stage {
-            LayerStage::BeforeEffect { .. } => frames.comp_beyond(path, self.time, &self.layer),
-            _ => frames.comp_at(path, self.time),
-        }
     }
 
     /// The layer with masks and the effects that precede `effect` in its stack.
@@ -1280,6 +1323,12 @@ pub trait Effect: Send + Sync {
     /// [`Effect::uses_comp_layers`].
     fn layer_detail(&self) -> LayerDetail {
         LayerDetail::Placement
+    }
+
+    /// Comp times to say what the comp's layers and the masks are at, besides the frame's
+    /// ([`EffectParams::moments`]). Only with [`Effect::uses_comp_layers`].
+    fn scene_times(&self, _params: &EffectParams<'_>) -> Vec<Time> {
+        Vec::new()
     }
 
     /// Reads what layers sound like ([`SceneLayer::comp_sound`]).

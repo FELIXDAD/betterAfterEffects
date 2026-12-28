@@ -291,6 +291,37 @@ pub trait ControlsSide {
     /// The name of `of` was clicked.
     fn click(&mut self, cx: &mut PanelContext<'_>, of: &Controls, modifiers: Modifiers);
 
+    /// An empty place was clicked.
+    fn click_empty(&mut self) {}
+
+    /// Whether what is selected can be saved as an animation preset, and with which command.
+    /// `None`: the craft does not save any.
+    fn saves_preset(&self, stage: &Stage) -> Option<(&'static str, bool)> {
+        let _ = stage;
+        None
+    }
+
+    /// Gives `effect` what `preset`, one for effects of its kind, has.
+    fn put_preset(
+        &mut self,
+        cx: &mut PanelContext<'_>,
+        effect: &PrimPath,
+        now: Time,
+        preset: &crate::presets::PresetSource,
+    ) {
+        let time = self.key_time(cx.stage, effect, now);
+        let parts = preset.parts();
+        let values = parts.content.effects.iter().flat_map(|e| &e.values);
+        let edits: Vec<_> = values
+            .map(
+                |(attr, value)| json!({"path": effect, "time": time, "attr": attr, "value": value}),
+            )
+            .collect();
+        if !edits.is_empty() {
+            cx.invoke_with("attr.set_many", json!({"edits": edits}));
+        }
+    }
+
     /// What dragging `effect` takes.
     fn dragged(&self, stage: &Stage, effect: &PrimPath) -> EffectDrag {
         EffectDrag::of(stage, &[], effect)
@@ -385,6 +416,11 @@ pub trait ControlsSide {
 
     /// The next one is to be a new one.
     fn forget_histogram(&mut self) {}
+
+    /// A plug-in wrote this for the Info panel, for where the pointer is in its control.
+    fn inform(&mut self, info: bae_aex::effect::drawn::Info) {
+        let _ = info;
+    }
 
     /// Whether the next click in the picture places point `id` of `effect`. `None`: there is no
     /// such button.

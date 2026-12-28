@@ -123,6 +123,47 @@ pub fn graphics_memory(pid: u32) -> Option<[u64; 2]> {
     }
 }
 
+/// Sends the process `pid` a signal of Unix' (0: none, only whether it runs). Windows
+/// knows only two: 0, and every other ends it.
+pub fn signal(pid: u32, signal: i32) -> std::io::Result<()> {
+    #[cfg(unix)]
+    {
+        let pid = i32::try_from(pid).map_err(|_| std::io::ErrorKind::InvalidInput)?;
+        // SAFETY: takes numbers.
+        match unsafe { libc::kill(pid, signal) } {
+            0 => Ok(()),
+            _ => Err(std::io::Error::last_os_error()),
+        }
+    }
+    #[cfg(windows)]
+    {
+        use windows_sys::Win32::Foundation::{CloseHandle, STILL_ACTIVE};
+        use windows_sys::Win32::System::Threading::{
+            GetExitCodeProcess, OpenProcess, PROCESS_QUERY_LIMITED_INFORMATION, PROCESS_TERMINATE,
+            TerminateProcess,
+        };
+        let rights = match signal {
+            0 => PROCESS_QUERY_LIMITED_INFORMATION,
+            _ => PROCESS_QUERY_LIMITED_INFORMATION | PROCESS_TERMINATE,
+        };
+        // SAFETY: a handle that is closed here, and a number to write into.
+        unsafe {
+            let handle = OpenProcess(rights, 0, pid);
+            if handle.is_null() {
+                return Err(std::io::Error::last_os_error());
+            }
+            let mut code = 0;
+            let runs = GetExitCodeProcess(handle, &mut code) != 0 && code == STILL_ACTIVE as u32;
+            let done = runs && (signal == 0 || TerminateProcess(handle, 1) != 0);
+            CloseHandle(handle);
+            match done {
+                true => Ok(()),
+                false => Err(std::io::ErrorKind::NotFound.into()),
+            }
+        }
+    }
+}
+
 /// The name of the program the process `pid` runs, as its file is called, without the
 /// ending. Windows only; none for a process of the system or one that ended.
 pub fn program_name(pid: u32) -> Option<String> {

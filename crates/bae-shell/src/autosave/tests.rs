@@ -400,13 +400,15 @@ fn copies_go_to_this_computer_while_the_projects_folder_is_away() {
     };
     // The folder is there: everything as ever, nothing on this computer.
     assert!(next(&mut auto, &doc).starts_with(share.join(FOLDER)));
-    assert!(!auto.is_away() && !app.exists());
-    assert_eq!(auto.left_copy(&project), None);
+    assert!(auto.why_away().is_none() && !app.exists());
+    assert_eq!(auto.left_copy(&project, true), None);
 
     let away = Away::new(&share);
     edit(&mut doc, "/Offline1");
     let first = next(&mut auto, &doc);
-    assert!(first.starts_with(&app) && auto.is_away() && auto.failures() == 0);
+    assert!(first.starts_with(&app) && auto.failures() == 0);
+    let why = auto.why_away().unwrap();
+    assert!(!why.is_empty() && !why.contains("os error"), "{why}");
     assert!(holds(&first, "/Offline1"));
     assert_eq!(auto.deadline(&prefs).unwrap() - auto.since, RETRY);
     edit(&mut doc, "/Offline2");
@@ -414,21 +416,30 @@ fn copies_go_to_this_computer_while_the_projects_folder_is_away() {
     auto.settle(&doc);
     // As the next session sees it if this one ends here.
     let later_session = AutoSave::new(Some(app.clone()));
-    assert_eq!(later_session.left_copy(&project), Some(second.clone()));
+    assert_eq!(
+        later_session.left_copy(&project, true),
+        Some(Offer::Away(second.clone()))
+    );
     assert!(holds(&second, "/Offline1") && holds(&second, "/Offline2"));
-    assert_eq!(later_session.left_copy(&share.join("Other.baez")), None);
+    assert_eq!(
+        later_session.left_copy(&share.join("Other.baez"), true),
+        None
+    );
 
     // The share is back: the next copy goes there, and the project is offered
     // the one here until it has the changes.
     drop(away);
     edit(&mut doc, "/Back");
     assert!(next(&mut auto, &doc).starts_with(share.join(FOLDER)));
-    assert!(!auto.is_away());
+    assert!(auto.why_away().is_none());
     auto.settle(&doc);
-    assert_eq!(auto.left_copy(&project), Some(second.clone()));
+    assert_eq!(
+        auto.left_copy(&project, true),
+        Some(Offer::Away(second.clone()))
+    );
     doc.save().unwrap();
     auto.settle(&doc);
-    assert_eq!(auto.left_copy(&project), None);
+    assert_eq!(auto.left_copy(&project, true), None);
     assert!(first.exists() && second.exists());
     assert!(!holds(&second, "/Back"));
 }
@@ -446,7 +457,7 @@ fn a_folder_that_does_not_answer_is_not_asked_again() {
     let due = auto.deadline(&prefs).unwrap();
     let copy = auto.tick(due, &prefs, &doc, None).unwrap().unwrap();
     assert!(copy.starts_with(&app) && !dir.path().join(FOLDER).exists());
-    assert_eq!(auto.left_copy(&project), Some(copy));
+    assert_eq!(auto.left_copy(&project, true), Some(Offer::Away(copy)));
     drop(waits);
 }
 
@@ -470,13 +481,17 @@ fn a_copy_nobody_opened_is_not_removed() {
         left.push(auto.tick(due, &prefs, &doc, None).unwrap().unwrap());
     }
     assert!(left.iter().all(|copy| copy.exists()));
-    let auto = AutoSave::new(Some(app));
+    let mut auto = AutoSave::new(Some(app));
     for copy in left.iter().rev() {
-        assert_eq!(auto.left_copy(&project).as_ref(), Some(copy));
-        auto.opened(copy);
+        assert_eq!(
+            auto.left_copy(&project, true),
+            Some(Offer::Away(copy.clone()))
+        );
+        doc.open(copy).unwrap();
+        auto.opened(copy, &doc);
         assert!(copy.exists());
     }
-    assert_eq!(auto.left_copy(&project), None);
+    assert_eq!(auto.left_copy(&project, true), None);
 }
 
 /// Changes given up when the project was closed are not offered again.
@@ -491,10 +506,24 @@ fn changes_given_up_are_not_offered() {
     let mut auto = AutoSave::new(Some(app));
     let due = auto.deadline(&prefs).unwrap();
     let copy = auto.tick(due, &prefs, &doc, None).unwrap().unwrap();
-    assert_eq!(auto.left_copy(&project), Some(copy));
+    assert_eq!(auto.left_copy(&project, true), Some(Offer::Away(copy)));
     doc.give_up_changes(true);
     auto.settle(&doc);
-    assert_eq!(auto.left_copy(&project), None);
+    assert_eq!(auto.left_copy(&project, true), None);
+}
+
+/// `Film.aep` in `dir`: the sample `name`.
+fn ae_film(dir: &Path, name: &str) -> PathBuf {
+    let film = dir.join("Film.aep");
+    let samples = concat!(
+        env!("CARGO_MANIFEST_DIR"),
+        "/../../crates/bae-interop-ae/tests/aep"
+    );
+    let packed = fs::File::open(format!("{samples}/{name}.aep.gz")).unwrap();
+    let mut bytes = Vec::new();
+    std::io::Read::read_to_end(&mut flate2::read::GzDecoder::new(packed), &mut bytes).unwrap();
+    fs::write(&film, bytes).unwrap();
+    film
 }
 
 /// A project of an older After Effects has no file of its own yet: its copies are by the
@@ -502,15 +531,7 @@ fn changes_given_up_are_not_offered() {
 #[test]
 fn a_converted_project_is_copied_beside_the_file_it_is_from() {
     let dir = tempfile::tempdir().unwrap();
-    let film = dir.path().join("Film.aep");
-    let fixture = concat!(
-        env!("CARGO_MANIFEST_DIR"),
-        "/../../crates/bae-interop-ae/tests/aep/ae18.aep.gz"
-    );
-    let mut bytes = Vec::new();
-    let mut packed = flate2::read::GzDecoder::new(fs::File::open(fixture).unwrap());
-    std::io::Read::read_to_end(&mut packed, &mut bytes).unwrap();
-    fs::write(&film, bytes).unwrap();
+    let film = ae_film(dir.path(), "ae18");
     let mut doc = Document::new(None);
     doc.open(&film).unwrap();
     assert!(doc.converted().is_some() && doc.location().is_none());
@@ -534,4 +555,276 @@ fn a_converted_project_is_copied_beside_the_file_it_is_from() {
     let left = left.result.clone().unwrap();
     assert!(left.ends_with("Film.aep crash recovery.bae"), "{left}");
     assert!(Path::new(&left).starts_with(&folder), "{left}");
+}
+
+/// An application's folders, and sessions in it that end as if they were killed: what they
+/// noted is all the next one has.
+struct Desk {
+    dir: tempfile::TempDir,
+    prefs: Preferences,
+}
+
+impl Desk {
+    fn new() -> Self {
+        Desk {
+            dir: tempfile::tempdir().unwrap(),
+            prefs: Preferences::default(),
+        }
+    }
+
+    fn app(&self) -> PathBuf {
+        self.dir.path().join("app")
+    }
+
+    /// The next session.
+    fn session(&self) -> AutoSave {
+        self.session_after(None, None)
+    }
+
+    fn session_after(&self, crash: Option<PathBuf>, began: Option<SystemTime>) -> AutoSave {
+        let note = self.dir.path().join(left::FILE_NAME);
+        let mut auto = AutoSave::new(Some(self.app())).noted_in(note, crash, began);
+        for _ in 0..500 {
+            if auto.looked_at_left() || auto.newest_left().is_none() {
+                break;
+            }
+            std::thread::sleep(Duration::from_millis(2));
+        }
+        auto
+    }
+
+    /// The copy the next turn of the timer makes.
+    fn copy(&self, auto: &mut AutoSave, doc: &Document) -> PathBuf {
+        later();
+        auto.settle(doc);
+        let due = auto.deadline(&self.prefs).unwrap();
+        let copy = auto.tick(due, &self.prefs, doc, None).unwrap().unwrap();
+        auto.settle(doc);
+        copy
+    }
+}
+
+/// As with 0.2.6: a project that was never saved, BAE ended by force; the copy is opened and
+/// saved with Save, which wrote into the copy; the next day three copies of the next new
+/// project, and the user's file was gone.
+#[test]
+fn what_a_user_saved_from_a_copy_is_never_removed() {
+    let desk = Desk::new();
+    let mut auto = desk.session();
+    let mut lost = Document::new(None);
+    edit(&mut lost, "/Lost");
+    let copy = desk.copy(&mut auto, &lost);
+    drop((auto, lost));
+
+    // The copy is no project to save into: Save has no place to go to, and asks for one.
+    let mut auto = desk.session();
+    assert_eq!(auto.newest_left(), Some(Offer::Copy(copy.clone())));
+    let mut doc = Document::new(None);
+    doc.open(&copy).unwrap();
+    auto.opened(&copy, &doc);
+    assert!(doc.location().is_none() && doc.is_dirty() && doc.save().is_err());
+    assert_eq!(doc.display_name(), "Untitled Project (recovered)");
+    edit(&mut doc, "/Work");
+    let before = fs::read(&copy).unwrap();
+    let film = desk.dir.path().join("Film.bae");
+    doc.save_as(&film).unwrap();
+    assert_eq!(doc.location(), Some(film.as_path()));
+    assert!(doc.recovered().is_none() && !doc.is_dirty());
+    assert!(holds(&film, "/Lost") && holds(&film, "/Work"));
+    assert_eq!(fs::read(&copy).unwrap(), before);
+    auto.settle(&doc);
+    assert_eq!(desk.session().newest_left(), None);
+
+    // One that an earlier version saved into is the user's, whatever it is called.
+    let mut auto = desk.session();
+    let mut next = Document::new(None);
+    edit(&mut next, "/Next");
+    let theirs = desk.copy(&mut auto, &next);
+    let mut earlier = bae_model::Project::open(&theirs).unwrap();
+    bae_model::CommandRegistry::with_builtins()
+        .execute(
+            &mut earlier.stage,
+            &bae_model::AuthorId::system(),
+            "prim.create",
+            serde_json::json!({ "path": "/Work", "prim_type": "Comp" }),
+        )
+        .unwrap();
+    earlier.save().unwrap();
+    for k in 0..6 {
+        edit(&mut next, &format!("/Next{k}"));
+        desk.copy(&mut auto, &next);
+    }
+    assert!(holds(&theirs, "/Work"));
+}
+
+/// As with 0.2.6: a project that was never saved, BAE ended by force. The next start said
+/// nothing, and three copies of the next new project took the place of all of its.
+#[test]
+fn a_lost_untitled_project_is_offered_and_its_copy_stays() {
+    let desk = Desk::new();
+    let mut auto = desk.session();
+    let mut lost = Document::new(None);
+    edit(&mut lost, "/Lost");
+    desk.copy(&mut auto, &lost);
+    edit(&mut lost, "/Lost2");
+    let newest = desk.copy(&mut auto, &lost);
+    drop((auto, lost));
+
+    // Offered at every start until the user answers; meanwhile other projects come and go.
+    for day in 0..2 {
+        let mut auto = desk.session();
+        assert_eq!(auto.newest_left(), Some(Offer::Copy(newest.clone())));
+        let mut next = Document::new(None);
+        for k in 0..5 {
+            edit(&mut next, &format!("/Day{day}x{k}"));
+            let copy = desk.copy(&mut auto, &next);
+            assert!(!holds(&copy, "/Lost"));
+        }
+        assert!(holds(&newest, "/Lost2"));
+        next.give_up_changes(true);
+        auto.settle(&next);
+    }
+    // "Not Needed".
+    let mut auto = desk.session();
+    auto.forget(&newest);
+    assert_eq!(auto.newest_left(), None);
+    assert_eq!(desk.session().newest_left(), None);
+    assert!(newest.exists());
+}
+
+/// A project opened from an `.aep` has no folder of its own for changes: the copy beside it is
+/// offered, when it is opened as at the start, and stays however many come after it.
+#[test]
+fn the_copy_of_an_ae_project_is_offered_when_it_is_opened() {
+    let desk = Desk::new();
+    let film = ae_film(desk.dir.path(), "t1");
+    let mut doc = Document::new(None);
+    doc.open(&film).unwrap();
+    assert_eq!(doc.location(), Some(film.as_path()));
+    let mut auto = desk.session();
+    edit(&mut doc, "/Lost");
+    let copy = desk.copy(&mut auto, &doc);
+    assert!(copy.ends_with("BAE Auto-Save/Film.aep auto-save 1.bae"));
+    drop((auto, doc));
+
+    let mut auto = desk.session();
+    assert_eq!(auto.newest_left(), Some(Offer::Copy(copy.clone())));
+    let mut doc = Document::new(None);
+    doc.open(&film).unwrap();
+    auto.opened(&film, &doc);
+    assert_eq!(auto.left_copy(&film, true), Some(Offer::Copy(copy.clone())));
+    for k in 0..5 {
+        edit(&mut doc, &format!("/Again{k}"));
+        desk.copy(&mut auto, &doc);
+    }
+    assert!(holds(&copy, "/Lost"));
+    doc.give_up_changes(true);
+    auto.settle(&doc);
+
+    // The copy opened: Save starts beside the project, under a name of its own.
+    doc.open(&copy).unwrap();
+    let of = auto.opened(&copy, &doc);
+    assert_eq!(of.as_ref(), Some(&film));
+    doc.recovered_of(&film);
+    assert_eq!(
+        doc.save_name(),
+        ("Film (recovered).bae".to_owned(), Some(desk.dir.path()))
+    );
+    // Ended by force again before the next copy: it is still the one.
+    assert_eq!(desk.session().newest_left(), Some(Offer::Copy(copy)));
+    // Closed without saving: given up.
+    auto.settle(&doc);
+    doc.give_up_changes(true);
+    auto.settle(&doc);
+    assert_eq!(desk.session().newest_left(), None);
+}
+
+/// A `.bae` has the changes in the folder beside it, up to the last second: the start offers
+/// the project itself, and nothing once it is open.
+#[test]
+fn a_bae_project_is_offered_itself() {
+    let desk = Desk::new();
+    let (doc, project) = dirty_project(desk.dir.path(), "Spot.bae");
+    let mut auto = desk.session();
+    desk.copy(&mut auto, &doc);
+    drop(auto);
+    let mut auto = desk.session();
+    assert_eq!(auto.newest_left(), Some(Offer::Project(project.clone())));
+    assert_eq!(auto.left_copy(&project, true), None);
+    // It could not be opened: the copy is what there is.
+    assert!(matches!(
+        auto.left_copy(&project, false),
+        Some(Offer::Copy(_))
+    ));
+    auto.opened(&project, &doc);
+    assert_eq!(desk.session().newest_left(), None);
+}
+
+/// Saved, given up, or another project opened: nothing is left to ask about.
+#[test]
+fn a_session_that_ends_normally_leaves_nothing() {
+    let desk = Desk::new();
+    let mut auto = desk.session();
+    let mut doc = Document::new(None);
+    edit(&mut doc, "/A");
+    desk.copy(&mut auto, &doc);
+    assert!(desk.session().newest_left().is_some());
+    doc.save_as(&desk.dir.path().join("A.bae")).unwrap();
+    auto.settle(&doc);
+    assert_eq!(desk.session().newest_left(), None);
+
+    edit(&mut doc, "/B");
+    desk.copy(&mut auto, &doc);
+    assert!(desk.session().newest_left().is_some());
+    // File > New Project, Don't Save.
+    doc.new_project();
+    auto.settle(&doc);
+    assert_eq!(desk.session().newest_left(), None);
+}
+
+/// Copies of a version that noted nothing: the one its last session made, if it did not end
+/// normally, is offered, and none is ever removed.
+#[test]
+fn copies_of_an_earlier_version_are_offered_and_stay() {
+    let desk = Desk::new();
+    let began = SystemTime::now() - Duration::from_secs(60);
+    let mut doc = Document::new(None);
+    let old = |k: usize| {
+        let name = format!("Untitled Project auto-save {k}.bae");
+        desk.app().join(name)
+    };
+    fs::create_dir_all(desk.app()).unwrap();
+    for k in 1..=3 {
+        later();
+        edit(&mut doc, &format!("/Old{k}"));
+        doc.save_copy(&old(k)).unwrap();
+    }
+    let mut auto = desk.session_after(None, Some(began));
+    assert_eq!(auto.newest_left(), Some(Offer::Copy(old(3))));
+    auto.forget(&old(3));
+    let mut next = Document::new(None);
+    for k in 0..5 {
+        edit(&mut next, &format!("/Next{k}"));
+        desk.copy(&mut auto, &next);
+    }
+    assert!((1..=3).all(|k| holds(&old(k), "/Old1")));
+    next.give_up_changes(true);
+    auto.settle(&next);
+    assert_eq!(desk.session().newest_left(), None);
+}
+
+/// What a crash left is newer than the copy of the same project: it is the one to offer, also
+/// if the user goes on without it first.
+#[test]
+fn the_copy_of_a_crash_takes_the_place_of_the_last_auto_save() {
+    let desk = Desk::new();
+    let (mut doc, _) = dirty_project(desk.dir.path(), "Spot.bae");
+    let mut auto = desk.session();
+    desk.copy(&mut auto, &doc);
+    edit(&mut doc, "/Last");
+    let crash = desk.dir.path().join(FOLDER).join("Spot crash recovery.bae");
+    doc.save_copy(&crash).unwrap();
+    drop(auto);
+    let auto = desk.session_after(Some(crash.clone()), None);
+    assert_eq!(auto.left.kept(), [crash]);
 }

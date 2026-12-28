@@ -199,8 +199,8 @@ BAE 自带 MCP 接口。动图是 Claude 写的 MCP 调用从空工程一步步�
 - 工程　`.aep` `.bae` `.baez`，还有 AE 做的动态图形模板 `.mogrt`
 - 脚本和扩展　`.jsx` `.jsxbin`　CEP 扩展面板
 - 插件　`.aex`（Windows）　`.plugin`（Mac）
-- 视频　`.mov` `.mp4` `.m4v`（ProRes、H.264、HEVC、QuickTime Animation）；装上解码组件还能读 AV1、VP9、CineForm、DNxHD、MXF、WMV、GIF
-- 图片　`.png` `.jpg` `.tif` `.exr` `.dpx` `.psd` `.psb` `.webp`
+- 视频　`.mov` `.mp4` `.m4v`（ProRes、H.264、HEVC、QuickTime Animation）；装上解码组件还能读 AV1、VP9、CineForm、DNxHD、MXF、WMV
+- 图片　`.png` `.jpg` `.tif` `.exr` `.dpx` `.psd` `.psb` `.webp` `.gif`（动画也行）
 - 矢量　`.ai` `.pdf`
 - 三维模型　`.gltf` `.glb` `.obj` `.fbx`
 - 声音　`.wav` `.aif` `.mp3` `.m4a` `.aac` `.flac`
@@ -240,7 +240,7 @@ Windows 上如果出现“Windows 已保护你的电脑”，点“更多信息�
 
 ## 遇到问题
 
-到 [Issues](https://github.com/FELIXDAD/betterAfterEffects/issues/new) 提一个，附上：系统和 BAE 的版本（“关于 BAE”里有）、怎么做会出问题、截图或录屏、日志（Mac 在 `~/Library/Logs/BAE/`，Windows 在 `%LOCALAPPDATA%\BAE\Logs\`），能的话再附一个能复现问题的小工程。
+点“帮助 ▸ 报告问题...”，会打开新建问题的网页，BAE 版本、系统和显卡已经填好；也可以自己到 [Issues](https://github.com/FELIXDAD/betterAfterEffects/issues/new) 提。再写上：怎么做会出问题、截图或录屏、日志（Mac 在 `~/Library/Logs/BAE/`，Windows 在 `%LOCALAPPDATA%\BAE\Logs\`），能的话再附一个能复现问题的小工程。
 
 ## 给开发者
 

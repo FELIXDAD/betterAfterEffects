@@ -2,8 +2,8 @@
 //! computed on the graphics card (`gpu/pose.wgsl`) from what is uploaded once
 //! per model. A frame only sends the joints' matrices.
 
+use bae_gpu::BufferInit as _;
 use bae_gpu::wgpu;
-use bae_gpu::wgpu::util::DeviceExt;
 use glam::Mat4;
 
 use crate::model::Part;
@@ -58,7 +58,7 @@ pub(super) struct GpuPose {
 }
 
 fn storage(device: &wgpu::Device, label: &str, contents: &[u8]) -> wgpu::Buffer {
-    device.create_buffer_init(&wgpu::util::BufferInitDescriptor {
+    device.buffer_init(&wgpu::util::BufferInitDescriptor {
         label: Some(label),
         contents,
         usage: wgpu::BufferUsages::STORAGE | wgpu::BufferUsages::COPY_SRC,
@@ -179,7 +179,7 @@ impl PosePipelines {
                 } else {
                     // More than the graphics card reads at once.
                     let part = body.bent(&pose.joints, &pose.shapes);
-                    device.create_buffer_init(&wgpu::util::BufferInitDescriptor {
+                    device.buffer_init(&wgpu::util::BufferInitDescriptor {
                         label: Some("bae-render.pose.vertices"),
                         contents: bytemuck::cast_slice(&moving(&part)),
                         usage: wgpu::BufferUsages::VERTEX,
@@ -222,7 +222,7 @@ impl PosePipelines {
                 u32::from(!shapes.is_empty()),
                 u32::from(lists.is_some()),
             ];
-            let uniform = device.create_buffer_init(&wgpu::util::BufferInitDescriptor {
+            let uniform = device.buffer_init(&wgpu::util::BufferInitDescriptor {
                 label: Some("bae-render.pose.job"),
                 contents: bytemuck::cast_slice(&job),
                 usage: wgpu::BufferUsages::UNIFORM,

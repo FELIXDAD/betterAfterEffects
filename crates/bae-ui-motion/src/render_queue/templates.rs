@@ -231,6 +231,9 @@ pub(crate) struct Output {
     /// Sound; older templates: the format's default.
     #[serde(default)]
     audio: Option<QueueAudio>,
+    /// Bitrate Encoding ▸ CBR; older templates: VBR, 1 pass.
+    #[serde(default)]
+    constant_bit_rate: bool,
 }
 
 fn pcm_by_default() -> bool {
@@ -251,6 +254,7 @@ impl Output {
             color_space: module.color_space.clone(),
             geometry: module.geometry.clone(),
             audio: Some(module.audio),
+            constant_bit_rate: module.constant_bit_rate,
         }
     }
 
@@ -272,6 +276,7 @@ impl Output {
         module.set_format(format);
         module.channels = channels;
         module.bit_rate_mbps = rate;
+        module.constant_bit_rate = self.constant_bit_rate;
         module.pcm_audio = self.pcm_audio;
         module.bits = self
             .bits
@@ -295,6 +300,7 @@ impl Output {
             && copy.channels == module.channels
             && (!has_bit_rate(module.format)
                 || (copy.bit_rate_mbps - module.bit_rate_mbps).abs() < 1e-6)
+            && copy.holds_bit_rate() == module.holds_bit_rate()
             && (!module.format.is_quicktime() || copy.pcm_audio == module.pcm_audio)
             && copy.bits == module.bits
             && copy.straight == module.straight
@@ -679,6 +685,7 @@ pub(crate) fn apply_output(
     module.set_format(format);
     module.channels = channels;
     module.bit_rate_mbps = rate;
+    module.constant_bit_rate = false;
     module.pcm_audio = true;
     module.straight = false;
     module.start_number = None;

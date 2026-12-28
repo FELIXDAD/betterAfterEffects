@@ -29,7 +29,6 @@ fn component_decodes_video_seeks_and_sound() {
     check_samples(&[
         "4444.mov",
         "4444xq.mov",
-        "anim.gif",
         "animation.mov",
         "av1.mkv",
         "avc422.mp4",
@@ -185,7 +184,7 @@ fn decoder_planes_match_cpu() {
 fn movie_decoder_selection_at_open() {
     let root = PathBuf::from(std::env::var_os("BAE_DECODER_SAMPLES").unwrap());
     let formats = MediaFormats::builtin();
-    for name in ["cfhd.mov", "dnxhd.mov", "dnxhr.mov", "av1.mkv", "anim.gif"] {
+    for name in ["cfhd.mov", "dnxhd.mov", "dnxhr.mov", "av1.mkv"] {
         let result = formats.open(&root.join(name), &OpenOptions::default());
         if !component::installed() && result.is_err() {
             assert!(

@@ -7,7 +7,7 @@ mod drawings;
 pub mod photoshop;
 pub mod xmp;
 
-use std::collections::HashSet;
+use std::collections::{HashMap, HashSet};
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, OnceLock};
 
@@ -18,7 +18,7 @@ use bae_model::{ColdSort as _, Time};
 use bae_motion::ImportFile;
 use bae_prefs::Preferences;
 
-pub use drawings::ZH;
+pub use drawings::{ZH, become_layer, stay_layer};
 
 pub fn formats() -> &'static MediaFormats {
     static FORMATS: OnceLock<MediaFormats> = OnceLock::new();
@@ -40,6 +40,9 @@ pub struct Probed {
     pub sequences_to_verify: Vec<(PathBuf, String, SequenceMode)>,
     /// Indexes of `files` whose alpha the file does not label ([`settle_unlabeled`]).
     pub unlabeled: Vec<usize>,
+    /// The layers of the Illustrator and PDF files among `files`, by path: their names from
+    /// the lowest up ([`stay_layer`]).
+    pub art_layers: HashMap<String, Vec<String>>,
 }
 
 /// AE's name for a sequence item ([`bae_model::asset::sequence_name`]).
@@ -283,6 +286,8 @@ pub fn probe_file(
         let [w, h] = page.size;
         let notice = drawings::notice(&file_name(path), &page.lacks);
         out.notices.extend(notice);
+        out.art_layers
+            .insert(path.to_string_lossy().into_owned(), page.layers);
         let mut attrs = std::collections::BTreeMap::new();
         attrs.insert("kind".to_owned(), bae_model::Value::Enum("vector".into()));
         // AE rounds the artboard up to whole pixels.

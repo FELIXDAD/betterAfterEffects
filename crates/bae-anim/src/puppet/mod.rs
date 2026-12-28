@@ -101,6 +101,14 @@ pub struct Pin {
     pub in_front: f64,
 }
 
+impl Pin {
+    /// Whether it is an Overlap pin that brings some of the mesh before or
+    /// behind the rest.
+    pub fn lifts(&self) -> bool {
+        !self.kind.deforms() && self.in_front != 0.0
+    }
+}
+
 /// A triangle mesh over a layer (layer pixels).
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct Mesh {

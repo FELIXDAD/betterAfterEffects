@@ -498,6 +498,15 @@ const ADD_ITEMS: &[(&str, &str, &str, Option<&str>)] = &[
     ("zig_zag", "Zig Zag", "ShapeOperator", Some("zig_zag")),
 ];
 
+/// What AE calls a new shape item of prim type `ty` (an operator: which one),
+/// before its number.
+pub(crate) fn item_base(ty: &str, operator: Option<&str>) -> Option<&'static str> {
+    let mut items = ADD_ITEMS.iter();
+    items
+        .find(|(_, _, t, op)| *t == ty && *op == operator)
+        .map(|(_, base, ..)| *base)
+}
+
 pub struct AddShapeItem;
 
 #[derive(Deserialize, JsonSchema)]

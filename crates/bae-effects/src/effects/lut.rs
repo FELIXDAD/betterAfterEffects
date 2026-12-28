@@ -23,7 +23,7 @@ pub(crate) fn builtin() -> Builtin {
         "<LUT not set>",
         "<未设置 LUT>",
         ParamKind::ArbitraryData,
-        Some(Value::Bytes(Vec::new())),
+        Some(Value::Bytes(Vec::new().into())),
     );
     b.push(2, "", "", ParamKind::Button, None);
     let (mut def, zh) = b.build();
@@ -254,7 +254,7 @@ impl TargetEffect for ApplyLut {
     ) -> Result<GpuImage, RenderError> {
         let id = self.ocio.map_or(1, |op| op.data_id());
         let data = match p.value(id) {
-            Some(Value::Bytes(bytes)) => bytes.as_slice(),
+            Some(Value::Bytes(bytes)) => &bytes[..],
             _ => &[],
         };
         let source = match self.ocio {

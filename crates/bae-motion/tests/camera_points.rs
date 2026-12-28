@@ -71,7 +71,7 @@ impl Shown {
     /// keyframes.
     fn record_as_before(&mut self, solution: &Solution) {
         let data = serde_json::to_vec(solution).unwrap();
-        self.set(SOLUTION, Value::Bytes(data));
+        self.set(SOLUTION, Value::Bytes(data.into()));
         self.set(
             "tracker:settings",
             Value::String(serde_json::to_string(&solution.settings).unwrap()),
@@ -82,7 +82,7 @@ impl Shown {
             self.run(
                 "key.set",
                 json!({"path": self.effect, "attr": "param:9001", "time": time,
-                    "keyframe": Keyframe::hold(Value::Bytes(rows))}),
+                    "keyframe": Keyframe::hold(Value::Bytes(rows.into()))}),
             );
         }
     }
@@ -559,11 +559,11 @@ fn damaged_measurements_leave_the_cameras() {
     let Some(Value::Bytes(whole)) = prim.value(measured).cloned() else {
         panic!("no measurements");
     };
-    let mut damaged = whole.clone();
+    let mut damaged = whole.to_vec();
     damaged[whole.len() / 2] ^= 0x10;
     let half = whole[..whole.len() / 2].to_vec();
     for bytes in [damaged, half, Vec::new()] {
-        s.set(measured, Value::Bytes(bytes));
+        s.set(measured, Value::Bytes(bytes.into()));
         assert!(s.marks(at(3)).is_none());
         let read = attach::solution(&s.stage, &s.effect).unwrap();
         assert!(read.frames.iter().all(|f| f.samples.is_empty()));

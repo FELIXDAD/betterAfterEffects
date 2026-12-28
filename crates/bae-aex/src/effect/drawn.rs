@@ -8,7 +8,7 @@ use std::sync::mpsc::{RecvTimeoutError, Sender, channel};
 use std::time::{Duration, Instant};
 
 pub use bae_aex_host::ui::{
-    Align, DrawCmd, HANDLES, Interface, Modifiers, Over, PathEl, Rgba, UiAnswer, UiEvent,
+    Align, DrawCmd, HANDLES, Info, Interface, Modifiers, Over, PathEl, Rgba, UiAnswer, UiEvent,
     UiEventKind, Window,
 };
 use bae_model::PrimPath;

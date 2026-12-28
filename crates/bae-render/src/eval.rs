@@ -156,6 +156,16 @@ impl crate::graph::CompFrames for EvaluatorFrames<'_> {
             })
     }
 
+    fn moves(&self, mask: &PrimPath) -> bool {
+        self.stage.prim(mask).is_some_and(|m| {
+            let mut attrs = m.attr_names().into_iter();
+            attrs.any(|a| {
+                m.attr(a)
+                    .is_some_and(|a| a.is_animated() || a.expression.is_some())
+            })
+        })
+    }
+
     fn parameters_at(
         &mut self,
         instance: &RenderEffect,
@@ -316,6 +326,11 @@ pub trait CompEvaluator {
         true
     }
 
+    /// Whether the comp's own guide layers are heard (Render Settings ▸ Guide Layers).
+    fn guides_count(&self) -> bool {
+        false
+    }
+
     /// Drops whatever `event` makes stale. Default: nothing is cached.
     fn invalidate(&mut self, _event: &StageEvent) {}
 
@@ -423,6 +438,7 @@ impl<'a> MockPass<'a> {
             layers: Vec::new(),
             // The mock evaluator draws every layer flat and unblurred.
             camera: None,
+            default_camera: None,
             lights: Vec::new(),
             motion_blur: None,
             working_space: crate::input::project_working_space(stage),
@@ -993,17 +1009,7 @@ pub fn layer_curves(stage: &Stage, layer: &PrimPath) -> Option<crate::effect::La
             })
         })
         .collect();
-    let folder = layer.child("markers").ok()?;
-    let marker = |path: PrimPath| {
-        let v = stage.prim(&path)?;
-        (v.prim_type() == Some(&bae_model::PrimType::MARKER))
-            .then(|| v.value("time").and_then(Value::as_time))
-            .map(|t| t.unwrap_or(Time::ZERO))
-    };
-    let mut markers: Vec<_> = (stage.children(&folder).into_iter())
-        .filter_map(marker)
-        .collect();
-    markers.sort_unstable();
+    let markers = markers(stage, layer);
     let mut h = std::hash::DefaultHasher::new();
     format!("{curves:?} {markers:?}").hash(&mut h);
     Some(crate::effect::LayerCurves {
@@ -1012,6 +1018,69 @@ pub fn layer_curves(stage: &Stage, layer: &PrimPath) -> Option<crate::effect::La
         hash: h.finish(),
         made: Default::default(),
     })
+}
+
+/// The markers of `owner`, a comp or a layer, in the order of their times.
+fn markers(stage: &Stage, owner: &PrimPath) -> Vec<crate::effect::MarkerFacts> {
+    let Ok(folder) = owner.child("markers") else {
+        return Vec::new();
+    };
+    let marker = |path: PrimPath| {
+        let v = stage.prim(&path)?;
+        if v.prim_type() != Some(&bae_model::PrimType::MARKER) {
+            return None;
+        }
+        let time = |a| v.value(a).and_then(Value::as_time).unwrap_or(Time::ZERO);
+        let on = |a| v.value(a).and_then(Value::as_bool).unwrap_or(false);
+        let text = |a| v.value(a).and_then(Value::as_str).unwrap_or_default();
+        // (`bae_motion::markers::PARAMETER`, `EVENT_CUE_POINT`.)
+        let parameters = v.attr_names().into_iter().filter_map(|a| {
+            let name = a.strip_prefix("ae:param:")?;
+            Some((name.to_owned(), v.value(a)?.as_str()?.to_owned()))
+        });
+        Some(crate::effect::MarkerFacts {
+            time: time("time"),
+            duration: time("duration"),
+            comment: text("comment").to_owned(),
+            chapter: text("chapter").to_owned(),
+            url: text("url").to_owned(),
+            frame_target: text("frame_target").to_owned(),
+            cue_point_name: text("cue_point_name").to_owned(),
+            parameters: parameters.collect(),
+            label: int(&v, "label", Time::ZERO).unwrap_or(0),
+            event: on("ae:eventCuePoint"),
+            protected: on("protected_region"),
+        })
+    };
+    let mut all: Vec<_> = (stage.children(&folder).into_iter())
+        .filter_map(marker)
+        .collect();
+    all.sort_by_key(|m| m.time);
+    all
+}
+
+/// The project's working space, where an ICC profile can say it, and AE's name of it. `None`:
+/// Rec. 709 with a gamma of 2.4, which AE says a new project works in that has none.
+fn named_working_space(stage: &Stage) -> Option<(String, bae_color::ColorSpace)> {
+    let working = crate::input::project_working_space(stage);
+    if working.ocio.is_some() {
+        return None;
+    }
+    if working.space.is_none() {
+        let older = working.effects_at_gamma_22();
+        let srgb = bae_color::builtin::SRGB;
+        return older.then(|| ("sRGB IEC61966-2.1".to_owned(), srgb));
+    }
+    let space = working.buffer_space()?;
+    if !matches!(space.kind, bae_color::ColorSpaceKind::Rgb { .. }) {
+        return None;
+    }
+    let project = stage.prim(&PrimPath::new("/project").ok()?)?;
+    let mut name = string(&project, "working_space", Time::ZERO)?;
+    if working.linearize {
+        name.push_str(" (Linear)");
+    }
+    Some((name, space))
 }
 
 /// What AE's comp queries say of comp `path` (its settings, not animated).
@@ -1057,7 +1126,14 @@ pub fn comp_facts(stage: &Stage, path: &PrimPath) -> Option<crate::effect::CompF
         preserve_frame_rate: boolean(&view, "preserve_frame_rate", t).unwrap_or(false),
         label: int(&view, "label", t).unwrap_or(15),
         comment: string(&view, "comment", t).unwrap_or_default(),
+        default_camera: bae_anim::kept_camera(&view),
         project: None,
+        drop_frame: boolean(&view, "drop_frame", t).unwrap_or(false),
+        in_frames: (PrimPath::new("/project").ok())
+            .and_then(|p| string(&stage.prim(&p)?, "time_display", t))
+            .is_some_and(|shown| shown == "frames"),
+        markers: markers(stage, path),
+        working_space: named_working_space(stage),
     })
 }
 
@@ -1163,6 +1239,7 @@ pub fn layer_facts(stage: &Stage, layer: &PrimPath) -> Option<crate::effect::Lay
     });
     Some(crate::effect::LayerFacts {
         name: string(&view, "name", t).unwrap_or_else(|| layer.name().to_owned()),
+        light: (kind == "light").then(|| (token("light:type", "spot"), prim_ref("light:source"))),
         kind: kind.clone(),
         parent: prim_ref("parent"),
         label: int(&view, "label", t).unwrap_or(0),

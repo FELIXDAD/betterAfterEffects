@@ -147,6 +147,11 @@ pub mod ids {
     /// Open the help documentation.
     pub const HELP: &str = "help.docs";
     /// Say `{"text": "…"}` in the status bar: why what the user just did
-    /// changed nothing.
+    /// changed nothing. With `"action": {"label", "id", "params"}` a link after it, with
+    /// `"stays": true` until something else is said.
     pub const NOTICE: &str = "ui.notice";
+    /// Show `{"path": "…"}` in its folder, or the nearest folder there is.
+    pub const REVEAL_FILE: &str = "ui.reveal_file";
+    /// Bring the panel `{"panel": "…"}` to the front, open or not.
+    pub const SHOW_PANEL: &str = "ui.show_panel";
 }

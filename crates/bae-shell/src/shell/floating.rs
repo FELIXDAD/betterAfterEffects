@@ -14,8 +14,8 @@ use std::collections::HashMap;
 use std::rc::{Rc, Weak};
 use std::sync::Arc;
 
-use bae_gpu::GpuContext;
 use bae_gpu::surface::{SurfaceColorPreference, SurfaceOptions, WindowSurface};
+use bae_gpu::{GpuContext, wgpu};
 use egui::{ViewportBuilder, ViewportId, ViewportInfo};
 use winit::event_loop::ActiveEventLoop;
 use winit::window::{Window, WindowId};
@@ -394,6 +394,31 @@ impl Floats {
         }
     }
 
+    /// The white and the format of each follow the display it is on; whether any changed,
+    /// and when to look again.
+    pub fn look_at_displays(
+        &mut self,
+        now: std::time::Instant,
+        attentive: bool,
+    ) -> (bool, Option<std::time::Instant>) {
+        let (mut changed, mut next) = (false, None);
+        for f in self.windows.values_mut() {
+            if f.surface.look_at_display(now, attentive) {
+                f.window.request_redraw();
+                changed = true;
+            }
+            next = f.surface.look_again_at().into_iter().chain(next).min();
+        }
+        (changed, next)
+    }
+
+    /// The format and colour space each is drawn in.
+    pub fn outputs(
+        &self,
+    ) -> impl Iterator<Item = (wgpu::TextureFormat, wgpu::SurfaceColorSpace)> + '_ {
+        (self.windows.values()).map(|f| (f.surface.format(), f.surface.color_space()))
+    }
+
     pub fn window(&self, id: ViewportId) -> Option<&Arc<Window>> {
         self.windows.get(&id).map(|f| &f.window)
     }
@@ -500,7 +525,12 @@ fn make_window(
     }
     let surface = new.gpu.create_surface(window.clone())?;
     let size = window.inner_size();
-    let surface = WindowSurface::new(new.gpu, surface, size.width, size.height, new.options)?;
+    #[cfg_attr(not(windows), allow(unused_mut))]
+    let mut surface = WindowSurface::new(new.gpu, surface, size.width, size.height, new.options)?;
+    #[cfg(windows)]
+    if let Some(hwnd) = super::dialogs::hwnd(&window) {
+        surface.of_window(hwnd.0 as isize);
+    }
     let mut state = egui_winit::State::new(
         ctx.clone(),
         id,

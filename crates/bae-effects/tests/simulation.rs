@@ -642,6 +642,7 @@ fn particle_world_is_seen_by_the_comps_camera_as_in_ae() {
         let scene = bae_render::effect::EffectScene {
             projection: DMat3::from_translation(corner),
             light: None,
+            default_camera: None,
             camera,
             size: [640, 360],
             placement: DAffine2::from_translation(corner),
@@ -723,6 +724,7 @@ fn particle_world_puts_new_ones_on_top_behind_and_old_ones_in_front() {
         let scene = bae_render::effect::EffectScene {
             projection: DMat3::IDENTITY,
             light: None,
+            default_camera: None,
             camera: camera.map(|away: f64| {
                 Camera::new(DMat4::from_translation(DVec3::new(160., 90., -away)), zoom)
             }),
@@ -776,7 +778,7 @@ fn state(first: u8, map: fn(usize) -> f32) -> (u32, Value) {
     state[0] = first;
     state.extend((0..257).flat_map(|i| map(i).to_le_bytes()));
     state.extend([0; 300]);
-    (STATE_PARAM, Value::Bytes(state))
+    (STATE_PARAM, Value::Bytes(state.into()))
 }
 
 /// Its Opacity Map is in what AE's plug-in keeps of it, not in its parameters.
@@ -1186,6 +1188,7 @@ fn cards_and_pieces_are_seen_by_the_comps_camera() {
             let scene = bae_render::effect::EffectScene {
                 projection: DMat3::from_translation(corner),
                 light: None,
+                default_camera: None,
                 camera,
                 size: [640, 360],
                 placement: DAffine2::from_translation(corner),

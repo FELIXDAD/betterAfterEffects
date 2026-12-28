@@ -9,7 +9,7 @@ use super::dialog::{Asks, ui};
 use super::*;
 use crate::lens::{self, Matrix, affine, inverse, place, without_camera};
 use bae_aex_host::ipc::{Dialog, DialogResult, Kept};
-use bae_aex_host::ui::{Over, UiAnswer, UiEvent, UiEventKind, Window};
+use bae_aex_host::ui::{Info, Over, UiAnswer, UiEvent, UiEventKind, Window};
 use std::cell::Cell;
 
 /// AE's context of one effect in Effect Controls.
@@ -96,6 +96,7 @@ unsafe extern "C" fn extended_tool(out: *mut ae::PF_ExtendedSuiteTool) -> ae::PF
 }
 
 unsafe extern "C" fn set_tool(_: ae::PF_ExtendedSuiteTool) -> ae::PF_Err {
+    crate::gaps::not_yet("tools chosen by themselves");
     ae::PF_Err_NONE as ae::PF_Err
 }
 
@@ -156,7 +157,8 @@ impl Module {
         let mut editor = match editor {
             Some(editor) => editor,
             None => {
-                let instance = self.instance(1, &when, size, kept)?;
+                let around = Some(Self::around(&dialog));
+                let instance = self.instance_in(1, &when, size, kept, around)?;
                 Editor::new(dialog.instance, instance, event.over.map(|o| o.window))
             }
         };
@@ -320,6 +322,7 @@ impl Module {
         }
         let mut result = DialogResult::default();
         let mut answer = UiAnswer::default();
+        let during = During::begin();
         if event.kind == UiEventKind::Hover {
             let mut hover = at(extra(ae::PF_Event_ADJUST_CURSOR as _, editor));
             hover.u.adjust_cursor = ae::PF_AdjustCursorEventInfo {
@@ -332,9 +335,11 @@ impl Module {
             // SAFETY: the member that was set above.
             let cursor = unsafe { hover.u.adjust_cursor }.set_cursor;
             answer.on = cursor != ae::PF_Cursor_NONE as ae::PF_CursorType;
+            answer.cursor = cursor as i32;
             answer.same = hover.evt_out_flags & ae::PF_EO_UPDATE_NOW as ae::PF_EventOutFlags == 0
                 && !INVALID.load(Ordering::Relaxed);
             if answer.same {
+                during.end(&mut answer);
                 result.ui = Some(answer);
                 return Ok(result);
             }
@@ -390,6 +395,7 @@ impl Module {
         if let Some(lens) = lens.filter(|_| *flat) {
             answer.drawing = lens::through(answer.drawing, &lens);
         }
+        during.end(&mut answer);
         result.ui = Some(answer);
         Ok(result)
     }
@@ -540,16 +546,78 @@ unsafe extern "C" fn layer_to_comp_matrix(
     give_matrix(out, matrix_to_comp(refcon))
 }
 
-unsafe extern "C" fn info_color(_: *mut c_void, _: ae::PF_Pixel) -> ae::PF_Err {
+/// What the plug-in wrote into the Info panel during the event that is going on.
+static INFO: std::sync::Mutex<Option<Info>> = std::sync::Mutex::new(None);
+
+/// Changes that ([`UiAnswer::info`]). Between events there is nowhere to show it.
+pub(crate) fn tell(change: impl FnOnce(&mut Info)) -> ae::PF_Err {
+    let mut info = INFO.lock().unwrap_or_else(|e| e.into_inner());
+    if !IN_EVENT.load(Ordering::Relaxed) {
+        crate::gaps::not_yet("text in the Info panel outside of events");
+        return ae::PF_Err_NONE as ae::PF_Err;
+    }
+    change(info.get_or_insert_default());
     ae::PF_Err_NONE as ae::PF_Err
+}
+
+/// Lines for the Info panel: those that are not empty.
+pub(crate) fn tell_lines(lines: &[*const ae::A_char]) -> ae::PF_Err {
+    let lines = lines.iter().filter(|l| !l.is_null()).map(|l| c_str(*l));
+    let lines: Vec<String> = lines.collect();
+    tell(|info| info.lines = lines)
+}
+
+pub(crate) fn tell_color(c: ae::PF_Pixel) -> ae::PF_Err {
+    tell(|info| info.color = Some([c.red, c.green, c.blue, c.alpha]))
+}
+
+unsafe extern "C" fn info_color(_: *mut c_void, color: ae::PF_Pixel) -> ae::PF_Err {
+    tell_color(color)
 }
 
 unsafe extern "C" fn info_text(
     _: *mut c_void,
-    _: *const ae::A_char,
-    _: *const ae::A_char,
+    one: *const ae::A_char,
+    two: *const ae::A_char,
 ) -> ae::PF_Err {
-    ae::PF_Err_NONE as ae::PF_Err
+    tell_lines(&[one, two])
+}
+
+/// An event goes on.
+static IN_EVENT: AtomicBool = AtomicBool::new(false);
+
+/// The pointer the plug-in set with PF_SetCursor during it (0: none).
+static CURSOR: AtomicI32 = AtomicI32::new(0);
+
+pub(crate) fn set_cursor(to: ae::PF_CursorType) {
+    CURSOR.store(to as i32, Ordering::Relaxed);
+}
+
+/// [`IN_EVENT`] until this is dropped.
+struct During;
+
+impl During {
+    fn begin() -> Self {
+        IN_EVENT.store(true, Ordering::Relaxed);
+        CURSOR.store(0, Ordering::Relaxed);
+        *INFO.lock().unwrap_or_else(|e| e.into_inner()) = None;
+        During
+    }
+
+    /// What the plug-in wants of the panel and the pointer.
+    fn end(self, answer: &mut UiAnswer) {
+        let set = CURSOR.load(Ordering::Relaxed);
+        if set != 0 {
+            answer.cursor = set;
+        }
+        answer.info = INFO.lock().unwrap_or_else(|e| e.into_inner()).take();
+    }
+}
+
+impl Drop for During {
+    fn drop(&mut self) {
+        IN_EVENT.store(false, Ordering::Relaxed);
+    }
 }
 
 pub(super) fn point([h, v]: [i32; 2]) -> ae::PF_Point {

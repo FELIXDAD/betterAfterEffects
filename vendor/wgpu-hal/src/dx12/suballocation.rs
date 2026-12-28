@@ -89,6 +89,13 @@ impl Gate {
 
 const SMALL_BLOCK: u64 = 32 << 20;
 
+/// BAE: a buffer of at most so many bytes is not refused because the process is near its
+/// budget: Windows has the last word on it. One that is written as it is made
+/// (`create_buffer_init`) has no way to fail, wgpu ends the program then; and next to the
+/// textures they are nothing. (The parameters of a pass, 256 bytes, were refused for want of
+/// the whole block they might need.)
+const SMALL_BUFFER: u64 = 16 << 20;
+
 /// BAE: [`small_memory_blocks`].
 static SMALL_BLOCKS: AtomicBool = AtomicBool::new(false);
 
@@ -624,6 +631,13 @@ impl<'a> DeviceAllocationContext<'a> {
         // an out of memory error now.
         if allocation_info.SizeInBytes == 0 {
             return Err(crate::DeviceError::OutOfMemory);
+        }
+
+        // BAE: see `SMALL_BUFFER`.
+        if desc.Dimension == Direct3D12::D3D12_RESOURCE_DIMENSION_BUFFER
+            && allocation_info.SizeInBytes <= SMALL_BUFFER
+        {
+            return Ok(allocation_info);
         }
 
         let Some(threshold) = self

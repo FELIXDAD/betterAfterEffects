@@ -10,6 +10,9 @@
 //! * Import Folder, beside Import / Cancel: imports the selected folder, else
 //!   the folder being shown.
 //!
+//! One file for an item that is there already (Replace Footage, Set Proxy) is
+//! chosen here too, with the sequence options only.
+//!
 //! What the options offer for a file is decided in [`super::import_options`].
 
 use std::cell::RefCell;
@@ -17,7 +20,7 @@ use std::path::PathBuf;
 use std::rc::Rc;
 
 use bae_media::MediaFormats;
-use bae_ui::files::ImportSelection;
+use bae_ui::files::{ImportSelection, OpenRequest};
 use windows::Win32::Foundation::{ERROR_CANCELLED, HWND};
 use windows::Win32::System::Com::{CLSCTX_INPROC_SERVER, CoCreateInstance};
 use windows::Win32::UI::Shell::Common::COMDLG_FILTERSPEC;
@@ -44,9 +47,9 @@ const CREATE_COMP: u32 = 7;
 const IMPORT_FOLDER: u32 = 8;
 
 /// Show the dialog; empty `paths` when cancelled (or it could not be shown).
-pub fn pick(title: &str, parent: Option<HWND>) -> ImportSelection {
+pub fn pick(request: &OpenRequest, parent: Option<HWND>) -> ImportSelection {
     let _com = Com::init();
-    show(title, parent).unwrap_or_else(|error| {
+    show(request, parent).unwrap_or_else(|error| {
         tracing::warn!("import dialog: {error}");
         ImportSelection {
             paths: Vec::new(),
@@ -63,20 +66,22 @@ pub fn pick(title: &str, parent: Option<HWND>) -> ImportSelection {
 #[implement(IFileDialogEvents, IFileDialogControlEvents)]
 struct Events {
     formats: MediaFormats,
+    multiple: bool,
     folder: Rc<RefCell<Option<PathBuf>>>,
 }
 
-fn show(title: &str, parent: Option<HWND>) -> windows::core::Result<ImportSelection> {
+fn show(request: &OpenRequest, parent: Option<HWND>) -> windows::core::Result<ImportSelection> {
     // SAFETY: COM is initialized on this thread (`pick`); the class and interface
     // are the documented FileOpenDialog / IFileOpenDialog pair.
     let dialog: IFileOpenDialog =
         unsafe { CoCreateInstance(&FileOpenDialog, None, CLSCTX_INPROC_SERVER)? };
     let formats = MediaFormats::builtin();
-    configure(&dialog, title, &formats)?;
+    configure(&dialog, request, &formats)?;
     let customize: IFileDialogCustomize = dialog.cast()?;
     let folder = Rc::new(RefCell::new(None));
     let events: IFileDialogEvents = Events {
         formats,
+        multiple: request.multiple,
         folder: folder.clone(),
     }
     .into();
@@ -127,7 +132,7 @@ fn show(title: &str, parent: Option<HWND>) -> windows::core::Result<ImportSelect
 
 fn configure(
     dialog: &IFileOpenDialog,
-    title: &str,
+    request: &OpenRequest,
     formats: &MediaFormats,
 ) -> windows::core::Result<()> {
     let spec = acceptable_extensions(formats)
@@ -153,17 +158,18 @@ fn configure(
     // SAFETY: every string passed (including the ones `types` points into) is an
     // HSTRING that outlives these calls; the dialog copies what it keeps.
     unsafe {
-        dialog.SetTitle(&label(title))?;
-        dialog.SetOkButtonLabel(&label(tr("Import")))?;
+        dialog.SetTitle(&label(&request.title))?;
         dialog.SetFileTypes(&types)?;
         dialog.SetFileTypeIndex(1)?;
-        dialog.SetOptions(
-            dialog.GetOptions()?
-                | FOS_ALLOWMULTISELECT
-                | FOS_FORCEFILESYSTEM
-                | FOS_FILEMUSTEXIST
-                | FOS_PATHMUSTEXIST,
-        )?;
+        let options =
+            dialog.GetOptions()? | FOS_FORCEFILESYSTEM | FOS_FILEMUSTEXIST | FOS_PATHMUSTEXIST;
+        dialog.SetOptions(options)?;
+        if !request.multiple {
+            add_sequence_options(&customize)?;
+            return follow_still(&customize, formats, &[]);
+        }
+        dialog.SetOptions(options | FOS_ALLOWMULTISELECT)?;
+        dialog.SetOkButtonLabel(&label(tr("Import")))?;
 
         customize.StartVisualGroup(KIND_GROUP, &label(tr("Import As:")))?;
         customize.AddComboBox(KIND)?;
@@ -176,10 +182,7 @@ fn configure(
         customize.SetSelectedControlItem(KIND, 0)?;
         customize.EndVisualGroup()?;
 
-        customize.StartVisualGroup(SEQUENCE_GROUP, &label(tr("Sequence Options:")))?;
-        customize.AddCheckButton(SEQUENCE, &label(tr("Sequence not available")), false)?;
-        customize.AddCheckButton(ALPHABETICAL, &label(tr("Force alphabetical order")), false)?;
-        customize.EndVisualGroup()?;
+        add_sequence_options(&customize)?;
 
         customize.StartVisualGroup(OPTIONS_GROUP, &label(tr("Import Options:")))?;
         customize.AddCheckButton(CREATE_COMP, &label(tr("Create Composition")), false)?;
@@ -191,25 +194,48 @@ fn configure(
     follow_selection(&customize, formats, &[])
 }
 
-/// Sets the options for the selected files (the first one decides the
-/// sequence box, as in AE).
+fn add_sequence_options(customize: &IFileDialogCustomize) -> windows::core::Result<()> {
+    let label = |text: &str| HSTRING::from(text);
+    // SAFETY: `customize` is the live dialog's customization interface; the
+    // label strings outlive the calls.
+    unsafe {
+        customize.StartVisualGroup(SEQUENCE_GROUP, &label(tr("Sequence Options:")))?;
+        customize.AddCheckButton(SEQUENCE, &label(tr("Sequence not available")), false)?;
+        customize.AddCheckButton(ALPHABETICAL, &label(tr("Force alphabetical order")), false)?;
+        customize.EndVisualGroup()
+    }
+}
+
+/// Sets the options for the selected files.
 fn follow_selection(
     customize: &IFileDialogCustomize,
     formats: &MediaFormats,
     selected: &[PathBuf],
 ) -> windows::core::Result<()> {
-    let check = sequence_check(formats, selected.first().map(PathBuf::as_path));
     let layered = selected.iter().any(|p| is_layered(p));
+    // SAFETY: `customize` is the live dialog's customization interface.
+    unsafe {
+        customize.SetControlState(KIND, state(layered))?;
+        if !layered {
+            customize.SetSelectedControlItem(KIND, 0)?;
+        }
+    }
+    follow_still(customize, formats, selected)
+}
+
+/// The sequence box for the selected files: the first one decides (AE).
+fn follow_still(
+    customize: &IFileDialogCustomize,
+    formats: &MediaFormats,
+    selected: &[PathBuf],
+) -> windows::core::Result<()> {
+    let check = sequence_check(formats, selected.first().map(PathBuf::as_path));
     // SAFETY: `customize` is the live dialog's customization interface; the
     // label string outlives the call.
     unsafe {
         customize.SetControlLabel(SEQUENCE, &HSTRING::from(&check.label))?;
         customize.SetCheckButtonState(SEQUENCE, check.checked)?;
         customize.SetControlState(SEQUENCE, state(check.enabled))?;
-        customize.SetControlState(KIND, state(layered))?;
-        if !layered {
-            customize.SetSelectedControlItem(KIND, 0)?;
-        }
     }
     follow_sequence(customize)
 }
@@ -285,7 +311,12 @@ impl IFileDialogEvents_Impl for Events_Impl {
             return Ok(());
         };
         let customize: IFileDialogCustomize = dialog.cast()?;
-        follow_selection(&customize, &self.formats, &selection(dialog))
+        let follow = if self.multiple {
+            follow_selection
+        } else {
+            follow_still
+        };
+        follow(&customize, &self.formats, &selection(dialog))
     }
 
     fn OnShareViolation(
@@ -376,13 +407,18 @@ mod tests {
 
     use super::*;
 
-    fn setup() -> (Com, IFileOpenDialog, IFileDialogCustomize, MediaFormats) {
+    fn setup(multiple: bool) -> (Com, IFileOpenDialog, IFileDialogCustomize, MediaFormats) {
         let com = Com::init();
         // SAFETY: COM was just initialized on this thread.
         let dialog: IFileOpenDialog =
             unsafe { CoCreateInstance(&FileOpenDialog, None, CLSCTX_INPROC_SERVER) }.unwrap();
         let formats = MediaFormats::builtin();
-        configure(&dialog, "Import File", &formats).unwrap();
+        let request = OpenRequest {
+            title: "Import File".to_owned(),
+            multiple,
+            ..Default::default()
+        };
+        configure(&dialog, &request, &formats).unwrap();
         let customize = dialog.cast().unwrap();
         (com, dialog, customize, formats)
     }
@@ -399,7 +435,7 @@ mod tests {
 
     #[test]
     fn options_follow_the_selected_file() {
-        let (_com, dialog, customize, formats) = setup();
+        let (_com, dialog, customize, formats) = setup(true);
         // SAFETY: live COM object on this thread.
         let options = unsafe { dialog.GetOptions() }.unwrap();
         assert!(options.contains(FOS_ALLOWMULTISELECT));
@@ -431,15 +467,37 @@ mod tests {
         assert_eq!(kind(&customize), CDCS_ENABLEDVISIBLE);
     }
 
+    /// Replace Footage: one file, and only whether it is read as a sequence.
+    #[test]
+    fn a_replacement_offers_its_sequence_only() {
+        let (_com, dialog, customize, formats) = setup(false);
+        // SAFETY: live COM object on this thread.
+        let options = unsafe { dialog.GetOptions() }.unwrap();
+        assert!(!options.contains(FOS_ALLOWMULTISELECT));
+        for id in [KIND, CREATE_COMP, IMPORT_FOLDER] {
+            // SAFETY: live COM object on this thread.
+            let there = unsafe { customize.GetControlState(id) };
+            assert!(there.is_err(), "{id}: {there:?}");
+        }
+        assert_eq!(check(&customize, SEQUENCE), (false, false));
+        let file = |name: &str| [PathBuf::from("C:/a").join(name)];
+        follow_still(&customize, &formats, &file("shot_0001.png")).unwrap();
+        assert_eq!(check(&customize, SEQUENCE), (true, true));
+        assert!(check(&customize, ALPHABETICAL).0);
+        follow_still(&customize, &formats, &file("clip.mov")).unwrap();
+        assert_eq!(check(&customize, SEQUENCE), (false, false));
+    }
+
     #[test]
     fn import_folder_picks_the_folder_and_closes() {
         let dir = tempfile::tempdir().unwrap();
         let plates = dir.path().join("plates");
         fs::create_dir(&plates).unwrap();
-        let (_com, dialog, customize, formats) = setup();
+        let (_com, dialog, customize, formats) = setup(true);
         let folder = Rc::new(RefCell::new(None));
         let events: IFileDialogControlEvents = Events {
             formats,
+            multiple: true,
             folder: folder.clone(),
         }
         .into();

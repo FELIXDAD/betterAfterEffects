@@ -105,7 +105,7 @@ pub(super) fn definition() -> (EffectDef, Vec<(u32, String)>) {
         "Output Cycle",
         "输出循环",
         ParamKind::ArbitraryData,
-        Some(Value::Bytes(vec![])),
+        Some(Value::Bytes(vec![].into())),
     );
     b = b.slider(
         38,

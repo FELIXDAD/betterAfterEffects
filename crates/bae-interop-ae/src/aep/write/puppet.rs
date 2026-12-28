@@ -110,7 +110,7 @@ pub(super) fn group(
     };
     let outlines = outlines(value(effect, OUTLINES), size);
     let fpol = match value(effect, OUTLINES) {
-        Some(Value::Bytes(b)) => b.clone(),
+        Some(Value::Bytes(b)) => b.to_vec(),
         _ => {
             let mut out = (outlines.len() as u32).to_be_bytes().to_vec();
             outlines

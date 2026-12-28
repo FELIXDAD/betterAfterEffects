@@ -46,17 +46,21 @@
 }
 @end
 
-NSArray<NSURL *> *bae_import_panel(NSView *owner, NSArray<NSString *> *labels, NSArray<NSString *> *sequenceExtensions,
+NSArray<NSURL *> *bae_import_panel(NSView *owner, bool multiple, NSArray<NSString *> *labels,
+                                   NSArray<NSString *> *sequenceExtensions,
                                    NSArray<NSString *> *sequenceFormats, bool *sequences, bool *alphabetical,
                                    bool *createComp, NSInteger *importKind) NS_RETURNS_RETAINED;
-NSArray<NSURL *> *bae_import_panel(NSView *owner, NSArray<NSString *> *labels, NSArray<NSString *> *sequenceExtensions,
+NSArray<NSURL *> *bae_import_panel(NSView *owner, bool multiple, NSArray<NSString *> *labels,
+                                   NSArray<NSString *> *sequenceExtensions,
                                    NSArray<NSString *> *sequenceFormats, bool *sequences, bool *alphabetical,
                                    bool *createComp, NSInteger *importKind) {
     NSOpenPanel *panel = NSOpenPanel.openPanel;
     panel.title = labels[0];
-    panel.canChooseDirectories = YES;
+    // Not multiple: one file for an item that is there already, and only how
+    // its sequence is read.
+    panel.canChooseDirectories = multiple;
     panel.canChooseFiles = YES;
-    panel.allowsMultipleSelection = YES;
+    panel.allowsMultipleSelection = multiple;
     NSButton *sequence = [NSButton checkboxWithTitle:labels[1] target:nil action:nil];
     sequence.state = NSControlStateValueOn;
     NSButton *create = [NSButton checkboxWithTitle:labels[2] target:nil action:nil];
@@ -76,7 +80,8 @@ NSArray<NSURL *> *bae_import_panel(NSView *owner, NSArray<NSString *> *labels, N
     delegate.kind = kind;
     [delegate panelSelectionDidChange:panel];
     NSStackView *kindRow = [NSStackView stackViewWithViews:@[[NSTextField labelWithString:labels[4]], kind]];
-    NSStackView *options = [NSStackView stackViewWithViews:@[kindRow, sequence, order, create]];
+    NSStackView *options = [NSStackView stackViewWithViews:multiple ? @[kindRow, sequence, order, create]
+                                                                        : @[sequence, order]];
     options.orientation = NSUserInterfaceLayoutOrientationVertical;
     options.alignment = NSLayoutAttributeLeading;
     options.edgeInsets = NSEdgeInsetsMake(6, 12, 6, 12);

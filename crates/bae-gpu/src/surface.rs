@@ -148,7 +148,7 @@ impl SurfaceColorInfo {
         } else {
             None
         };
-        Self {
+        let mut info = Self {
             formats: caps.formats.iter().map(|f| format!("{f:?}")).collect(),
             format_color_spaces: caps
                 .format_capabilities
@@ -171,13 +171,44 @@ impl SurfaceColorInfo {
             extended_srgb_linear,
             display_p3,
             hdr10,
-            display_hdr: hdr.coarse.and_then(|c| c.high_dynamic_range),
-            headroom: hdr.headroom.and_then(|h| h.current),
-            max_nits: hdr.luminance.and_then(|l| l.max_nits),
-            sdr_white_nits: hdr.luminance.and_then(|l| l.sdr_white_nits),
             best_hdr,
-        }
+            ..Self::default()
+        };
+        info.set_display(&hdr);
+        info
     }
+
+    /// What the system says of the display.
+    fn set_display(&mut self, hdr: &wgpu::DisplayHdrInfo) {
+        self.display_hdr = hdr.coarse.and_then(|c| c.high_dynamic_range);
+        self.headroom = hdr.headroom.and_then(|h| h.current);
+        self.max_nits = hdr.luminance.and_then(|l| l.max_nits);
+        self.sdr_white_nits = hdr.luminance.and_then(|l| l.sdr_white_nits);
+    }
+}
+
+/// The white of a program's window on a display in HDR where the system does not say it: what
+/// Windows' "SDR content brightness" commonly is.
+const USUAL_WHITE_NITS: f32 = 200.0;
+
+/// How often a window has its display looked at while the user is at BAE: in HDR, where they
+/// may be moving that slider, and otherwise.
+#[cfg(windows)]
+const LOOK_IN_HDR: Duration = Duration::from_secs(1);
+#[cfg(windows)]
+const LOOK: Duration = Duration::from_secs(2);
+/// And how soon after it moved, which it says many times a second.
+const LOOK_AFTER_MOVE: Duration = Duration::from_millis(200);
+
+/// What white is in a surface of `space` on a display `in_hdr` or not whose windows' white has
+/// `nits`. Windows counts in absolute light, where 1 is 80 nits, as soon as the display is
+/// in HDR; everywhere else 1 is the white of all windows.
+fn white_in(space: wgpu::SurfaceColorSpace, in_hdr: bool, nits: Option<f32>) -> f32 {
+    if !cfg!(windows) || space != wgpu::SurfaceColorSpace::ExtendedSrgbLinear || !in_hdr {
+        return 1.0;
+    }
+    let nits = nits.filter(|n| n.is_finite() && *n > 0.0);
+    (nits.unwrap_or(USUAL_WHITE_NITS) / 80.0).clamp(1.0, 125.0)
 }
 
 /// The format and color space for `color`: the display's best extended
@@ -200,6 +231,12 @@ fn output_of(
 /// that change whenever the pointer moves (#2554, #2560).
 fn extends(info: &SurfaceColorInfo, windows: bool) -> bool {
     !windows || info.display_hdr == Some(true)
+}
+
+/// Whether [`output_of`] may be another one after a look at the display, or white
+/// ([`white_in`]): only Windows' displays go in and out of HDR.
+fn follows_display(color: SurfaceColorPreference, info: &SurfaceColorInfo, windows: bool) -> bool {
+    windows && color == SurfaceColorPreference::Hdr && info.best_hdr.is_some()
 }
 
 /// The other sRGB variant of `format`, as a view format.
@@ -239,12 +276,19 @@ pub struct WindowSurface {
     sdr_format: wgpu::TextureFormat,
     /// `false` while the window has zero area (minimized).
     configured: bool,
-    /// The last configure failed (see [`WindowSurface::reconfigure`]).
+    /// To be configured before the next frame: the last configure failed (see
+    /// [`WindowSurface::reconfigure`]), or the frames have another format from now on.
     unconfigured: bool,
     /// The window edge is being dragged (see [`WindowSurface::set_live_resize`]).
     live_resize: bool,
     /// Since when there is no frame to draw in ([`WindowSurface::behind`]).
     behind: Option<Instant>,
+    /// The display the window is on ([`WindowSurface::of_window`]).
+    #[cfg(windows)]
+    display: Option<crate::display::Watched>,
+    /// When it is asked about next ([`WindowSurface::look_at_display`]); `None`: not before
+    /// the user is back or the window moved.
+    look_at: Option<Instant>,
 }
 
 impl std::fmt::Debug for WindowSurface {
@@ -307,6 +351,9 @@ impl WindowSurface {
             unconfigured: false,
             behind: None,
             live_resize: false,
+            #[cfg(windows)]
+            display: None,
+            look_at: None,
         };
         this.resize(width, height);
         tracing::debug!(
@@ -344,18 +391,91 @@ impl WindowSurface {
         self.config.color_space
     }
 
+    /// The value of white in what is drawn here, as bright as in other programs' windows.
+    pub fn white(&self) -> f32 {
+        let in_hdr = self.color.display_hdr == Some(true);
+        white_in(self.config.color_space, in_hdr, self.color.sdr_white_nits)
+    }
+
+    /// This is the surface of the window `window` (its `HWND`): what it is drawn in follows the
+    /// display it is on. Before its first frame.
+    #[cfg(windows)]
+    pub fn of_window(&mut self, window: isize) {
+        let display = crate::display::Watched::new(window);
+        if let Some(known) = display.known() {
+            self.show_on(known);
+        }
+        self.display = Some(display);
+        self.look_at = Some(Instant::now() + LOOK);
+    }
+
+    #[cfg(windows)]
+    fn show_on(&mut self, display: crate::display::Display) {
+        self.color.display_hdr = Some(display.hdr);
+        self.color.sdr_white_nits = display.white_nits.or(self.color.sdr_white_nits);
+        self.follow_display();
+    }
+
+    /// Whether [`Self::white`] or [`Self::format`] is another one, for the display is: whether it
+    /// is in HDR and how bright white is there change while a program runs, and Windows says
+    /// nothing of it. The window is to be drawn again then. Has the display looked at once in a
+    /// while where the user is at BAE (`attentive`), and after the window moved; what comes of it
+    /// is heard the next time, of which the app is woken.
+    #[cfg_attr(not(windows), allow(unused_variables))]
+    pub fn look_at_display(&mut self, now: Instant, attentive: bool) -> bool {
+        #[cfg(windows)]
+        if follows_display(self.options.color, &self.color, true)
+            && self.configured
+            && let Some(display) = &self.display
+        {
+            if self.look_at.map_or(attentive, |at| at <= now) {
+                display.look();
+                let wait = match self.color.display_hdr {
+                    Some(true) => LOOK_IN_HDR,
+                    _ => LOOK,
+                };
+                self.look_at = attentive.then(|| now + wait);
+            }
+            if let Some(news) = display.news() {
+                let before = (self.white(), self.config.format);
+                self.show_on(news);
+                return (self.white(), self.config.format) != before;
+            }
+        }
+        false
+    }
+
+    /// When [`Self::look_at_display`] is to be called next; `None`: nothing would come of it.
+    pub fn look_again_at(&self) -> Option<Instant> {
+        let follows = follows_display(self.options.color, &self.color, cfg!(windows));
+        self.look_at.filter(|_| follows && self.configured)
+    }
+
+    /// The window moved: it may be on another display.
+    pub fn moved(&mut self) {
+        let soon = Instant::now() + LOOK_AFTER_MOVE;
+        self.look_at = Some(self.look_at.map_or(soon, |at| at.min(soon)));
+    }
+
     /// Switches between SDR and the display's extended range (Preferences ▸
     /// Video ▸ Enable HDR Previews); stays SDR where the display has none.
     pub fn set_color(&mut self, color: SurfaceColorPreference) {
-        if self.options.color == color {
+        self.options.color = color;
+        self.follow_display();
+    }
+
+    /// Takes over what the display and the preference ask for. The swapchain follows at the
+    /// next acquire, right before a frame is drawn: until that one is there the window keeps
+    /// the last.
+    fn follow_display(&mut self) {
+        let output = output_of(self.options.color, &self.color, self.sdr_format);
+        if output == (self.config.format, self.config.color_space) {
             return;
         }
-        self.options.color = color;
-        let (format, color_space) = output_of(color, &self.color, self.sdr_format);
-        self.config.format = format;
-        self.config.color_space = color_space;
-        self.config.view_formats = view_formats_of(format);
-        self.reconfigure();
+        tracing::info!("the window is drawn in {:?} now", output.0);
+        (self.config.format, self.config.color_space) = output;
+        self.config.view_formats = view_formats_of(output.0);
+        self.unconfigured = true;
     }
 
     /// Size in physical pixels.
@@ -527,6 +647,7 @@ impl WindowSurface {
     pub fn replace_surface(&mut self, surface: wgpu::Surface<'static>) {
         self.surface = surface;
         self.color = SurfaceColorInfo::query(&self.surface, self.ctx.adapter());
+        self.follow_display();
         self.reconfigure_if_active();
     }
 }
@@ -598,6 +719,24 @@ impl SurfaceFrame {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// Windows on a display in HDR: 1 is 80 nits and the white of other windows is what the
+    /// user set. Without HDR, or where the system counts from white, it is 1.
+    #[test]
+    fn white_is_that_of_other_windows() {
+        use wgpu::SurfaceColorSpace as S;
+        let of = |in_hdr, nits| white_in(S::ExtendedSrgbLinear, in_hdr, nits);
+        assert_eq!(of(false, Some(240.0)), 1.0);
+        assert_eq!(white_in(S::Auto, true, Some(240.0)), 1.0);
+        assert_eq!(white_in(S::ExtendedDisplayP3, true, Some(240.0)), 1.0);
+        let absolute = |white: f32| if cfg!(windows) { white } else { 1.0 };
+        assert_eq!(of(true, Some(240.0)), absolute(3.0));
+        assert_eq!(of(true, Some(80.0)), 1.0);
+        // Not said, or nonsense.
+        assert_eq!(of(true, None), absolute(2.5));
+        assert_eq!(of(true, Some(0.0)), absolute(2.5));
+        assert_eq!(of(true, Some(f32::NAN)), absolute(2.5));
+    }
     use wgpu::PresentMode as P;
 
     #[test]
@@ -633,6 +772,24 @@ mod tests {
             };
             assert_eq!(extends(&info, windows), extended, "{hdr:?} {windows}");
         }
+    }
+
+    /// Only there, and only with the preference on, is the display asked again and again.
+    #[test]
+    fn the_output_follows_the_display_on_windows() {
+        use SurfaceColorPreference::{Hdr, Sdr};
+        let float = (
+            wgpu::TextureFormat::Rgba16Float,
+            wgpu::SurfaceColorSpace::ExtendedSrgbLinear,
+        );
+        let can = SurfaceColorInfo {
+            best_hdr: Some(float),
+            ..Default::default()
+        };
+        assert!(follows_display(Hdr, &can, true));
+        assert!(!follows_display(Hdr, &can, false));
+        assert!(!follows_display(Sdr, &can, true));
+        assert!(!follows_display(Hdr, &SurfaceColorInfo::default(), true));
     }
 
     #[test]

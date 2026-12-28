@@ -49,7 +49,6 @@ const DECLARED: &[&str] = &[
 const CURRENT_TIME_LAYERS: &[&str] = &[
     "categories/channel_3d.rs",
     "categories/layer_styles/native.rs",
-    "effects/color/colorama.rs",
     "effects/layer_input.rs",
 ];
 

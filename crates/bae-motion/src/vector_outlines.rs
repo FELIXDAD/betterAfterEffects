@@ -7,6 +7,7 @@
 //! the source layer's Video switch is turned off. The contents keep the
 //! footage's pixel coordinates, so the shapes cover the artwork exactly.
 
+use bae_model::art_layer::ArtLayer;
 use bae_model::{Command, CommandError, PrimPath, PrimType, Stage, Transaction, Value};
 use schemars::JsonSchema;
 use serde::Deserialize;
@@ -47,7 +48,7 @@ impl Command for CreateShapesFromVectorLayer {
     type Output = OutlinesOutput;
     const ID: &'static str = "layer.create_shapes_from_vector";
     const TITLE: &'static str = "Create Shapes from Vector Layer";
-    const DESCRIPTION: &'static str = "Layer > Create > Create Shapes from Vector Layer: a shape layer \"<name> Outlines\" above each layer showing an Illustrator or PDF file, with the file's first artboard as editable groups, paths, fills and strokes in the footage's coordinates, the layer's timing, parent, 3D switch, transform, masks and effects; the source layer's Video switch is turned off.";
+    const DESCRIPTION: &'static str = "Layer > Create > Create Shapes from Vector Layer: a shape layer \"<name> Outlines\" above each layer showing an Illustrator or PDF file, with the file's first artboard (or the one layer of the file the item is) as editable groups, paths, fills and strokes in the footage's coordinates, the layer's timing, parent, 3D switch, transform, masks and effects; the source layer's Video switch is turned off.";
 
     fn run(
         &self,
@@ -62,12 +63,10 @@ impl Command for CreateShapesFromVectorLayer {
             ensure_unlocked(tx.stage(), [layer])?;
             let file = asset_file(tx.stage(), &asset)
                 .ok_or_else(|| fail(format!("{asset}: the file is missing")))?;
-            let doc = bae_interop_ai::read_document(&file)
+            let one = tx.stage().prim(&asset);
+            let one = one.and_then(|asset| ArtLayer::from_asset(&asset));
+            let (artboard, corner) = bae_interop_ai::read_artwork(&file, one.as_ref())
                 .map_err(|e| fail(format!("{}: {e}", file.display())))?;
-            let artboard = doc
-                .artboards
-                .first()
-                .ok_or_else(|| fail(format!("{}: no artboard", file.display())))?;
             let shape = outlines_shape_layer(tx, layer, p.label)?;
             // AE names it after the layer without the file extension
             // ("Logo.ai" → "Logo Outlines").
@@ -93,7 +92,7 @@ impl Command for CreateShapesFromVectorLayer {
             if !tx.stage().has_prim(&contents) {
                 create(tx, &contents, PrimType::FOLDER, None)?;
             }
-            bae_interop_ai::write_vector_contents(tx, artboard, &contents)
+            bae_interop_ai::write_vector_contents(tx, &artboard, corner, &contents)
                 .map_err(|e| fail(e.to_string()))?;
             crate::layer::hide(tx, layer)?;
             layers.push(shape);

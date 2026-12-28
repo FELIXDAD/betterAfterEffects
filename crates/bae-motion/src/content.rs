@@ -156,6 +156,24 @@ impl Command for DuplicateContent {
     }
 }
 
+/// Adds `tree` at the end of `parent` (a layer's masks, contents or text
+/// animators; the folder is made when it is not there), AE-numbered.
+pub(crate) fn append(
+    tx: &mut Transaction<'_>,
+    parent: &PrimPath,
+    tree: PrimTree,
+) -> Result<PrimPath, CommandError> {
+    if !tx.stage().has_prim(parent) {
+        create(tx, parent, PrimType::FOLDER, None)?;
+    }
+    let name = tree.spec.attrs.get("name").and_then(|a| a.value.as_ref());
+    let display = name
+        .and_then(Value::as_str)
+        .unwrap_or(&tree.name)
+        .to_owned();
+    insert(tx, parent, tree, &display, None)
+}
+
 pub struct PasteContent;
 
 #[derive(Deserialize, JsonSchema)]

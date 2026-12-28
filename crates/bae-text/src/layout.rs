@@ -247,6 +247,17 @@ thread_local! {
 /// Glyph bounds [`GLYPH_BOXES`] keeps before it starts over.
 const GLYPH_BOXES_LIMIT: usize = 1 << 16;
 
+/// How far the stroke of `paint` reaches past the outline.
+fn stroke_reach(paint: &TextPaint) -> f64 {
+    paint.stroke.map_or(0.0, |s| {
+        let k = match s.join {
+            LineJoin::Miter => s.miter_limit.max(1.0),
+            _ => 1.0,
+        };
+        s.width.max(0.0) / 2.0 * k
+    })
+}
+
 /// The bounds of each glyph of `run`, in order (`None`: its font does not
 /// parse).
 fn glyph_boxes(run: &GlyphRun) -> Option<Vec<GlyphBox>> {
@@ -518,18 +529,33 @@ impl TextLayout {
     /// Ink bounds of all glyphs in layer space; `with_stroke` adds half the stroke
     /// width (times the miter limit for miter joins). `None` when nothing is drawn.
     pub fn bounds(&self, with_stroke: bool) -> Option<Rect> {
-        self.ink_bounds(Affine::IDENTITY, |paint| {
-            match (with_stroke, paint.stroke) {
-                (true, Some(s)) => {
-                    let k = match s.join {
-                        LineJoin::Miter => s.miter_limit.max(1.0),
-                        _ => 1.0,
-                    };
-                    s.width.max(0.0) / 2.0 * k
-                }
-                _ => 0.0,
-            }
+        self.ink_bounds(Affine::IDENTITY, |paint| match with_stroke {
+            true => stroke_reach(paint),
+            false => 0.0,
         })
+    }
+
+    /// The text without the glyphs that do not show in `within` once `matrix` places it; those
+    /// of runs that `keep` says are all there.
+    pub(crate) fn shown_in(
+        &self,
+        matrix: Affine,
+        within: Rect,
+        keep: impl Fn(&GlyphRun) -> bool,
+    ) -> Self {
+        let mut part = self.clone();
+        for (run, whole) in part.runs.iter_mut().zip(&self.runs) {
+            let boxes = (!keep(whole)).then(|| glyph_boxes(whole)).flatten();
+            let Some(boxes) = boxes else { continue };
+            let mut boxes = boxes.into_iter();
+            run.glyphs.retain(|g| {
+                let b = boxes.next().flatten();
+                let ink = self.glyph_ink(whole, g, b, matrix, stroke_reach);
+                // (A pixel more for its soft edge.)
+                ink.is_none_or(|ink| ink.inflate(1.0, 1.0).overlaps(within))
+            });
+        }
+        part
     }
 
     /// AE's `sourceRectAtTime` (AE-TXT-007): the glyphs' ink, each grown by its
@@ -577,35 +603,48 @@ impl TextLayout {
             let Some(boxes) = glyph_boxes(run) else {
                 continue;
             };
-            let lean = (f64::from(run.skew_degrees).to_radians().tan()).abs();
-            let grow = 2.0 * f64::from(run.embolden);
-            for (g, b) in run.glyphs.iter().zip(boxes.iter()) {
-                let Some([x_min, y_min, x_max, y_max]) = *b else {
+            for (g, b) in run.glyphs.iter().zip(boxes) {
+                let Some(r) = self.glyph_ink(run, g, b, matrix, &stroke) else {
                     continue;
                 };
-                if x_min >= x_max && y_min >= y_max {
-                    continue;
-                }
-                let (x, y) = (f64::from(g.x), f64::from(g.y));
-                // Font units are y up; layer space is y down.
-                let top = f64::from(y_max);
-                let bottom = f64::from(y_min);
-                let r = Rect::new(
-                    f64::from(x_min) - lean * bottom.abs().max(0.0) - grow,
-                    -top - grow,
-                    f64::from(x_max) + lean * top.max(0.0) + grow,
-                    -bottom + grow,
-                );
-                let style = self.styles.get(g.char_index);
-                let stroke = stroke(style.map_or(&run.paint, |s| &s.paint));
-                // (The character's own scale does not widen its stroke.)
-                let r = run.basis.transform_rect_bbox(r).inflate(stroke, stroke) + Vec2::new(x, y);
-                let place = style.map_or(matrix, |s| matrix * s.transform);
-                let r = place.transform_rect_bbox(r);
                 out = Some(out.map_or(r, |o| o.union(r)));
             }
         }
         out
+    }
+
+    /// Where `g` of `run`, its outline in `b`, has ink once `matrix` places the text, grown by
+    /// what `stroke` says of its paint.
+    fn glyph_ink(
+        &self,
+        run: &GlyphRun,
+        g: &PositionedGlyph,
+        b: GlyphBox,
+        matrix: Affine,
+        stroke: impl Fn(&TextPaint) -> f64,
+    ) -> Option<Rect> {
+        let [x_min, y_min, x_max, y_max] = b?;
+        if x_min >= x_max && y_min >= y_max {
+            return None;
+        }
+        let lean = (f64::from(run.skew_degrees).to_radians().tan()).abs();
+        let grow = 2.0 * f64::from(run.embolden);
+        let (x, y) = (f64::from(g.x), f64::from(g.y));
+        // Font units are y up; layer space is y down.
+        let top = f64::from(y_max);
+        let bottom = f64::from(y_min);
+        let r = Rect::new(
+            f64::from(x_min) - lean * bottom.abs().max(0.0) - grow,
+            -top - grow,
+            f64::from(x_max) + lean * top.max(0.0) + grow,
+            -bottom + grow,
+        );
+        let style = self.styles.get(g.char_index);
+        let stroke = stroke(style.map_or(&run.paint, |s| &s.paint));
+        // (The character's own scale does not widen its stroke.)
+        let r = run.basis.transform_rect_bbox(r).inflate(stroke, stroke) + Vec2::new(x, y);
+        let place = style.map_or(matrix, |s| matrix * s.transform);
+        Some(place.transform_rect_bbox(r))
     }
 
     /// Hash of everything that affects the pixels.
@@ -730,6 +769,7 @@ impl TextLayout {
 }
 
 /// Characters that move together.
+#[cfg(feature = "render")]
 pub(crate) struct Moving {
     pub layout: TextLayout,
     pub opacity: f32,
@@ -740,6 +780,7 @@ pub(crate) struct Moving {
 /// The characters of `layouts`, one text at several times, by how they move, in the order they
 /// are drawn, and otherwise as in the first: as AE 26.2.1 blurs text. `None` when more than
 /// their places changes that it can tell, or they are not drawn one over the other.
+#[cfg(feature = "render")]
 pub(crate) fn moving(layouts: &[&TextLayout]) -> Option<Vec<Moving>> {
     /// More are drawn as a whole.
     const MOST: usize = 512;

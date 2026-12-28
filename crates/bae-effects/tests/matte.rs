@@ -302,6 +302,111 @@ fn refine_edge_brush_recovers_partial_coverage_on_a_colour_ramp() {
     assert_eq!(&raw[..16], &refined[..16]);
 }
 
+/// A head of dark hair with loose strands before a wall, dark coats elsewhere in the
+/// picture: how much shows through is known. The refine-edge brush along the outline finds
+/// it all over its stroke, wherever in it the outline was drawn.
+#[test]
+fn the_refine_edge_brush_brings_loose_hair_back() {
+    use common::{F16, Pixels};
+    let Some(gpu) = common::context() else { return };
+    const SIZE: [i32; 2] = [480, 270];
+    let rect = bae_render::IRect::new(0, 0, SIZE[0], SIZE[1]);
+    let noise = |x: i32, y: i32| {
+        let n = (x.wrapping_mul(374_761_393) ^ y.wrapping_mul(668_265_263)) as u32;
+        let n = (n ^ (n >> 13)).wrapping_mul(1_274_126_177);
+        (n >> 24) as f32 / 255. - 0.5
+    };
+    let around = |t: f32, out: f32| [170. + (58. + out) * t.cos(), 118. - (88. + out) * t.sin()];
+    let strands: Vec<[[f32; 2]; 2]> = (0..48)
+        .map(|k| {
+            let t = 2.2 + 2.1 * k as f32 / 47.;
+            let [x, y] = around(t, 0.);
+            let long = 13.5 + 13. * noise(k, 1);
+            [[x, y], [x + t.cos() * long, y + (0.6 - t.sin()) * long]]
+        })
+        .collect();
+    let far = |[x, y]: [f32; 2], [[ax, ay], [bx, by]]: [[f32; 2]; 2]| {
+        let [vx, vy] = [bx - ax, by - ay];
+        let t = (((x - ax) * vx + (y - ay) * vy) / (vx * vx + vy * vy)).clamp(0., 1.);
+        ((x - ax - t * vx).hypot(y - ay - t * vy), t)
+    };
+    let truth = |x: i32, y: i32| {
+        let p = [x as f32 + 0.5, y as f32 + 0.5];
+        let head =
+            ((1. - ((p[0] - 170.) / 58.).hypot((p[1] - 118.) / 88.)) * 58. + 0.5).clamp(0., 1.);
+        strands.iter().fold(head, |most, strand| {
+            let (d, t) = far(p, *strand);
+            most.max((1.1 - 0.5 * t - d).clamp(0., 0.9))
+        })
+    };
+    let pixels = Pixels::new(rect, |x, y| {
+        let [n, s] = [noise(x / 2, y / 2), noise(x / 2, y / 9)];
+        let [px, py] = [x as f32 + 0.5, y as f32 + 0.5];
+        let lit = 1. - 0.8 * (((px - 250.).hypot(py - 40.) - 60.) / 260.).clamp(0., 1.);
+        let dark = [0.11, 0.085, 0.08];
+        let coat = (x > 330 && y > 60) || ((21..90).contains(&x) && y > 200);
+        let behind = [0, 1, 2].map(|c| match coat {
+            true => dark[c] + 0.1 * n,
+            false => [0.15, 0.29, 0.62][c] * lit + 0.03 * n,
+        });
+        let face = ((px - 206.) / 22.).hypot((py - 112.) / 40.) < 1.;
+        let own = [0, 1, 2].map(|c| match face {
+            true => [0.78, 0.58, 0.48][c] + 0.05 * n,
+            false => dark[c] + [0.13, 0.1, 0.09][c] * s + 0.03 * n,
+        });
+        let a = truth(x, y);
+        let [r, g, b] = [0, 1, 2].map(|c| (own[c] * a + behind[c] * (1. - a)).clamp(0., 1.));
+        [r, g, b, 1.]
+    });
+    let wide = |points: &[[f32; 2]]| points.iter().map(|p| p.map(f64::from)).collect::<Vec<_>>();
+    let mut strokes = Vec::new();
+    let inside = [
+        [176., 48.],
+        [172., 100.],
+        [206., 100.],
+        [206., 140.],
+        [180., 190.],
+    ];
+    bae_vision::append_stroke(&mut strokes, bae_model::Time::ZERO, 4., &wide(&inside));
+    let along: Vec<_> = (0..9)
+        .map(|k| around(1.5 + 2.9 * k as f32 / 8., 3.))
+        .collect();
+    let run = |edge: bool| {
+        let mut params = vec![(0, Value::FloatList(strokes.clone()))];
+        if edge {
+            let mut edges = Vec::new();
+            bae_vision::append_stroke(&mut edges, bae_model::Time::ZERO, 13., &wide(&along));
+            params.push((bae_vision::EDGE_STROKES, Value::FloatList(edges)));
+        }
+        let roto = common::builtin(bae_vision::ROTO);
+        let out = common::run(&gpu, F16, roto, params, &pixels, rect, 1.);
+        // Under the brush: how far off, and how much of the thin hair is there.
+        let (mut off, mut count, mut thin, mut all) = (0., 0., 0., 0.);
+        for (x, y) in (0..SIZE[1]).flat_map(|y| (0..SIZE[0]).map(move |x| (x, y))) {
+            let p = [x as f32 + 0.5, y as f32 + 0.5];
+            let nearest = along.windows(2).map(|l| far(p, [l[0], l[1]]).0);
+            if nearest.fold(f32::MAX, f32::min) > 11.5 {
+                continue;
+            }
+            let (want, got) = (truth(x, y), out.get(x, y)[3]);
+            off += (want - got).abs();
+            count += 1.;
+            if (0.3..0.9).contains(&want) {
+                thin += got;
+                all += want;
+            }
+        }
+        (off / count, thin / all)
+    };
+    let (hard, _) = run(false);
+    let (off, thin) = run(true);
+    assert!(
+        off < 0.05 && off < 0.6 * hard,
+        "off by {off}, without the brush by {hard}"
+    );
+    assert!((0.7..1.3).contains(&thin), "{thin} of the thin hair");
+}
+
 /// A seed frame that does not render (the layer is trimmed away there) leaves
 /// the layer as it is instead of failing the whole frame.
 #[test]

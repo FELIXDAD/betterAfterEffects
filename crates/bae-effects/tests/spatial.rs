@@ -691,6 +691,65 @@ fn rough_edge_types_without_noise_are_after_effects() {
     );
 }
 
+/// Near an edge Roughen Edges lets the colours run into each other: the green of red with a
+/// band of white along its edge (10 pixels from x = 100 on), as read in AE 26.2.1, opaque and
+/// half as much. Of the other types only Roughen Color and Spiky do.
+#[test]
+fn rough_edges_blur_the_colors_near_them() {
+    let Some(gpu) = context() else { return };
+    let fx = builtin("ADBE Roughen Edges");
+    let greens = |kind: i64, alpha: f32| {
+        let input = Pixels::new(IRect::from_size(400, 120), |x, _| match x {
+            110.. => [alpha, 0., 0., alpha],
+            100.. => [alpha; 4],
+            _ => [0.; 4],
+        });
+        let params = vec![
+            (1, Value::Int(kind)),
+            (2, Value::Float(37.)),
+            (4, Value::Float(0.)),
+            (10, common::color([0., 0., 0., 1.])),
+        ];
+        let got = run(&gpu, F32, fx, params, &input, input.rect, 1.);
+        move |x: i32| {
+            let [_, green, _, alpha] = got.get(x, 60);
+            green / alpha
+        }
+    };
+    let opaque = [
+        (99, 0.5091),
+        (100, 0.7524),
+        (105, 0.788),
+        (109, 0.8281),
+        (110, 0.0778),
+        (115, 0.0358),
+        (120, 0.0136),
+        (130, 0.0008),
+    ];
+    type At = (i32, f32);
+    #[rustfmt::skip]
+    let cases: [(i64, f32, &[At]); 5] = [
+        (1, 1., &opaque),
+        (4, 1., &opaque),
+        // (Black is the edge's colour: where the edge is, and less and less of it inwards.)
+        (2, 1., &[(100, 0.), (103, 0.), (104, 0.0855), (105, 0.2638), (106, 0.4539), (107, 0.6551), (108, 0.8175), (109, 0.828), (110, 0.0778), (115, 0.0358)]),
+        (1, 0.5, &[(120, 0.1343), (130, 0.0498)]),
+        (3, 1., &[(101, 1.), (109, 1.), (110, 0.), (120, 0.)]),
+    ];
+    for (kind, alpha, want) in cases {
+        let green = greens(kind, alpha);
+        // (The edge's colour goes within four pixels.)
+        let near = if kind == 2 { 0.008 } else { 0.004 };
+        for (x, want) in want {
+            let got = green(*x);
+            assert!(
+                (got - want).abs() < near,
+                "{kind} {alpha} at {x}: {got}, AE {want}"
+            );
+        }
+    }
+}
+
 /// Roughen Edges grows an edge outwards as far as its input goes: over all of a composition
 /// or footage, and in the box of a shape or text (AE 26.2.1).
 #[test]

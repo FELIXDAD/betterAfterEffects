@@ -1,7 +1,8 @@
 //! The parameters of an effect, row by row.
 
+use bae_aex::effect::AexEffect;
 use bae_aex::effect::dialog::{self, DialogAction};
-use bae_model::effect::{ParamKind, STATE_ATTR, param_attr};
+use bae_model::effect::{LAYER_STAGES, ParamKind, STATE_ATTR, param_attr};
 use bae_model::{AttrSpec, EffectDef, EffectParamDef, PrimPath, Stage, Time, Value};
 use bae_motion::query;
 use bae_ui::icons::Icon;
@@ -16,7 +17,10 @@ use super::value::{
     value_right,
 };
 use super::{At, Controls, ControlsSide, ControlsState, Do, Look, OwnRow, attr_of};
-use crate::effects::{chinese, instance_controls, layer_of, param_label, slider_range};
+use crate::effects::{
+    BoxText, box_text, chinese, instance_controls, layer_of, param_label, rename, slider_range,
+    stage_number,
+};
 use crate::values::{self, Edit};
 
 /// Whether `param`'s row has a twirl, and then whether it starts open:
@@ -45,12 +49,6 @@ pub(super) fn row_twirl(def: &EffectDef, param: &EffectParamDef) -> Option<bool>
 /// size says whether it does.
 fn is_own(def: &EffectDef, param: &EffectParamDef) -> bool {
     def.plugin.is_some() && param.flags.custom_ui
-}
-
-/// An AE plug-in's effect, not one of BAE's own.
-fn is_ae_plugin(def: &EffectDef) -> bool {
-    let plugin = def.plugin.as_ref();
-    plugin.is_some_and(|p| p.id == bae_aex::catalog::OWNER)
 }
 
 /// Colorama's Output Cycle row, which twirls AE's colour wheel open.
@@ -505,7 +503,7 @@ pub(super) fn params(
         let control = controls.as_ref().and_then(|map| map.get(&param.id));
         let param = if let Some(u) = control {
             let mut p = param.clone();
-            p.name.clone_from(&u.name);
+            rename(&mut p, u);
             p.flags.disabled = u.disabled;
             p.flags.hidden = u.hidden;
             if let (ParamKind::Popup { options }, Some(items)) = (&mut p.kind, &u.choices) {
@@ -595,7 +593,8 @@ pub(super) fn params(
             });
             continue;
         }
-        let own = plugin.as_ref().and_then(|fx| fx.own_control(param.id));
+        let fx = plugin.as_deref();
+        let own = fx.and_then(|fx| fx.own_control(param.id));
         let button = if matches!(param.kind, ParamKind::Button) {
             plugin
                 .as_ref()
@@ -611,10 +610,10 @@ pub(super) fn params(
         // (A row in a `Ui` of its own has other ids: only where it has to be gray.)
         if side.is_off(cx.stage, effect, def, param.id) {
             ui.add_enabled_ui(false, |ui| {
-                param_row(ui, cx, side, state, look, row, button, own);
+                param_row(ui, cx, side, state, look, row, button, own, fx);
             });
         } else {
-            param_row(ui, cx, side, state, look, row, button, own);
+            param_row(ui, cx, side, state, look, row, button, own, fx);
         }
     }
 }
@@ -629,6 +628,7 @@ fn param_row(
     row: OwnRow<'_>,
     button: Option<&str>,
     own: Option<[f32; 2]>,
+    plugin: Option<&AexEffect>,
 ) {
     let OwnRow {
         of,
@@ -714,29 +714,19 @@ fn param_row(
                 .unwrap_or_default()
         })
         .unwrap_or_default();
-    // A layer's source menu (Source, Masks, Effects & Masks): its id, the
-    // chosen option and the options.
-    // AE plug-ins do not know of it: their definitions lack it, AE shows it all the same.
-    let source_menu = matches!(param.kind, ParamKind::Layer)
-        .then(|| {
-            let id = bae_effects::layer_stage_id(param.id);
-            let (options, first) = match def.param(id).map(|p| (&p.kind, &p.default)) {
-                Some((ParamKind::Popup { options }, first)) => (options.clone(), first.clone()),
-                None if is_ae_plugin(def) => {
-                    let all = ["Source", "Masks", "Effects & Masks"];
-                    (all.map(str::to_owned).to_vec(), None)
-                }
-                _ => return None,
-            };
-            let set = side.value(stage, effect, &param_attr(id), now);
-            let current = match set.or(first) {
-                Some(Value::Int(n)) => n,
-                _ => 1,
-            };
-            Some((id, current, options))
-        })
-        .flatten();
+    // A layer's source menu: its id and the chosen option. AE has it beside the menu of
+    // every layer parameter, whatever the effect and the layer, on None too (AE 26.2.1);
+    // the effect itself does not know of it.
+    let source_menu = matches!(param.kind, ParamKind::Layer).then(|| {
+        let id = bae_effects::layer_stage_id(param.id);
+        let set = side.value(stage, effect, &param_attr(id), now);
+        let first = || def.param(id)?.default.clone();
+        let current = stage_number(set.or_else(first));
+        (id, current)
+    });
     let mut stage_choice = None;
+    // Where a checkbox says what it is.
+    let box_text = matches!(param.kind, ParamKind::Checkbox).then(|| box_text(def, param, plugin));
     let lumetri = def.match_name == "ADBE Lumetri";
     // Lumetri's custom controls open under their row (AE twirls them too).
     let hue_range = is_hue_range(def, param);
@@ -798,19 +788,18 @@ fn param_row(
                 }
             }
         }
-        // AE: a checkbox's name is beside the box, its name column is empty;
-        // a name without a stopwatch starts where the stopwatch would be.
+        // A name without a stopwatch starts where the stopwatch would be.
         values::goto(ui, x + if animatable { NAME_X } else { 27.0 });
-        if !matches!(param.kind, ParamKind::Checkbox) {
+        if box_text != Some(BoxText::Beside) {
             let w = (left + value_x(ui, look) - 4.0 - ui.cursor().left()).max(0.0);
             let (r, name) = ui.allocate_exact_size(vec2(w, look.row), Sense::click());
             let ink = if disabled { GREYED_TEXT } else { color::TEXT };
             let text = if unnamed { "" } else { label.as_str() };
             side.name(ui, cx, at, r, (text, ink), &name);
         } else {
-            // A checkbox's name is beside its box: its marks stay at the end
-            // of the (empty) name column, in line with the others, and so
-            // does its row for the pointers on it.
+            // The name is beside the box: its marks stay at the end of the
+            // (empty) name column, in line with the others, and so does its
+            // row for the pointers on it.
             let w = (left + value_x(ui, look) - 4.0 - ui.cursor().left()).max(0.0);
             let row = Rect::from_min_size(ui.cursor().min, vec2(w, look.row));
             side.no_name(ui, cx, at, row);
@@ -924,13 +913,13 @@ fn param_row(
                     );
                     return;
                 }
-                if let Some((_, current, options)) = &source_menu {
+                if let Some((_, current)) = &source_menu {
                     // AE 26: the layer menu and its source menu side by side.
                     let half =
                         ((value_right(ui) - ui.cursor().left()) / 2.0 - 2.0).clamp(50.0, 120.0);
                     let id = ui.id().with(("fx-param", effect.as_str(), param.id));
                     edit = layer_picker(ui, cx, side, effect, id, value.as_ref(), half);
-                    let options: Vec<String> = options.iter().map(|o| tr(o).to_owned()).collect();
+                    let options = LAYER_STAGES.map(|o| tr(o).to_owned());
                     let text = options
                         .get(*current as usize - 1)
                         .cloned()
@@ -955,6 +944,7 @@ fn param_row(
                     &label,
                     expression,
                     button,
+                    box_text.as_ref(),
                 );
             });
         }
@@ -977,7 +967,7 @@ fn param_row(
         side.let_go();
         return;
     }
-    if let (Some((id, ..)), Some(n)) = (&source_menu, stage_choice) {
+    if let (Some((id, _)), Some(n)) = (&source_menu, stage_choice) {
         side.edit(
             cx,
             effect,
@@ -1370,4 +1360,7 @@ fn own_control(
     }
     let own = state.own.entry((effect.clone(), param.id)).or_default();
     super::plugin_ui::show(ui, cx, own, control);
+    if let Some(info) = own.take_info() {
+        side.inform(info);
+    }
 }

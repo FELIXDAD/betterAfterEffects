@@ -61,7 +61,8 @@ fn update(product: &Product, downloads: PathBuf, check: bool) -> Result<(), Prob
                 .replace("{page}", &product.page_of(Some(version)))
         );
     };
-    let Some(version) = crate::newest(product)? else {
+    let exe = std::env::current_exe().map_err(|e| Problem::Other(e.to_string()))?;
+    let Some(version) = crate::newest(product, &exe)? else {
         say("{name} {version} is the newest version.", product.version);
         return Ok(());
     };
@@ -69,7 +70,6 @@ fn update(product: &Product, downloads: PathBuf, check: bool) -> Result<(), Prob
     if check {
         return Ok(());
     }
-    let exe = std::env::current_exe().map_err(|e| Problem::Other(e.to_string()))?;
     let shown = std::cell::Cell::new(None);
     let progress = |status: Status| {
         if let Status::Downloading { done, size, .. } = status

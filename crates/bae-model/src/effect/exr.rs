@@ -97,7 +97,11 @@ pub fn read<T: Default + DeserializeOwned>(value: Option<&Value>) -> T {
 }
 /// Encode the selection for an undoable project edit.
 pub fn value<T: Serialize>(settings: &T) -> Value {
-    Value::Bytes(serde_json::to_vec(settings).expect("serializable channel selection"))
+    Value::Bytes(
+        serde_json::to_vec(settings)
+            .expect("serializable channel selection")
+            .into(),
+    )
 }
 
 #[cfg(test)]

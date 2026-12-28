@@ -249,6 +249,31 @@ fn the_picture_grows_by_parts_of_the_layer() {
     assert_eq!(bounds(sides, layer, layer), grown);
 }
 
+/// A translated one has other names and the same numbers; with neither it is the plug-in's.
+#[test]
+fn it_is_known_by_the_plug_ins_numbers() {
+    let mut translated = plugin();
+    for p in &mut translated.params {
+        p.name = format!("译 {}", p.name);
+    }
+    let effect: Arc<dyn Effect> = Arc::new(LongShadow::of(&translated).unwrap());
+    let ours = |params| {
+        let inst = instance("PC_CratesLongShadow", params);
+        effect.resolve_alias_by_keys(&inst, &mut |_| Vec::new())
+    };
+    assert!(ours(vec![(2, Value::Int(1)), (LENGTH, Value::Float(3.0))]).is_some());
+    let (glow, instance) = ours(vec![(EXPANDS, Value::Bool(false))]).unwrap();
+    let layer = IRect::new(0, 0, 200, 180);
+    assert_eq!(
+        glow.output_bounds(&EffectParams::new(&instance), layer),
+        layer
+    );
+
+    let direction = translated.params.iter_mut().find(|p| p.id == DIRECTION);
+    direction.unwrap().id = 40;
+    assert!(LongShadow::of(&translated).is_none());
+}
+
 /// A version with other controls, and one it does not know that is set to something, are
 /// the plug-in's to draw.
 #[test]

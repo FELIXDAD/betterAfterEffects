@@ -20,6 +20,8 @@ mod aex_dialog;
 pub(crate) mod builtin_scripts;
 #[cfg(any(target_os = "macos", windows))]
 mod caps_lock;
+mod cep_cut;
+#[cfg(any(target_os = "macos", windows))]
 mod cep_views;
 mod dialogs;
 mod floating;
@@ -94,7 +96,7 @@ pub(crate) const GPU_LOST_NOTICE: &str = "The graphics card stopped responding. 
 pub(crate) const CROWDED_NOTICE: &str = "Other programs have {others} of the graphics card's {total} of memory. BAE takes less for now and is slower.";
 /// The same, where the program that has most is known.
 pub(crate) const CROWDED_BY_NOTICE: &str = "Other programs have {others} of the graphics card's {total} of memory, {program} the most ({most}). BAE takes less for now and is slower.";
-pub(crate) const GPU_MEMORY_NOTICE: &str = "BAE ran out of GPU memory. Cached frames were dropped so you can keep working. If this happens again, lower Maximum GPU Memory Usage in Preferences > Memory & CPU, or quit other applications that use the GPU.";
+pub(crate) const GPU_MEMORY_NOTICE: &str = "Not enough graphics memory: BAE draws with less at a time, which is slower, and leaves out what it cannot draw. Your project is safe and can be saved.";
 use bae_ui::history::HistoryLog;
 use window_state::{WindowState, WorkbenchSettings};
 
@@ -707,9 +709,11 @@ pub fn run(mut app: App, global: &GlobalOptions, prefs: Arc<bae_prefs::PrefsStor
     );
     workspace.set_extra_commands(document.command_titles());
     // The last session crashed: Crash Repair Options come first (Home after).
+    let mut crash_copy = None;
     if global.smoke_test.is_none()
         && let Some(crash) = app.remove_resource::<crate::emergency::PreviousCrash>()
     {
+        crash_copy.clone_from(&crash.copy);
         workspace.offer_crash_repair(crash.copy);
     }
     if startup.is_none() && global.smoke_test.is_none() && !global.safe_mode {
@@ -775,6 +779,7 @@ pub fn run(mut app: App, global: &GlobalOptions, prefs: Arc<bae_prefs::PrefsStor
         menu_registry_generation: 0,
         menu_craft: String::new(),
         autosave: crate::autosave::AutoSave::default(),
+        ask_about_left: false,
         saving: None,
         after_save: None,
         emergency: None,
@@ -833,6 +838,17 @@ pub fn run(mut app: App, global: &GlobalOptions, prefs: Arc<bae_prefs::PrefsStor
         .on_worker(Arc::new(move || {
             let _ = proxy.lock().unwrap().send_event(UserEvent::Sync);
         }));
+        if let Some(dirs) = shell.app.resource::<AppDirs>() {
+            let note = dirs.state_file(crate::autosave::left::FILE_NAME);
+            shell.ask_about_left = crash_copy.is_none();
+            crate::autosave::own::noted_in(dirs.state_file(crate::autosave::own::FILE_NAME));
+            let ended_badly = crate::session::ended_badly();
+            let autosave = std::mem::take(&mut shell.autosave);
+            shell.autosave = autosave.noted_in(note, crash_copy, ended_badly);
+        }
+        if let Some(path) = global.open.first() {
+            shell.opened(path);
+        }
         // (BAI's and BPR's files are not registered yet.)
         if *bae_platform::product() == bae_platform::BAE {
             crate::file_association::register_open_with();
@@ -1016,6 +1032,10 @@ struct Shell {
     prefs: Arc<bae_prefs::PrefsStore>,
     prefs_generation: u64,
     autosave: crate::autosave::AutoSave,
+    /// The user is still to be asked about the copy a session left that did not
+    /// end normally ([`crate::autosave::left`]); after a crash that left a copy,
+    /// Crash Repair Options ask.
+    ask_about_left: bool,
     /// Since when a save is being written, and whether the status bar says so.
     saving: Option<(Instant, bool)>,
     /// What asked to save first (Close, Open, Quit): runs again once saved.
@@ -1214,7 +1234,12 @@ impl Shell {
             color: surface_color(&self.prefs.current()),
             ..SurfaceOptions::default()
         };
-        let surface = WindowSurface::new(&gpu, surface, size.width, size.height, options)?;
+        #[cfg_attr(not(windows), allow(unused_mut))]
+        let mut surface = WindowSurface::new(&gpu, surface, size.width, size.height, options)?;
+        #[cfg(windows)]
+        if let Some(hwnd) = dialogs::hwnd(&window) {
+            surface.of_window(hwnd.0 as isize);
+        }
         crash::set_context("gpu", gpu.summary());
         tracing::info!(
             "window surface: {:?}, {:?}",
@@ -1484,6 +1509,11 @@ impl Shell {
                     bae_aex::windows::show(std::path::Path::new(plugin));
                 }
             }
+            crate::autosave::FORGET => {
+                if let Some(path) = inv.params.get("path").and_then(|p| p.as_str()) {
+                    self.autosave.forget(std::path::Path::new(path));
+                }
+            }
             crate::misplaced::SHOW => {
                 self.set_notice(String::new());
                 if let Some(folder) = inv.params.get("path").and_then(|p| p.as_str()) {
@@ -1539,6 +1569,22 @@ impl Shell {
             ids::NOTICE => {
                 if let Some(text) = inv.params["text"].as_str() {
                     self.say(text.to_owned(), inv.params["log"].as_str());
+                    if let Some(view) = &mut self.view {
+                        view.status.notice_action = ui::NoticeAction::of(&inv.params);
+                        view.status.notice_kept = inv.params["stays"] == true;
+                    }
+                }
+            }
+            ids::REVEAL_FILE => {
+                self.set_notice(String::new());
+                if let Some(path) = inv.params["path"].as_str() {
+                    bae_platform::reveal_nearest(path.into());
+                }
+            }
+            ids::SHOW_PANEL => {
+                self.set_notice(String::new());
+                if let Some(panel) = inv.params["panel"].as_str() {
+                    self.workspace.show_panel(panel);
                 }
             }
             // Edit ▸ Purge: the motion module empties the memory caches; the
@@ -2405,6 +2451,31 @@ impl Shell {
         shared.set_solo(solo);
     }
 
+    /// The white and the format of the windows follow their displays: "SDR content brightness"
+    /// in Windows' settings, HDR switched on or off, a window on another display. When to
+    /// look again.
+    fn look_at_displays(&mut self, now: Instant) -> Option<Instant> {
+        if !cfg!(windows) {
+            return None;
+        }
+        let view = self.view.as_mut()?;
+        // (Nobody sees a minimized one.)
+        if view.window.is_minimized() == Some(true) {
+            return None;
+        }
+        let attentive = view.window.has_focus() || self.floats.borrow().any_focused();
+        let changed = view.surface.look_at_display(now, attentive);
+        if changed {
+            tracing::info!("white of the display is now {}", view.surface.white());
+            view.window.request_redraw();
+        }
+        let (float_changed, floats) = self.floats.borrow_mut().look_at_displays(now, attentive);
+        if changed || float_changed {
+            follow_displays(&self.app, view, &self.floats.borrow());
+        }
+        view.surface.look_again_at().into_iter().chain(floats).min()
+    }
+
     /// Preferences changed (OK in the dialog): apply what the shell owns.
     fn sync_prefs(&mut self) {
         let generation = self.prefs.generation();
@@ -2424,9 +2495,7 @@ impl Shell {
         if let Some(view) = &mut self.view {
             view.surface.set_color(surface_color(&prefs));
             self.floats.borrow_mut().set_color(surface_color(&prefs));
-            view.renderer
-                .set_output(&view.gpu, view.surface.format(), view.surface.color_space());
-            tell_screen(&self.app, view.surface.color_space());
+            follow_displays(&self.app, view, &self.floats.borrow());
         }
         self.document.set_undo_limit(prefs.levels_of_undo());
         // Show Collaborators' Pointers may have changed.
@@ -2800,6 +2869,13 @@ impl Shell {
                     ),
                     then: vec![Some(restart_in_safe_mode()), None],
                 });
+            } else if request == crate::ui::about::REPORT {
+                let report = bae_ui_motion::actions::problem_report(self.app.resources());
+                bae_platform::open(std::path::Path::new(&report));
+            } else if request == crate::ui::about::LOGS {
+                if let Some(dirs) = self.app.resource::<AppDirs>() {
+                    bae_platform::open(&dirs.logs);
+                }
             } else if request == crate::ui::REVEAL_PREFERENCES {
                 if let Some(dirs) = self.app.resource::<AppDirs>() {
                     reveal(&dirs.config_file(bae_prefs::FILE_NAME));
@@ -2943,15 +3019,23 @@ impl Shell {
             None => {}
         }
         let told = match &result {
-            Some(Ok(path)) if self.autosave.is_away() => {
+            Some(Ok(path)) if self.autosave.why_away().is_some() => {
                 let text = tr(crate::autosave::ON_THIS_COMPUTER);
-                let text = text.replace("{path}", &path.display().to_string());
+                let text = text
+                    .replace("{error}", self.autosave.why_away().unwrap_or_default())
+                    .replace("{path}", &path.display().to_string());
                 Some(crate::autosave::Told::Status(text))
             }
             Some(r) => crate::autosave::tell(r, failed_before, self.autosave.failures()),
             None => None,
         };
         self.autosave.settle(&self.document);
+        if self.autosave.looked_at_left()
+            && std::mem::take(&mut self.ask_about_left)
+            && let Some(offer) = self.autosave.newest_left()
+        {
+            self.offer(offer);
+        }
         if told.is_some() {
             self.request_redraw();
         }
@@ -2965,24 +3049,24 @@ impl Shell {
         self.autosave.deadline(&prefs)
     }
 
-    /// The project at `location` was opened, or could not be: asks about a
-    /// copy on this computer with changes it never got
-    /// ([`crate::autosave::AutoSave::left_copy`]).
-    fn offer_left_copy(&mut self, location: Option<&std::path::Path>) {
-        let Some(copy) = location.and_then(|at| self.autosave.left_copy(at)) else {
-            return;
-        };
-        let text = tr(crate::autosave::LEFT_COPY).replace("{path}", &copy.display().to_string());
-        let buttons = vec![
-            AlertButton::new(tr("Open Copy")).default(),
-            AlertButton::new(tr("Not Now")).cancel(),
-        ];
-        let mut alert = PendingAlert::new(Alert::new(AlertKind::Warning, text, buttons));
-        alert.then[0] = Some(Invocation::with_params(
-            ids::OPEN_PROJECT,
-            serde_json::json!({ "path": copy }),
-        ));
-        self.workspace.alert(alert);
+    /// The project at `location` was opened (`opened`), or could not be: asks about
+    /// a copy with changes it never got ([`crate::autosave::AutoSave::left_copy`]).
+    fn offer_left_copy(&mut self, location: Option<&std::path::Path>, opened: bool) {
+        if let Some(offer) = location.and_then(|at| self.autosave.left_copy(at, opened)) {
+            self.offer(offer);
+        }
+    }
+
+    /// The file at `path` is the open project now ([`crate::autosave::AutoSave::opened`]).
+    fn opened(&mut self, path: &std::path::Path) {
+        if let Some(project) = self.autosave.opened(path, &self.document) {
+            self.document.recovered_of(&project);
+        }
+    }
+
+    fn offer(&mut self, offer: crate::autosave::Offer) {
+        self.workspace.alert(offer.alert());
+        self.request_redraw();
     }
 
     /// Plugin problems (a plugin failed to load, crashed or was disabled) in
@@ -3009,21 +3093,10 @@ impl Shell {
         let Some(view) = &mut self.view else {
             return;
         };
-        let status = &mut view.status;
-        match waiting.first() {
-            Some(waiting) if status.is_free() => {
-                let (text, action) = crate::plugin_waits::notice(waiting);
-                if !status.notice_stays || status.notice != text {
-                    status.say(text);
-                    (status.notice_action, status.notice_stays) = (Some(action), true);
-                }
-            }
+        let waits = waiting.first().map(crate::plugin_waits::notice);
+        if view.status.say_waiting(waits) {
             // (When the other notice goes nothing else may have BAE draw again.)
-            Some(_) => (view.egui_ctx).request_repaint_after(Duration::from_millis(250)),
-            None if status.notice_stays => {
-                status.say(String::new());
-            }
-            None => {}
+            (view.egui_ctx).request_repaint_after(Duration::from_millis(250));
         }
     }
 
@@ -3048,13 +3121,10 @@ impl Shell {
     }
 
     /// A GPU allocation failed (once per run): caches already gave memory
-    /// back, BAE goes on; the user learns why frames may have gone missing.
+    /// back, BAE goes on with the last picture; the user learns why.
     fn show_gpu_memory_notice(&mut self) {
         if bae_media::memory::take_notice() {
-            self.workspace.alert(PendingAlert::new(Alert::ok(
-                AlertKind::Warning,
-                tr(GPU_MEMORY_NOTICE),
-            )));
+            self.set_notice(tr(GPU_MEMORY_NOTICE).to_owned());
         }
         if let Some(crowded) = bae_media::memory::take_crowded() {
             self.set_notice(crowded_notice(&crowded));
@@ -3263,6 +3333,11 @@ impl Shell {
             }
             WindowEvent::ScaleFactorChanged { .. } | WindowEvent::Occluded(false) => {
                 window.request_redraw();
+            }
+            WindowEvent::Moved(_) => {
+                if let Some(f) = floats.get_mut(viewport) {
+                    f.surface.moved();
+                }
             }
             _ => {
                 if response.repaint {
@@ -3758,15 +3833,16 @@ impl Shell {
                 self.report_sharing();
                 self.publish_collaborators();
                 self.publish_sync();
-                if self.smoke.is_none() {
+                // (Not a copy: it goes when newer ones come.)
+                if self.smoke.is_none() && self.document.recovered().is_none() {
                     // A BAE project by its folder or package, an AE one by its file.
                     let recent = self.document.location().unwrap_or(&job.path).to_owned();
                     self.list_recent(Some(&recent));
                 }
                 self.autosave.reset();
-                self.autosave.opened(&job.path);
+                self.opened(&job.path);
                 let kept = self.document.kept_at().map(std::path::Path::to_owned);
-                self.offer_left_copy(kept.as_deref());
+                self.offer_left_copy(kept.as_deref(), true);
                 let unread = report.as_ref().map(|r| r.entries.len());
                 let told = report.is_some_and(|report| {
                     let parts = bae_ui::shell_part::parts(&self.app);
@@ -3786,7 +3862,7 @@ impl Shell {
                             error,
                         )));
                 }
-                self.offer_left_copy(Some(&job.path));
+                self.offer_left_copy(Some(&job.path), false);
             }
         }
         self.request_redraw();
@@ -3973,17 +4049,14 @@ impl Shell {
             let Some(f) = floats.get_mut(id) else {
                 continue;
             };
-            if f.surface.format() != view.surface.format() {
-                tracing::warn!(
-                    "floating window surface is {:?}, the UI draws {:?}",
-                    f.surface.format(),
-                    view.surface.format()
-                );
+            if !view.renderer.draws(f.surface.format()) {
+                tracing::warn!("a floating window's surface is {:?}", f.surface.format());
                 continue;
             }
             match f.surface.acquire() {
                 Ok(Some(frame)) => {
                     let (width, height) = f.surface.size();
+                    view.renderer.set_white(f.surface.white());
                     view.renderer.render(
                         &view.gpu,
                         &view.egui_ctx,
@@ -4067,6 +4140,9 @@ impl Shell {
             view.egui_ctx.request_repaint();
         }
         let mut input = view.egui_state.take_egui_input(&view.window);
+        if input.focused {
+            view.status.user_is_there(&input.events);
+        }
         input
             .viewports
             .insert(egui::ViewportId::ROOT, view.viewport_info.clone());
@@ -4273,6 +4349,8 @@ impl Shell {
             );
         }
 
+        // (A new one may be on another display.)
+        follow_displays(&self.app, view, &self.floats.borrow());
         if let Some(registry) = registry.as_deref() {
             view.renderer.sync_viewports(&view.gpu, registry);
         }
@@ -4307,6 +4385,7 @@ impl Shell {
         let waited = before.elapsed();
         match frame {
             Ok(Some(frame)) => {
+                view.renderer.set_white(view.surface.white());
                 view.renderer.render(
                     &view.gpu,
                     &view.egui_ctx,
@@ -4368,9 +4447,6 @@ impl Shell {
             }
         }
         if native_floating {
-            if let Some(view) = self.view.as_mut() {
-                view.renderer.set_windows(1 + float_frames.len());
-            }
             if !device_lost {
                 device_lost = self.present_floats(float_frames, background);
                 // Nothing presented to a hidden main window paces the frames:
@@ -5070,13 +5146,13 @@ impl ApplicationHandler<UserEvent> for Shell {
                     tracing::error!("{message}");
                     self.workspace
                         .alert(PendingAlert::new(Alert::ok(AlertKind::Error, message)));
-                    self.offer_left_copy(Some(&path));
+                    self.offer_left_copy(Some(&path), false);
                 }
                 // `bae <project>` on a folder that was shared joins it again.
                 if self.smoke.is_none() && self.document.sharing().is_none() {
                     self.join_team();
                     let kept = self.document.kept_at().map(std::path::Path::to_owned);
-                    self.offer_left_copy(kept.as_deref());
+                    self.offer_left_copy(kept.as_deref(), true);
                 }
             }
             Err(error) => self.fail(event_loop, &error),
@@ -5201,6 +5277,7 @@ impl ApplicationHandler<UserEvent> for Shell {
             WindowEvent::ScaleFactorChanged { .. } | WindowEvent::Occluded(false) => {
                 view.window.request_redraw();
             }
+            WindowEvent::Moved(_) => view.surface.moved(),
             WindowEvent::Focused(true) => {
                 self.workspace.window_focused();
                 view.window.request_redraw();
@@ -5506,7 +5583,7 @@ impl ApplicationHandler<UserEvent> for Shell {
         // Sleep until the earliest pending deadline (egui repaint, end of live
         // resize); with none pending, sleep until the next event.
         let now = Instant::now();
-        let mut deadline: Option<Instant> = None;
+        let mut deadline: Option<Instant> = self.look_at_displays(now);
         if self.workspace.updates.is_some() {
             let busy = self.busy();
             if self.workspace.busy != busy {
@@ -5516,7 +5593,8 @@ impl ApplicationHandler<UserEvent> for Shell {
                 }
             }
             let look = self.workspace.updates.as_mut();
-            deadline = look.and_then(|updates| updates.tick(now));
+            let next = look.and_then(|updates| updates.tick(now));
+            deadline = deadline.into_iter().chain(next).min();
         }
         if let Some(last) = self.last_resize {
             let settle = last + LIVE_RESIZE_SETTLE;
@@ -5625,17 +5703,41 @@ fn surface_color(prefs: &bae_prefs::Preferences) -> SurfaceColorPreference {
     }
 }
 
+/// One renderer draws all windows, each as the display it is on wants it, and the viewers'
+/// frames are the same in all: in floats as soon as one of the windows can show more than
+/// white. The others show of them what they can.
+fn follow_displays(app: &App, view: &mut WindowView, floats: &floating::Floats) {
+    let main = (view.surface.format(), view.surface.color_space());
+    let mut extended = std::iter::once(main)
+        .chain(floats.outputs())
+        .filter(|(_, space)| extended_display(*space).is_some());
+    let first = extended.next();
+    let windows = usize::from(first.is_some()) + extended.count();
+    let (format, space) = first.unwrap_or(main);
+    view.renderer.set_output(&view.gpu, format, space);
+    view.renderer.set_windows(windows);
+    if tell_screen(app, space) {
+        view.window.request_redraw();
+    }
+}
+
 /// The viewers' frames are for a window surface in `space`: float frames in the
-/// display's extended range, 8-bit otherwise.
-fn tell_screen(app: &App, space: wgpu::SurfaceColorSpace) {
+/// display's extended range, 8-bit otherwise. Whether that is new.
+fn tell_screen(app: &App, space: wgpu::SurfaceColorSpace) -> bool {
+    let extended = extended_display(space);
+    let mut new = false;
+    for part in bae_ui::shell_part::parts(app) {
+        new |= part.screen(extended);
+    }
+    new
+}
+
+fn extended_display(space: wgpu::SurfaceColorSpace) -> Option<bae_ui::shell_part::ExtendedDisplay> {
     use bae_ui::shell_part::ExtendedDisplay;
-    let extended = match space {
+    match space {
         wgpu::SurfaceColorSpace::ExtendedSrgbLinear => Some(ExtendedDisplay::LinearSrgb),
         wgpu::SurfaceColorSpace::ExtendedDisplayP3 => Some(ExtendedDisplay::DisplayP3),
         _ => None,
-    };
-    for part in bae_ui::shell_part::parts(app) {
-        part.screen(extended);
     }
 }
 

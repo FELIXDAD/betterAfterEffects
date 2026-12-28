@@ -396,7 +396,8 @@ impl Columns {
     }
 }
 
-pub(super) struct Cols {
+#[cfg_attr(test, derive(Clone))]
+pub(crate) struct Cols {
     edges: [(f32, f32); 14],
     pub(super) end: f32,
     pub(super) viewport: f32,

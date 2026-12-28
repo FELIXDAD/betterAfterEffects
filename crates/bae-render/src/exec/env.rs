@@ -4,8 +4,8 @@
 //! once per source image and kept while it stays the same; and the picture
 //! drawn behind the layers through the camera ([`crate::graph::SkyNode`]).
 
+use bae_gpu::BufferInit as _;
 use bae_gpu::wgpu;
-use bae_gpu::wgpu::util::DeviceExt;
 use glam::{DMat3, DMat4};
 use rustc_hash::FxHashMap;
 
@@ -185,7 +185,7 @@ impl EnvPipelines {
         view: &wgpu::TextureView,
         sampler: &wgpu::Sampler,
     ) -> wgpu::BindGroup {
-        let uniform = device.create_buffer_init(&wgpu::util::BufferInitDescriptor {
+        let uniform = device.buffer_init(&wgpu::util::BufferInitDescriptor {
             label: Some("bae-render.env"),
             contents: bytemuck::cast_slice(params),
             usage: wgpu::BufferUsages::UNIFORM,

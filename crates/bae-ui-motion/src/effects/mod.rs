@@ -19,9 +19,9 @@ pub use bae_ui_panels::effects::{
     APPLY, AeEffect, EffectRegistries, param_label_of, same_in_chinese,
 };
 pub(crate) use bae_ui_panels::effects::{
-    EffectDrag, chinese, definition, instance_controls, instance_name, is_missing, layer_of,
-    param_label, param_of, param_position, popup_of, registries, reorder_index, shown_name,
-    slider_range,
+    EffectDrag, chinese, definition, instance_controls, instance_name, is_layer_stage, is_missing,
+    layer_choices, layer_of, layer_stage, param_label, param_of, param_position, popup_of,
+    registries, reorder_index, shown_name, slider_range, stage_number,
 };
 #[cfg(test)]
 pub(crate) use bae_ui_panels::effects::{
@@ -55,6 +55,15 @@ pub const REMOVE_ALL: &str = "motion.effect.remove_all";
 pub fn directory() -> &'static [AeEffect] {
     bae_ui_panels::effects::set_directory(crate::catalog::ae_effects);
     bae_ui_panels::effects::directory()
+}
+
+/// Shows what a plug-in wrote for the Info panel, for where the pointer is.
+pub(crate) fn inform(session: &SharedSession, info: bae_aex::effect::drawn::Info) {
+    let mut s = session.lock();
+    if info.color.is_some() {
+        s.info.color = info.color;
+    }
+    s.info.note = Some((s.selected_layers.clone(), info.lines.join("\n")));
 }
 
 /// The Chinese names of AE's effects, for the menu and the panels
@@ -105,7 +114,7 @@ pub(crate) fn drop_on(cx: &mut PanelContext<'_>, layers: &[PrimPath], drag: &Eff
     match drag {
         EffectDrag::Effect(m) => apply(cx, layers, m),
         EffectDrag::Preset(source, parts) => {
-            crate::presets::apply_to_layers(cx, layers, source, parts)
+            crate::presets::apply_to_selection(cx, layers, source, parts)
         }
         // Between two clips, never on a layer.
         EffectDrag::Transition(_) => {}
@@ -156,7 +165,11 @@ pub(crate) fn dragged(stage: &Stage, session: &SharedSession, effect: &PrimPath)
 /// The layers of `layers` that can take an effect (AE: not lights or
 /// cameras; audio layers only audio effects), and whether a light or camera
 /// was left out.
-fn applicable(cx: &PanelContext<'_>, layers: &[PrimPath], audio: bool) -> (Vec<PrimPath>, bool) {
+pub(crate) fn applicable(
+    cx: &PanelContext<'_>,
+    layers: &[PrimPath],
+    audio: bool,
+) -> (Vec<PrimPath>, bool) {
     let mut refused = false;
     let layers = layers
         .iter()
@@ -176,7 +189,7 @@ fn applicable(cx: &PanelContext<'_>, layers: &[PrimPath], audio: bool) -> (Vec<P
 }
 
 /// Whether `match_name` is an audio effect (the only kind audio layers take).
-fn is_audio(cx: &PanelContext<'_>, match_name: &str) -> bool {
+pub(crate) fn is_audio(cx: &PanelContext<'_>, match_name: &str) -> bool {
     registries(cx.resources)
         .and_then(|r| r.def(match_name))
         .is_some_and(|d| d.category == "Audio")
@@ -344,7 +357,7 @@ pub(crate) fn remove_all_enabled(cx: &bae_ui::menu::MenuContext<'_>) -> bool {
 /// How an effect's menu title sorts: as itself in English; in Chinese
 /// lowercased with each character as its pinyin, so Chinese names fall among
 /// the Latin ones as in AE 26 (场深度 before Cryptomatte, #730).
-fn menu_sort_key(title: &str) -> String {
+pub(crate) fn menu_sort_key(title: &str) -> String {
     if bae_ui::i18n::lang() != bae_ui::i18n::Lang::Zh {
         return title.to_owned();
     }
@@ -405,6 +418,129 @@ pub(crate) fn remember_menu(path: &[&'static str], levels: &[MenuPos], category:
 /// Menu ids of plug-in effects.
 const PLUGIN_ITEM: &str = "motion.effect.plugin.";
 
+/// The plug-ins' effects (BAE plug-ins, AE plug-ins) that the Effect menu has beside
+/// those of AE's directory.
+fn of_plugins(
+    defs: &bae_app::Registry<bae_model::EffectDef>,
+) -> Vec<std::sync::Arc<bae_model::EffectDef>> {
+    let known: std::collections::HashSet<&str> = directory().iter().map(|e| e.match_name).collect();
+    defs.snapshot()
+        .iter()
+        .map(|entry| entry.item().clone())
+        .filter(|def| def.plugin.is_some() && !known.contains(def.match_name.as_str()))
+        .filter(|def| def.category != bae_model::effect::UNLISTED)
+        .collect()
+}
+
+/// An effect in the menu that opens on a layer.
+struct InMenu {
+    title: String,
+    match_name: String,
+    /// Not greyed: BAE has it.
+    there: bool,
+}
+
+/// The categories of the Effect menu, sorted by their localized names as in the menu bar.
+fn menu_categories(plugins: &[std::sync::Arc<bae_model::EffectDef>]) -> Vec<String> {
+    let mut all: Vec<String> = crate::catalog::effect_categories()
+        .iter()
+        .map(|c| (*c).to_owned())
+        .collect();
+    let mut known: std::collections::HashSet<&str> = all.iter().map(String::as_str).collect();
+    let more: Vec<String> = plugins
+        .iter()
+        .map(|def| listed_category(&def.category))
+        .filter(|c| known.insert(c))
+        .map(str::to_owned)
+        .collect();
+    all.extend(more);
+    all.sort_by_cached_key(|c| bae_ui::tr(c).to_owned());
+    all
+}
+
+/// The effects of a category as in the menu bar: After Effects' own, then the plug-ins'.
+fn menu_effects(
+    category: &str,
+    plugins: &[std::sync::Arc<bae_model::EffectDef>],
+    defs: Option<&bae_app::Registry<bae_model::EffectDef>>,
+) -> [Vec<InMenu>; 2] {
+    let has = |name: &str| defs.is_some_and(|d| d.contains(&registry_id(name)));
+    let own = directory().iter().filter(|e| e.category == category);
+    let own = own.map(|e| InMenu {
+        title: bae_ui::tr(e.name).to_owned(),
+        match_name: e.match_name.to_owned(),
+        there: has(e.match_name),
+    });
+    let more = plugins
+        .iter()
+        .filter(|def| listed_category(&def.category) == category);
+    let more = more.map(|def| InMenu {
+        title: bae_ui::tr(&def.name).to_owned(),
+        match_name: def.match_name.clone(),
+        there: true,
+    });
+    let mut both = [own.collect::<Vec<_>>(), more.collect()];
+    for part in &mut both {
+        part.sort_by_cached_key(|e| menu_sort_key(&e.title));
+    }
+    both
+}
+
+/// What the Effect menu has below Remove All, in the menu that opens on a layer: a
+/// submenu for each category. Choosing an effect puts it on the selected layers.
+pub(crate) fn layer_menu(ui: &mut egui::Ui, cx: &mut PanelContext<'_>) {
+    let defs = registries(cx.resources).map(|r| r.defs);
+    let plugins = defs.as_deref().map(of_plugins).unwrap_or_default();
+    let may = !bae_ui::read_only::ProjectReadOnly::of(cx.resources);
+    for category in menu_categories(&plugins) {
+        common::long_submenu(ui, bae_ui::tr(&category), &mut |ui| {
+            let [own, more] = menu_effects(&category, &plugins, defs.as_deref());
+            let line = !own.is_empty() && !more.is_empty();
+            for (i, effect) in own.iter().chain(&more).enumerate() {
+                if line && i == own.len() {
+                    ui.separator();
+                }
+                let button = egui::Button::new(effect.title.as_str());
+                if ui.add_enabled(may && effect.there, button).clicked() {
+                    cx.invoke_with(APPLY, json!({"match_name": effect.match_name}));
+                    ui.close();
+                }
+            }
+        });
+    }
+}
+
+/// [`layer_menu`] as lines of a system menu.
+pub(crate) fn native_layer_menu(
+    cx: &PanelContext<'_>,
+    enabled: bool,
+) -> Vec<bae_ui::native_menu::Item> {
+    use bae_ui::native_menu::Item;
+    let defs = registries(cx.resources).map(|r| r.defs);
+    let plugins = defs.as_deref().map(of_plugins).unwrap_or_default();
+    let may = enabled && !bae_ui::read_only::ProjectReadOnly::of(cx.resources);
+    menu_categories(&plugins)
+        .iter()
+        .map(|category| {
+            let [own, more] = menu_effects(category, &plugins, defs.as_deref());
+            let line = !own.is_empty() && !more.is_empty();
+            let item = |effect: InMenu| {
+                let params = json!({"match_name": effect.match_name});
+                let run = bae_ui::action::Invocation::with_params(APPLY, params);
+                Item::command(&effect.title, may && effect.there, run)
+            };
+            let mut items: Vec<Item> = own.into_iter().map(item).collect();
+            items.extend(line.then_some(Item::Separator));
+            items.extend(more.into_iter().map(item));
+            Item::Submenu {
+                label: bae_ui::tr(category).to_owned(),
+                enabled: enabled && !items.is_empty(),
+                items,
+            }
+        })
+        .collect()
+}
+
 /// Plug-in effects (BAE plug-ins, AE plug-ins) not in AE's directory, in the
 /// Effect menu under their category, as AE lists installed plug-ins.
 pub(crate) fn publish_plugin_menu(
@@ -416,13 +552,8 @@ pub(crate) fn publish_plugin_menu(
     let Some((path, levels, category)) = EFFECT_MENU.get() else {
         return;
     };
-    let known: std::collections::HashSet<&str> = directory().iter().map(|e| e.match_name).collect();
-    let items: Vec<(String, MenuItemSpec)> = defs
-        .snapshot()
-        .iter()
-        .map(|entry| entry.item().clone())
-        .filter(|def| def.plugin.is_some() && !known.contains(def.match_name.as_str()))
-        .filter(|def| def.category != bae_model::effect::UNLISTED)
+    let items: Vec<(String, MenuItemSpec)> = of_plugins(defs)
+        .into_iter()
         .map(|def| {
             let mut at = levels.clone();
             at.push(*category);

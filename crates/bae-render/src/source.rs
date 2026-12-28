@@ -639,6 +639,12 @@ pub trait LayerSource: Send + Sync {
         request: &SourceRequest,
     ) -> Result<GpuImage, RenderError>;
 
+    /// What it draws is as its file was before: the frame is drawn again until the file can be
+    /// read as it is now, and not kept.
+    fn unfinished(&self) -> bool {
+        false
+    }
+
     /// Whether [`render`](Self::render) takes a texture from the frame's pool
     /// for each image, instead of handing out one it keeps or that was drawn
     /// with the frame's batch (what a frame will take is worked out before it

@@ -104,6 +104,9 @@ pub(crate) struct SelectState {
     pub(super) group_copy: bool,
     /// A camera's or light's point of interest being dragged.
     target: Option<super::target_drag::TargetDrag>,
+    /// The layer of a Layer panel: only its masks are edited, whichever layers are
+    /// selected, and those stay so.
+    pub(super) masks_of: Option<PrimPath>,
 }
 
 impl SelectState {
@@ -665,10 +668,14 @@ pub(super) fn frame(
             i.pointer.primary_pressed(),
         )
     });
-    let selected = session.lock().selected_layers.clone();
+    let alone = state.masks_of.is_some();
+    let selected = match &state.masks_of {
+        Some(layer) => vec![layer.clone()],
+        None => session.lock().selected_layers.clone(),
+    };
     let prefs = super::prefs::ViewerPrefs::current(cx.resources);
     // The bar's Toggle Mask and Shape Path Visibility off: no paths to edit.
-    let show_paths = session.lock().view_options.paths;
+    let show_paths = alone || session.lock().view_options.paths;
     // AE's three states of a shape layer under the Selection tool: the layer
     // selected (its paths outlined), a group selected (double-click: its
     // paths' vertices show as dots and a click on one edits that path), a
@@ -705,7 +712,8 @@ pub(super) fn frame(
         .collect();
     state.vertices.masks = whole_masks(stage, &session.lock(), &paths);
     let points_mode = tool == Tool::Selection
-        && (targets.iter().any(|t| paths.iter().any(|p| &p.prim == t))
+        && (alone
+            || targets.iter().any(|t| paths.iter().any(|p| &p.prim == t))
             || !state.vertices.is_empty()
             || !state.vertices.masks.is_empty());
     // A shape layer's path in Free Transform (double-clicked) stays editable.
@@ -739,7 +747,7 @@ pub(super) fn frame(
             None => state.free = None,
         }
     }
-    let request = std::mem::take(&mut tools.lock().free_transform_request);
+    let request = !alone && std::mem::take(&mut tools.lock().free_transform_request);
     if request && tool == Tool::Selection {
         // The path with selected vertices, else the one selected in the
         // Timeline, else the first.
@@ -800,6 +808,7 @@ pub(super) fn frame(
         state.free = FreeTransform::new(&paths[pi], &sel);
         state.path_drag = None;
     } else if tool == Tool::Selection
+        && !alone
         && bae_ui::clicks::double_clicked(resp)
         && let Some(pos) = hover
     {
@@ -857,7 +866,10 @@ pub(super) fn frame(
     // Read again: a double-click above may have selected a group.
     state.groups = {
         let s = session.lock();
-        selected_shape_groups(stage, &s, &s.selected_layers)
+        match alone {
+            true => Vec::new(),
+            false => selected_shape_groups(stage, &s, &s.selected_layers),
+        }
     };
     if state
         .group
@@ -1002,6 +1014,7 @@ pub(super) fn frame(
         // group under the pointer on a shape layer; with a group selected, a
         // click on a group beside it selects that one; Shift adds them.
         if tool == Tool::Selection
+            && !alone
             && matches!(t, Press::Layer(_) | Press::Empty | Press::Points)
             && let Some((layer, g)) =
                 pick_group(stage, comp, view, pos, command, state.group.as_ref())
@@ -1131,12 +1144,10 @@ pub(super) fn frame(
                 s.selected_groups.clear();
                 s.selected_effects.clear();
             }
-            Press::Empty if !shift => {
-                s.selected_layers.clear();
-                s.selected_keys.clear();
-                s.selected_props.clear();
-                s.selected_groups.clear();
-                s.selected_effects.clear();
+            Press::Empty if !shift => s.deselect_all(),
+            Press::Points if alone => {
+                state.vertices.clear();
+                deselect_masks(stage, &mut s);
             }
             Press::Points => {
                 // AE: a click away from the points leaves point editing and
@@ -1201,12 +1212,16 @@ pub(super) fn frame(
                 };
                 let (path_edit::Hit::Handle { path: pi, .. }
                 | path_edit::Hit::Vertex { path: pi, .. }) = h;
-                let lines = super::guides::snap_lines(
-                    stage,
-                    info,
-                    &session.lock().view_options,
-                    &bae_ui::settings::GridGuides::current(cx.resources),
-                );
+                // (The composition's guides are not the layer's.)
+                let lines = match alone {
+                    true => Vec::new(),
+                    false => super::guides::snap_lines(
+                        stage,
+                        info,
+                        &session.lock().view_options,
+                        &bae_ui::settings::GridGuides::current(cx.resources),
+                    ),
+                };
                 let reach = f64::from(transform::SNAP_DISTANCE / view.scale.max(1e-6));
                 state.path_drag = Some(
                     PathDrag::new(paths[pi].clone(), h, &state.vertices, at)
@@ -1396,9 +1411,7 @@ pub(super) fn frame(
             Press::Empty if tool == Tool::Selection => {
                 let base = if shift { selected.clone() } else { Vec::new() };
                 if !shift {
-                    let mut s = session.lock();
-                    s.selected_layers.clear();
-                    s.selected_keys.clear();
+                    session.lock().deselect_all();
                 }
                 state.marquee = Some(Marquee {
                     origin,
@@ -1691,6 +1704,13 @@ pub(super) fn frame(
         shown.into_iter().partition(|p| dotted.contains(&p.prim));
     path_edit::paint(painter, view, &points, &state.vertices);
     path_edit::paint_dots(painter, view, &dots);
+    if alone {
+        let on = hover.filter(|_| !state.busy());
+        return match (&state.free, on) {
+            (Some(f), Some(pos)) => f.cursor(view, pos),
+            _ => None,
+        };
+    }
     for (layer, g, q) in group_quads(state) {
         let c = label_color(stage, &layer);
         group_edit::paint(painter, &q, view, c);

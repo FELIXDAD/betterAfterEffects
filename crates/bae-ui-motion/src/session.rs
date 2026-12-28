@@ -20,9 +20,12 @@ pub use bae_ui_panels::values::Scrub;
 /// What the timeline reveals under a layer (AE U / UU / P S R T A).
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum Reveal {
-    /// U: properties with keyframes or expressions.
+    /// U: properties with keyframes.
+    Keyframed,
+    /// Animation ▸ Reveal Properties with Animation: keyframes or expressions.
     Animated,
-    /// UU: properties whose value differs from the default.
+    /// UU: properties with keyframes, an expression or another value than a
+    /// new layer, mask or effect has.
     Modified,
     /// P, S, R, T, A (Shift adds): exactly these layer attributes.
     Attrs(Vec<String>),
@@ -538,7 +541,7 @@ pub struct Session {
     /// The comp active before it (AE's Switch Between Current and Last
     /// Accessed Composition, Shift+Esc).
     pub(crate) last_comp: Option<PrimPath>,
-    /// Comps opened in the timeline (tabs), in opening order.
+    /// Comps opened in the timeline (tabs), in opening order or as they were dragged.
     pub open_comps: Vec<PrimPath>,
     /// The Composition Navigator's path: the active comp and the comps it was
     /// opened through (double-clicking pre-comp layers), the containing comp
@@ -677,6 +680,9 @@ pub struct Session {
     /// Animation ▸ Browse Presets…: the Effects & Presets panel shows
     /// * Animation Presets next frame (AE opens them in Bridge).
     pub(crate) browse_presets: bool,
+    /// What was dropped on Effects & Presets, for Save Animation Preset (the
+    /// selection otherwise).
+    pub(crate) preset_to_save: Option<crate::presets::save::ToSave>,
     /// Text the Project panel's search takes next frame (Find Missing Footage).
     pub(crate) project_search: Option<String>,
     /// File ▸ Interpret Footage ▸ Remember Interpretation: `footage.interpret`
@@ -686,10 +692,16 @@ pub struct Session {
     /// stage revision, cached spans.
     pub(crate) cached_preview: Option<(PrimPath, u64, Vec<TimeRange>)>,
     pub reveal: HashMap<PrimPath, Reveal>,
+    /// The properties whose expression text the Timeline shows (AE keeps it
+    /// under an arrow of the property, closed until asked for).
+    pub(crate) open_expressions: HashSet<(PrimPath, String)>,
     /// The project revision and selection sizes [`Session::sync`] last
     /// checked the selections against (each panel syncs every frame).
     validated: Option<(u64, [usize; 7])>,
     pub(crate) reveal_style_groups: Vec<String>,
+    /// Layers a key has closed (U, P … a second time): the Timeline twirls them
+    /// closed next frame, also those that were open before it (AE).
+    pub(crate) close_layers: Vec<PrimPath>,
     pub scrub: Option<Scrub>,
     /// The layers being dragged in a viewer, by the viewers drawn in this UI
     /// pass ([`Session::animate_peers`] empties it before).
@@ -906,11 +918,14 @@ impl Session {
             rename_item: _,
             reveal_in_project: _,
             browse_presets: _,
+            preset_to_save: _,
             project_search: _,
             cached_preview: _,
             reveal: _,
+            open_expressions: _,
             validated: _,
             reveal_style_groups: _,
+            close_layers: _,
             scrub: _,
             moving_layers: _,
             remote_drags: _,
@@ -1214,6 +1229,13 @@ impl Session {
             || !self.expression_clipboard.is_empty()
     }
 
+    /// Starts writing an expression: the Timeline shows its text and focuses it.
+    pub(crate) fn edit_expression(&mut self, path: &PrimPath, attr: &str) {
+        let property = (path.clone(), attr.to_owned());
+        self.open_expressions.insert(property.clone());
+        self.focus_expression = Some((property.0, property.1, Instant::now()));
+    }
+
     /// Puts expressions on the clipboard; the other clipboards empty, so Paste
     /// pastes them (the last copy wins).
     pub(crate) fn set_expression_clipboard(&mut self, clip: Vec<crate::expr::CopiedExpression>) {
@@ -1229,6 +1251,16 @@ impl Session {
     pub(crate) fn copied_items(&mut self, items: Vec<bae_motion::items::CopiedItem>) {
         self.set_expression_clipboard(Vec::new());
         self.item_clipboard = items;
+    }
+
+    /// Edit ▸ Deselect All, and a click on an empty place: the layers and all
+    /// that is selected in them. Selected Project items stay.
+    pub(crate) fn deselect_all(&mut self) {
+        self.selected_layers.clear();
+        self.selected_keys.clear();
+        self.selected_props.clear();
+        self.selected_groups.clear();
+        self.selected_effects.clear();
     }
 
     /// Select effects the way AE does from Effect Controls, the Flowchart or
@@ -1544,6 +1576,19 @@ impl Session {
         self.open_comp(comp);
     }
 
+    /// The timeline tab of `comp` goes before the one that is at `to` now (behind the last
+    /// one: their number). It is in front, as after a click on it (AE).
+    pub fn move_comp_tab(&mut self, comp: &PrimPath, to: usize) {
+        let Some(from) = self.open_comps.iter().position(|c| c == comp) else {
+            return;
+        };
+        let to = if to > from { to - 1 } else { to };
+        let comp = self.open_comps.remove(from);
+        self.open_comps
+            .insert(to.min(self.open_comps.len()), comp.clone());
+        self.open_comp(&comp);
+    }
+
     /// Close a timeline tab.
     pub fn close_comp(&mut self, comp: &PrimPath) {
         self.open_comps.retain(|c| c != comp);
@@ -1815,6 +1860,7 @@ impl Session {
             })
             .collect();
         self.reveal.retain(|l, _| stage.has_prim(l));
+        self.open_expressions.retain(|(p, _)| stage.has_prim(p));
         self.selected_props
             .retain(|(p, _)| stage.has_prim(p) && query::locked_layer_of(stage, p).is_none());
         self.graph_set.retain(|(p, _)| stage.has_prim(p));

@@ -171,6 +171,7 @@ fn guide_files_round_trip_like_ae() {
 #[test]
 fn display_color_management_and_simulate_output() {
     use crate::display_color::{SimulateOutput, update};
+    let _alone = crate::display_color::testing::changes();
     let mut h = H::new();
     let now = |h: &H| {
         let o = h.session().lock().view_options;

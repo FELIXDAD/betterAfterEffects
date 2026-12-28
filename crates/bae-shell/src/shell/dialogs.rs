@@ -196,12 +196,12 @@ impl NativePicker {
 impl bae_ui::files::FilePicker for NativePicker {
     #[cfg(target_os = "macos")]
     fn import(&self, request: &bae_ui::files::OpenRequest) -> bae_ui::files::ImportSelection {
-        super::mac_panels::import(self.parent.as_deref(), &request.title)
+        super::mac_panels::import(self.parent.as_deref(), request)
     }
 
     #[cfg(windows)]
     fn import(&self, request: &bae_ui::files::OpenRequest) -> bae_ui::files::ImportSelection {
-        super::win_import::pick(&request.title, self.parent.as_deref().and_then(hwnd))
+        super::win_import::pick(request, self.parent.as_deref().and_then(hwnd))
     }
 
     #[cfg(any(target_os = "macos", windows))]

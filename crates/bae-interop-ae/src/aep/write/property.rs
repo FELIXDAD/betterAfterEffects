@@ -421,10 +421,19 @@ impl Chunks {
             store(a.value.as_ref())?;
             prop.leaf(b"cdat", &[0; 24]);
         } else {
-            let mut keys = Vec::new();
+            let mut keys: Vec<u8> = Vec::new();
+            let mut before = None;
             for (time, k) in timing.in_layer_order(&a.keyframes) {
                 let mut key = [0; 80];
-                word(&mut key, 0, timing.local(time.as_seconds())?);
+                let at = timing.local(time.as_seconds())?;
+                word(&mut key, 0, at);
+                // The seconds from the one before are in that one.
+                if let Some(before) = before.replace(at) {
+                    let ticks = at.wrapping_sub(before) as i32;
+                    let seconds = f64::from(ticks) / f64::from(timing.base);
+                    let end = keys.len();
+                    double(&mut keys[end - 80..], 16, seconds);
+                }
                 key[4] = interpolation(k.interp_in);
                 key[5] = interpolation(k.interp_out);
                 put(
@@ -436,7 +445,7 @@ impl Chunks {
                         | (u16::from(k.flags.temporal_auto_bezier) << 4))
                         .to_be_bytes(),
                 );
-                for (at, e) in [(16, k.ease_in.first()), (32, k.ease_out.first())] {
+                for (at, e) in [(24, k.ease_in.first()), (40, k.ease_out.first())] {
                     if let Some(e) = e {
                         double(&mut key, at, e.speed);
                         double(&mut key, at + 8, e.influence / 100.);

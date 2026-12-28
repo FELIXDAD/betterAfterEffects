@@ -204,6 +204,32 @@ impl DrawItem {
         }
     }
 
+    /// Whether something of it may show in `within`, `transform` later: quick, a little too large
+    /// a box around it.
+    pub(crate) fn may_show(&self, transform: Affine, within: Rect) -> bool {
+        let around = |at: Affine, path: &BezPath, more: f64| {
+            (transform * at).transform_rect_bbox(path.control_box().inflate(more, more))
+        };
+        let b = match self {
+            DrawItem::Fill(f) => around(f.transform, &f.path, 0.0),
+            DrawItem::Stroke(s) => match &s.outline {
+                Some(outline) => around(s.transform, outline, 0.0),
+                None => around(s.transform, &s.path, s.style.outset()),
+            },
+            DrawItem::Image(i) => transform.transform_rect_bbox(i.bounds()),
+            DrawItem::Layer(l) => match &l.clip {
+                Some(clip) => around(clip.transform, &clip.path, 0.0),
+                None => return true,
+            },
+        };
+        // (A pixel more for its soft edge. Where the box is not a number it may.)
+        let away = b.x1 < within.x0 - 1.0
+            || b.y1 < within.y0 - 1.0
+            || b.x0 > within.x1 + 1.0
+            || b.y0 > within.y1 + 1.0;
+        !away
+    }
+
     /// AE's `sourceRectAtTime(t, true)`: a stroke's box in its own space, grown
     /// by [`crate::StrokeStyle::ae_extent`], then transformed.
     fn extents(&self) -> Option<Rect> {

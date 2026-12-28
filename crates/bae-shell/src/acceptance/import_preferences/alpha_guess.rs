@@ -47,6 +47,7 @@ fn imported(pref: &str, dir: &std::path::Path) -> Ui {
         .app
         .insert_resource(SharedFilePicker::new(ImportPicker {
             first: path,
+            sequences: true,
             alphabetical: false,
             photoshop_kind: Default::default(),
         }));

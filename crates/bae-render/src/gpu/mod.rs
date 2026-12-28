@@ -682,6 +682,7 @@ pub(crate) struct Shared {
     pub dof: Arc<Mutex<Option<crate::exec::dof::DofPipelines>>>,
     pub display_color: Arc<crate::display_color::DisplayColorPipelines>,
     pub input_color: Arc<crate::color_pass::ColorPasses>,
+    pub bars: Arc<crate::bars::BarPasses>,
     pub mesh: Arc<Mutex<Option<crate::exec::mesh::MeshPipelines>>>,
     pub shadow_map: Arc<Mutex<Option<crate::exec::shadowmap::ShadowMapPipeline>>>,
     area: Mutex<Option<wgpu::ComputePipeline>>,
@@ -717,6 +718,7 @@ impl Shared {
             dof: Arc::new(Mutex::new(None)),
             display_color: Default::default(),
             input_color: Default::default(),
+            bars: Default::default(),
             mesh: Arc::new(Mutex::new(None)),
             shadow_map: Arc::new(Mutex::new(None)),
             area: Mutex::new(None),
@@ -1079,6 +1081,7 @@ impl Shared {
         for t in crate::color_pass::common_transforms() {
             self.input_color.warm(&self.device, &t, &formats);
         }
+        self.bars.warm(&self.device, &formats);
     }
 }
 

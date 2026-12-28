@@ -107,7 +107,7 @@
 
 规则：
 
-- `ADBE ` 开头的 match name 是 Adobe 第一方效果，**永远不交给兼容层**，只能走 1、2 或 4（L-30）。兼容层扫描时也跳过 AE 安装目录里的第一方插件。
+- Adobe 第一方效果**永远不交给兼容层**，只能走 1、2 或 4（L-30）。兼容层扫描时跳过它们，看两样：文件在 AE 自带的文件夹里（`Plug-ins` 下的 `Effects`、`Extensions`、`Format`、`Keyframe`），并且文件自己写着是 Adobe 做的（Windows 看版本信息里的公司，macOS 看 bundle 的标识）。**不能只看名字**：match name 以 `ADBE ` 开头的不全是 Adobe 的，别人从 SDK 示例改出来的插件常留着这个开头（`ADBE Checkout`、`ADBE TMR_Chromabba`、`ADBE A_Bayangan`）。AE 26.2.1 的 Windows 版里，自带的 280 多个效果和格式文件都写着公司，名字以 `ADBE ` 开头又带 PiPL 的反而只有别人的。
 - 文档只记录"偏好"（自动 / 原生 / 某个 BAE 插件 / 原版 AE 插件，R02-09），不记录本机解析结果；同一个工程在不同机器上可以解析到不同实现，界面上要能看出来。
 - 打开或同步一个工程**永远不会**自动加载未经用户同意的二进制（L-43）：模块没被信任时，效果先是占位，状态为"需要确认"。
 
@@ -262,7 +262,7 @@ PiPL 是一份属性列表，宿主**不执行插件代码**就能读出：种�
 
 有的插件（Continuum 的 63 个）PiPL 里长度写得不对，照长度一项项读会读歪，AE 却认得。BAE 先照长度严格读；读不通，或者缺种类、名字、匹配名、入口时，再按每一项开头的厂商标记（`8BIM`）重新对齐读一遍（`bae_aex_host::binary::read_pipl`）。取到的名字不可打印就算读不出来。没有匹配名或匹配名是空的，AE 26.2.1 启动时弹错误窗口，BAE 不列出，日志里写原因。
 
-match name 是效果的永久身份：7 位 ASCII，逐字节比较，不做大小写或 Unicode 归一化；`ADBE ` 前缀留给 Adobe。工程里保存的就是它。
+match name 是效果的永久身份：7 位 ASCII，逐字节比较，不做大小写或 Unicode 归一化；`ADBE ` 前缀本来留给 Adobe，但别人的插件也有用的（§2.3）。工程里保存的就是它。
 
 BAE 用法：扫描时只解析 PiPL，生成 `pipl::PluginDescriptor`，可以在不加载任何代码的情况下列出效果；真正加载发生在用户第一次使用、并且已信任该模块时。
 
@@ -467,21 +467,27 @@ AEGP 不是效果，而是"插件版的脚本"：注册菜单命令、创建面�
 
 ### 3.16 全表：AE 给插件的每一样，BAE 有没有、和 AE 量过没有
 
-[`aex-interface.tsv`](aex-interface.tsv) 列出接口里的每一样：每个 suite 每个版本的每个函数、每个回调、命令、参数类型和标志、`out_flags`、事件、传来传去的结构里的每个字段。表里只有 AE 的名字，SDK 不换就不变；BAE 有没有、比过没有，用下面的脚本现算。2026-12-23 上午的条数（suite 只算最新版本）：
+[`plugin-interface.tsv`](../reference/ae/plugin-interface.tsv) 是总表：接口里的每一样（suite 的每个函数、回调、命令、参数类型和标志、`out_flags`、事件、传来传去的结构里的每个字段）一行，写明 BAE 怎么回应（做了、一半、和 AE 不同、假装成功、没做、AE 自己也不给）、代码在哪、有没有测试、和 AE 26.2.1 比过没有。[`aex-interface.tsv`](aex-interface.tsv) 只有 AE 的名字，分到每个版本，SDK 不换就不变。
 
-| | 和 AE 量过一样 | 有，没量过 | 没有 |
-|---|---|---|---|
-| suite 函数 | 31 | 438 | 548 |
-| 命令 | 4 | 18 | 7 |
-| 参数类型和标志 | 0 | 37 | 3 |
-| `out_flags`、`out_flags2` | 0 | 41 | 14 |
-| 事件 | 0 | 7 | 9 |
-| 回调 | 12 | 78 | 6 |
-| 结构字段 | 12 | 215 | 86 |
-| 其余 | 1 | 56 | 13 |
-| 合计 | 60 | 890 | 686 |
+2026-12-27 的条数（1697 条，和 AE 26.2.1 比过的 387 条）：
 
-- `crates/bae-aex-runner/gen/interface.py` 生成这张表，另写一份带“BAE 有没有”（`yes`、`no`；`no suite` 是整个 suite 都不给）和“结果写在哪”两列的到 `target/aex-interface-bae.tsv`，用法写在文件头上。加函数、改函数都不用动表。
+| 类 | 做了 | 一半 | 和 AE 不同 | 假装成功 | 没做 | AE 也不给 |
+|---|---|---|---|---|---|---|
+| suite 函数（最新版本） | 496 | 120 | 7 | 26 | 349 | 68 |
+| 命令 | 21 | 4 | | | 4 | |
+| 参数类型和标志 | 39 | 1 | | 1 | 2 | |
+| `out_flags`、`out_flags2`、`in_flags` | 46 | | | 7 | 5 | |
+| 事件 | 8 | | | | 8 | |
+| 回调 | 136 | 2 | 1 | | 1 | |
+| 结构字段 | 235 | | | | 78 | |
+| 其余 | 20 | 4 | | | 8 | |
+| 合计 | 1001 | 131 | 8 | 34 | 455 | 68 |
+
+- 改了函数，就改 `gen/answers.tsv` 里它那一行（回应不完整的才要写），再按 `gen/table.py` 文件头上的三步重做总表。
+- 用户发来日志时，`gen/from_log.py <日志>` 把里面“要了没有的”对到总表上：是哪个插件、要的是哪一样、现在是什么状态。
+- **考官。**`examples/examiner` 是自己写的一个插件，把接口里问得到的都问一遍，答案一行一条写进文件；`tools/aex-examiner/run.py` 让它在 AE 里（macOS，不开窗口）和 BAE 里各问一次，场景是同一个脚本 `scene.js`。AE 26.2.1 的答案存在 `tests/examiner/ae-26.2.1.tsv`，以后只重跑 BAE：`run.py bae` 问脚本里和画帧时的，`run.py used` 问“用户改了参数”时的（那时插件能跑脚本、能改工程），`run.py diff` 说哪里不一样。看过、决定不改的写在 `known.tsv`，每条一句原因，`diff` 单独数。
+- 考官量出来、文档里没有的几条规矩：画帧时改工程一律答“工程现在不许改”（`A_Err_CONST_PROJECT_MODIFICATION`），用户在点插件时才许改，改完当场读得到；`SEQUENCE_SETUP` 时已经问得到合成和里面的图层；问别的时间的镜头、图层、蒙版、文字，答的是那个时间的；同一个图层永远是同一个句柄；没有合成打开时，时间写成空的字。
+- `crates/bae-aex-runner/gen/interface.py` 生成 `aex-interface.tsv`，另写一份带“BAE 有没有”（`yes`、`no`；`no suite` 是整个 suite 都不给）和“结果写在哪”两列的到 `target/aex-interface-bae.tsv`，用法写在文件头上。加函数、改函数都不用动表。
 - 量过的手工记在 `gen/measured.tsv`：量一条记一条，按字母顺序放，写明 AE 的规则在哪里。测试 `what_was_compared_is_there` 会查名字对不对、BAE 是不是真有。
 - 字段、标志、命令的“有”只看代码里用没用到这个名字，偏宽；以探针插件量的为准。
 - AE（26.2.1）只给它有的 suite 和版本：用自己的探针插件问遍接口里的每个名字和第 1 到 40 版，AE 给的写在 `crates/bae-aex-runner/src/ae_suites.rs`，BAE 照这张表给，多一个少一个都不行（测试 `suites_are_given_as_ae_gives_them`）。不给时的错误码是 `S!Fd`。表里有而 BAE 还没有函数的 suite 也给：插件拿得到，只有真的调用那个函数时才得到“没有这个回调”，日志里有函数名。Premiere 才有的几个（`PF Utility Suite`、`PF Source Settings Suite`、`PF Transition Suite`、`PF Background Frame Suite`）和 `PF Pixel Format Suite`、`PF Cache On Load Suite` 在 AE 里不给，BAE 也不给。
@@ -494,7 +500,7 @@ AEGP 不是效果，而是"插件版的脚本"：注册菜单命令、创建面�
 2. **先修 BAE 的。** 只修通用的路，不按插件名字修：别的图层不跟着等，画面留在显卡上，没变的用缓存，插件能同时算几帧就同时算几帧。
 3. **慢在插件自己，才考虑由 BAE 画。** 常用又慢、能做得像的才做，做之前由负责人定。
 
-由 BAE 画的都在一张表里：`bae_aex::catalog::REPLACEMENTS`。一行写明哪个效果、换成 BAE 的哪个、哪个首选项能换回去。参数怎么对，由画它的那个效果自己说（`Effect::stand_in`，按名字对）；哪些用法不换，也由它说（`Effect::resolve_alias_by_keys`，返回“画不了”，那个图层就由原插件画）。同一家的几个效果可以共用一个首选项。现在有两条：Deep Glow（[deep-glow.md](../effects/deep-glow.md)）和 LaForge 的 Crates Long Shadow（[laforge.md](../effects/laforge.md)）。加一条的条件：
+由 BAE 画的都在一张表里：`bae_aex::catalog::REPLACEMENTS`。一行写明哪个效果、换成 BAE 的哪个、哪个首选项能换回去。参数怎么对，由画它的那个效果自己说（`Effect::stand_in`）：按插件自己的参数编号和类型对，编号对不上时才按英文名字（`bae_effects` 的 `plugin_controls`），所以翻译过的插件也对得上；哪些用法不换，也由它说（`Effect::resolve_alias_by_keys`，返回“画不了”，那个图层就由原插件画）。同一家的几个效果可以共用一个首选项。现在有两条：Deep Glow（[deep-glow.md](../effects/deep-glow.md)）和 LaForge 的 Crates Long Shadow（[laforge.md](../effects/laforge.md)）。加一条的条件：
 
 - 装了原插件才换。首选项里能换回去，更新记录里写明。
 - 参数、关键帧、表达式都认；遇到没做的参数或用法，用回原插件，不许画错。

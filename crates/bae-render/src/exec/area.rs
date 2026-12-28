@@ -1,6 +1,6 @@
 //! Bound the work of area sampling when a textured layer projects to a
 //! handful of pixels. One pyramid of sums serves every shutter placement.
-use bae_gpu::wgpu::{self, util::DeviceExt};
+use bae_gpu::{BufferInit as _, wgpu};
 use glam::DVec2;
 use rustc_hash::FxHashMap;
 
@@ -174,7 +174,7 @@ impl Pyramids {
                 0 => params,
                 _ => [[0; 4]; 2],
             };
-            let buffer = device.create_buffer_init(&wgpu::util::BufferInitDescriptor {
+            let buffer = device.buffer_init(&wgpu::util::BufferInitDescriptor {
                 label: Some("bae-render.area.rect"),
                 contents: bytemuck::bytes_of(&params),
                 usage: wgpu::BufferUsages::UNIFORM,

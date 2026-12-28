@@ -221,16 +221,30 @@ impl ControlsSide for LayerControls<'_> {
     }
 
     fn layers(&self, stage: &Stage, effect: &PrimPath) -> Vec<(PrimPath, String)> {
-        let layers = super::layer_of(effect)
-            .and_then(|l| query::owning_comp(stage, &l))
-            .map(|comp| query::comp_layers(stage, &comp))
-            .unwrap_or_default();
-        let name = |p: &PrimPath| query::display_name_of(stage, p);
-        layers
-            .iter()
-            .enumerate()
-            .map(|(i, l)| (l.clone(), format!("{}. {}", i + 1, name(l))))
-            .collect()
+        super::layer_choices(stage, effect)
+    }
+
+    fn inform(&mut self, info: bae_aex::effect::drawn::Info) {
+        super::inform(self.session, info);
+    }
+
+    fn click_empty(&mut self) {
+        self.session.lock().select_effects(Vec::new());
+    }
+
+    fn saves_preset(&self, stage: &Stage) -> Option<(&'static str, bool)> {
+        let can = crate::presets::save::can_save(stage, self.session);
+        Some((crate::actions::ids::SAVE_PRESET, can))
+    }
+
+    fn put_preset(
+        &mut self,
+        cx: &mut PanelContext<'_>,
+        effect: &PrimPath,
+        _: Time,
+        preset: &crate::presets::PresetSource,
+    ) {
+        crate::presets::apply_onto(cx, effect, preset);
     }
 
     fn lut(

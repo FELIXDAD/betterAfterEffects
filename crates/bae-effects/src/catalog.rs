@@ -277,18 +277,87 @@ impl DefBuilder {
 
 pub use bae_model::effect::layer_stage_id;
 
-/// The text beside a checkbox (English, Chinese) where AE's differs from the
-/// parameter's name, which the Timeline and expressions use: Channel Blur's
-/// "Edge Behavior" box reads "Repeat Edge Pixels".
-pub fn box_label(match_name: &str, param_id: u32) -> Option<(&'static str, &'static str)> {
-    Some(match (match_name, param_id) {
+/// Where AE's Effect Controls write what a checkbox is.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum BoxText {
+    /// Its name is in the name column, like any parameter's.
+    Name,
+    /// Its name is beside the box, the name column is empty.
+    Beside,
+    /// Its name is in the name column, and beside the box is this (English, Chinese):
+    /// Channel Blur's "Edge Behavior" box reads "Repeat Edge Pixels".
+    Both(&'static str, &'static str),
+}
+
+/// [`BoxText`] of a checkbox of one of AE's own effects (AE 26.2.1, from the parameter
+/// lists it saves). One of a plug-in says it itself.
+pub fn box_text(match_name: &str, param_id: u32) -> BoxText {
+    let (en, zh) = match (match_name, param_id) {
         ("ADBE Channel Blur", 5) | ("ADBE Camera Lens Blur", 21) => {
             ("Repeat Edge Pixels", "重复边缘像素")
         }
+        ("ADBE Arithmetic", 5) | ("ADBE Noise" | "ADBE Noise2", 3) => {
+            ("Clip Result Values", "剪切结果值")
+        }
+        ("ADBE Noise" | "ADBE Noise2", 2) => ("Use Color Noise", "使用杂色"),
+        ("ADBE Basic 3D", 4) => ("Show Specular Highlight", "显示镜面高光"),
+        ("ADBE Basic 3D", 5) => ("Draw Preview Wireframe", "绘制预览线框"),
+        ("ADBE Bulge", 7) => ("Pin All Edges", "固定所有边缘"),
+        ("ADBE Compound Blur", 3) | ("ADBE Time Displacement", 4) => {
+            ("Stretch Map to Fit", "伸缩对应图以适合")
+        }
+        ("ADBE Displacement Map", 7) => ("Wrap Pixels Around", "像素回绕"),
+        ("ADBE Drop Shadow", 6) => ("Shadow Only", "仅阴影"),
+        ("ADBE LIQUIFY", 17) => ("Aligned", "已对齐"),
+        ("ADBE Lightning", 15) => ("Fixed Endpoint", "固定端点"),
         ("ADBE Lightning", 25) => ("Rerun At Each Frame", "在每一帧处重新运行"),
+        ("ADBE Lumetri", 57) => ("Active", "现用"),
         ("ADBE Remove Color Matting", 2) => ("Clip HDR Results", "剪切 HDR 结果"),
-        _ => return None,
-    })
+        ("ADBE Scatter", 3) => ("Randomize Every Frame", "随机分布每个帧"),
+        ("ADBE Set Channels", 9) => ("Stretch Layers to Fit", "伸缩图层以适合"),
+        ("ADBE Set Matte2" | "ADBE Set Matte3", 4) => ("Stretch Matte to Fit", "伸缩遮罩以适合"),
+        _ if named_like_any(match_name).contains(&param_id) => return BoxText::Name,
+        _ => return BoxText::Beside,
+    };
+    BoxText::Both(en, zh)
+}
+
+/// The checkboxes of `match_name` AE names in the name column alone.
+fn named_like_any(match_name: &str) -> &'static [u32] {
+    match match_name {
+        "ADBE 3D Tracker" => &[26, 36, 306, 406],
+        "ADBE AUX CHANNEL EXTRACT" => &[4, 5, 6],
+        "ADBE Aud Compressor" => &[6],
+        "ADBE AutoColor" => &[2, 5],
+        "ADBE AutoContrast" | "ADBE AutoLevels" => &[2],
+        "ADBE Black&White" => &[7],
+        "ADBE CHANNEL MIXER" => &[13],
+        "ADBE CM TransCard" | "ADBE CM TransSlide" => &[2],
+        "ADBE CM WiggleScale" => &[3],
+        "ADBE CM Wigglerama" => &[6],
+        "ADBE Camera Lens Blur" => &[14],
+        "ADBE Checkbox Control" => &[1],
+        "ADBE DigitalVideoLimiter" => &[3],
+        "ADBE Extract" => &[7],
+        "ADBE Fractal" => &[16, 17, 22],
+        "ADBE FreePin3" => &[3],
+        "ADBE KeyCleaner" => &[2],
+        "ADBE OCIO Color Space Transform" => &[3],
+        "ADBE OCIO Display Transform" | "ADBE OCIO Look Transform" => &[5],
+        "ADBE Paint" => &[1],
+        "ADBE RefineMatte" | "ADBE RefineRBMatte" => &[8, 11, 12, 14, 20],
+        "ADBE RefineMatte2" => &[8, 11, 12, 14, 20, 24, 26],
+        "ADBE Rolling Shutter" => &[5],
+        "ADBE ShadowHighlight" => &[1, 5],
+        "ADBE Stereo 3D Controls" => &[6],
+        "ADBE SubspaceStabilizer" => &[26, 36, 44, 280, 306, 308],
+        "ADBE Timewarp" => &[12, 13, 24],
+        "ADBE Unmult" => &[33, 34],
+        "VISINF Grain Duplication" => &[31, 117, 148, 154],
+        "VISINF Grain Implant" => &[5, 28, 38, 58],
+        "VISINF Grain Removal" => &[12, 22, 56],
+        _ => &[],
+    }
 }
 
 /// Chinese popup labels for Rust effects in the controls and channel group,

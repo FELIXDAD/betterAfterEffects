@@ -49,6 +49,12 @@ pub fn show(
     // The craft's part is right of a panel that ends before it.
     let mut place = ui.available_rect_before_wrap();
     place.max.x -= look.beside;
+    // Left of what is in the rows is empty (under them: the effects' arrows are there), as is
+    // all below them.
+    let margin = place.with_max_x(place.left() + 18.0);
+    let margin = ui.interact(margin, ui.id().with("margin"), Sense::click());
+    let margin = margin.labeled(egui::WidgetType::Other, tr("Effect Controls"));
+    empty_place(ui, side, &margin);
     state.edge = place.right();
     state.starts_closed = look.starts_closed;
     if look.beside > 0.0 {
@@ -126,6 +132,14 @@ fn one(
                     index.entries()
                 })
                 .unwrap_or_default();
+            if let Some((command, can)) = side.saves_preset(cx.stage) {
+                let save = format!("{}...", tr("Save Selection as Animation Preset"));
+                if ui.add_enabled(can, egui::Button::new(save)).clicked() {
+                    cx.invoke(command);
+                    ui.close();
+                }
+                ui.separator();
+            }
             let mut available = false;
             for preset in indexed.iter() {
                 if preset.effect.as_ref() != Some(match_name) {
@@ -133,15 +147,7 @@ fn one(
                 }
                 available = true;
                 if ui.button(&preset.name).clicked() {
-                    let time = side.key_time(cx.stage, effect, now);
-                    let parts = preset.parts();
-                    let values = parts.effects.iter().flat_map(|e| &e.values);
-                    let edits: Vec<_> = values.map(|(attr,value)| {
-                        json!({"path":effect,"time":time,"attr":attr,"value":value})
-                    }).collect();
-                    if !edits.is_empty() {
-                        cx.invoke_with("attr.set_many", json!({"edits":edits}));
-                    }
+                    side.put_preset(cx, effect, now, &preset.source());
                     ui.close();
                 }
             }
@@ -174,8 +180,10 @@ fn end(ui: &mut Ui, cx: &mut PanelContext<'_>, side: &mut dyn ControlsSide, laye
     let rest = ui.available_rect_before_wrap();
     let end = ui.allocate_rect(
         Rect::from_min_size(rest.min, vec2(rest.width(), rest.height().max(ROW_H))),
-        Sense::hover(),
+        Sense::click(),
     );
+    let end = end.labeled(egui::WidgetType::Other, tr("Effect Controls"));
+    empty_place(ui, side, &end);
     if let Some(dragged) = end.dnd_hover_payload::<EffectDrag>()
         && let Some(moved) = dragged.moved_within(layer)
     {
@@ -189,6 +197,14 @@ fn end(ui: &mut Ui, cx: &mut PanelContext<'_>, side: &mut dyn ControlsSide, laye
             let (on, before) = (layer, None);
             side.act(cx, Do::Move { on, moved, before });
         }
+    }
+}
+
+/// A click on an empty place deselects the effects, and the layer stays selected
+/// (AE 26; with Shift or Cmd/Ctrl nothing changes).
+fn empty_place(ui: &Ui, side: &mut dyn ControlsSide, place: &Response) {
+    if place.clicked() && !ui.input(|i| i.modifiers.shift || i.modifiers.command) {
+        side.click_empty();
     }
 }
 

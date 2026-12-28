@@ -12,7 +12,7 @@ use std::sync::Mutex;
 use after_effects_sys as ae;
 
 use super::script::{idle_comp, item_handle, item_of, source_handle, utf16_handle};
-use super::{STUB_SLOTS, Stub, bad, by_name, fresh, ok};
+use super::{STUB_SLOTS, Stub, bad, by_name, draws, frame_now, fresh, idle, locked, ok};
 use crate::host::running;
 
 /// The project's handle: the address of this, the one project there is.
@@ -133,20 +133,160 @@ unsafe extern "C" fn root_folder(p: ae::AEGP_ProjectH, out: *mut ae::AEGP_ItemH)
     unsafe { put(out, item_handle(super::items::ROOT)) }
 }
 
-/// AEGP_GetProjectBitDepth: the depth of the frame rendering.
+/// Whether nothing is known of the project: the plug-in is set up without one, and AE
+/// (26.2.1) tells it then of a new one.
+fn no_project() -> bool {
+    // SAFETY: called while the plug-in runs a command or an idle hook.
+    unsafe { running() }.is_some_and(|c| c.frame.is_none() && c.dialog.is_none())
+}
+
+/// AEGP_GetProjectBitDepth: the depth of the frame rendering, or else the project's.
 unsafe extern "C" fn bit_depth(p: ae::AEGP_ProjectH, out: *mut ae::AEGP_ProjBitDepth) -> ae::A_Err {
-    // SAFETY: called while the plug-in runs a command.
-    let frame = unsafe { running() }.and_then(|c| c.frame.as_ref());
-    let (true, Some(frame)) = (is_project(p), frame) else {
+    if !is_project(p) {
         return bad();
-    };
-    let depth = match crate::host::world_format(&frame.input) {
-        crate::host::ARGB64 => ae::AEGP_ProjBitDepth_16,
-        crate::host::ARGB128 => ae::AEGP_ProjBitDepth_32,
-        _ => ae::AEGP_ProjBitDepth_8,
+    }
+    // SAFETY: called while the plug-in runs a command or an idle hook.
+    let frame = unsafe { running() }.and_then(|c| c.frame.as_ref());
+    // (What a plug-in is shown while the user works with it has 8 bits, whatever the project.)
+    let frame = frame.filter(|_| draws());
+    let depth = match frame.map(|f| crate::host::world_format(&f.input)) {
+        Some(crate::host::ARGB64) => ae::AEGP_ProjBitDepth_16,
+        Some(crate::host::ARGB128) => ae::AEGP_ProjBitDepth_32,
+        Some(_) => ae::AEGP_ProjBitDepth_8,
+        None if no_project() => ae::AEGP_ProjBitDepth_8,
+        None => match idle::run("String(app.project.bitsPerChannel)").as_deref() {
+            Ok("16") => ae::AEGP_ProjBitDepth_16,
+            Ok("32") => ae::AEGP_ProjBitDepth_32,
+            Ok(_) => ae::AEGP_ProjBitDepth_8,
+            Err(e) => return *e,
+        },
     };
     // SAFETY: the plug-in's out value.
     unsafe { put(out, depth as ae::AEGP_ProjBitDepth) }
+}
+
+/// Changes the project with the ExtendScript statements `set` in idle time; AE refuses that
+/// while it renders.
+fn change(p: ae::AEGP_ProjectH, set: &str) -> ae::A_Err {
+    if !is_project(p) {
+        return bad();
+    }
+    if draws() {
+        return locked();
+    }
+    idle::run(&format!("(function () {{ {set} }})()")).map_or_else(|e| e, |_| ok())
+}
+
+/// AEGP_SetProjectBitDepth.
+unsafe extern "C" fn set_bit_depth(
+    p: ae::AEGP_ProjectH,
+    depth: ae::AEGP_ProjBitDepth,
+) -> ae::A_Err {
+    let bits = match depth as u32 {
+        d if d == ae::AEGP_ProjBitDepth_8 as u32 => 8,
+        d if d == ae::AEGP_ProjBitDepth_16 as u32 => 16,
+        d if d == ae::AEGP_ProjBitDepth_32 as u32 => 32,
+        _ => return bad(),
+    };
+    change(p, &format!("app.project.bitsPerChannel = {bits};"))
+}
+
+/// Whether the project shows time in frames.
+fn in_frames(p: ae::AEGP_ProjectH) -> Result<bool, ae::A_Err> {
+    if !is_project(p) {
+        return Err(bad());
+    }
+    // SAFETY: called while the plug-in runs a command or an idle hook.
+    if let Some(f) = unsafe { frame_now() } {
+        return Ok(f.comp_info.as_ref().is_some_and(|c| c.display.frames));
+    }
+    if no_project() {
+        return Ok(false);
+    }
+    let asked = "String(app.project.timeDisplayType === TimeDisplayType.FRAMES)";
+    Ok(idle::run(asked)? == "true")
+}
+
+fn show_frames(p: ae::AEGP_ProjectH, frames: bool) -> ae::A_Err {
+    let kind = if frames { "FRAMES" } else { "TIMECODE" };
+    change(
+        p,
+        &format!("app.project.timeDisplayType = TimeDisplayType.{kind};"),
+    )
+}
+
+/// AEGP_GetProjectTimeDisplay: timecode or frames. What BAE has no setting for is as in a
+/// new project.
+unsafe extern "C" fn time_display(
+    p: ae::AEGP_ProjectH,
+    out: *mut ae::AEGP_TimeDisplay3,
+) -> ae::A_Err {
+    let mode = match in_frames(p) {
+        Ok(true) => ae::AEGP_TimeDisplay_FRAMES,
+        Ok(false) => ae::AEGP_TimeDisplay_TIMECODE,
+        Err(e) => return e,
+    };
+    let source = ae::AEGP_SourceTimecode_SOURCE_TIMECODE;
+    let shown = ae::AEGP_TimeDisplay3 {
+        display_mode: mode as ae::AEGP_TimeDisplayMode,
+        footage_display_mode: source as ae::AEGP_SourceTimecodeDisplayMode,
+        display_dropframeB: 0,
+        use_feet_framesB: 0,
+        timebaseC: 30,
+        frames_per_footC: ae::AEGP_FramesPerFoot_35MM as ae::A_char,
+        frames_display_mode: ae::AEGP_Frames_ZERO_BASED as ae::AEGP_FramesDisplayMode,
+    };
+    // SAFETY: the plug-in's out value.
+    unsafe { put(out, shown) }
+}
+
+/// AEGP_SetProjectTimeDisplay: timecode or frames.
+unsafe extern "C" fn set_time_display(
+    p: ae::AEGP_ProjectH,
+    to: *const ae::AEGP_TimeDisplay3,
+) -> ae::A_Err {
+    // SAFETY: the plug-in's value.
+    match unsafe { to.as_ref() } {
+        Some(to) => show_frames(
+            p,
+            to.display_mode as u32 == ae::AEGP_TimeDisplay_FRAMES as u32,
+        ),
+        None => bad(),
+    }
+}
+
+/// The two of version 8.
+unsafe extern "C" fn time_display8(
+    p: ae::AEGP_ProjectH,
+    out: *mut ae::AEGP_TimeDisplay2,
+) -> ae::A_Err {
+    let kind = match in_frames(p) {
+        Ok(true) => ae::AEGP_TimeDisplayType_FRAMES,
+        Ok(false) => ae::AEGP_TimeDisplayType_TIMECODE,
+        Err(e) => return e,
+    };
+    let shown = ae::AEGP_TimeDisplay2 {
+        time_display_type: kind as ae::AEGP_TimeDisplayType,
+        timebaseC: 30,
+        non_drop_30B: 1,
+        frames_per_footC: ae::AEGP_FramesPerFoot_35MM as ae::A_char,
+        starting_frameL: 0,
+        auto_timecode_baseB: 1,
+    };
+    // SAFETY: the plug-in's out value.
+    unsafe { put(out, shown) }
+}
+
+unsafe extern "C" fn set_time_display8(
+    p: ae::AEGP_ProjectH,
+    to: *const ae::AEGP_TimeDisplay2,
+) -> ae::A_Err {
+    let frames = ae::AEGP_TimeDisplayType_FRAMES as u32;
+    // SAFETY: the plug-in's value.
+    match unsafe { to.as_ref() } {
+        Some(to) => show_frames(p, to.time_display_type as u32 == frames),
+        None => bad(),
+    }
 }
 
 /// The project's items in order, as AE walks them: its root folder first,
@@ -212,7 +352,7 @@ pub(super) unsafe extern "C" fn next_item(
     unsafe { put(out, next) }
 }
 
-fn implemented() -> Vec<(&'static str, Stub)> {
+fn implemented(version: i32) -> Vec<(&'static str, Stub)> {
     macro_rules! f {
         ($name:literal, $f:expr, $ty:ty) => {
             ($name, slot!($f, $ty))
@@ -220,6 +360,20 @@ fn implemented() -> Vec<(&'static str, Stub)> {
     }
     type P = ae::AEGP_ProjectH;
     type E = ae::A_Err;
+    type Shown8 = unsafe extern "C" fn(P, *mut ae::AEGP_TimeDisplay2) -> E;
+    type SetShown8 = unsafe extern "C" fn(P, *const ae::AEGP_TimeDisplay2) -> E;
+    type Shown = unsafe extern "C" fn(P, *mut ae::AEGP_TimeDisplay3) -> E;
+    type SetShown = unsafe extern "C" fn(P, *const ae::AEGP_TimeDisplay3) -> E;
+    let (shown, set_shown) = match version {
+        8 => (
+            slot!(time_display8, Shown8),
+            slot!(set_time_display8, SetShown8),
+        ),
+        _ => (
+            slot!(time_display, Shown),
+            slot!(set_time_display, SetShown),
+        ),
+    };
     vec![
         f!(
             "AEGP_GetNumProjects",
@@ -256,6 +410,13 @@ fn implemented() -> Vec<(&'static str, Stub)> {
             bit_depth,
             unsafe extern "C" fn(P, *mut ae::AEGP_ProjBitDepth) -> E
         ),
+        f!(
+            "AEGP_SetProjectBitDepth",
+            set_bit_depth,
+            unsafe extern "C" fn(P, ae::AEGP_ProjBitDepth) -> E
+        ),
+        ("AEGP_GetProjectTimeDisplay", shown),
+        ("AEGP_SetProjectTimeDisplay", set_shown),
     ]
 }
 
@@ -264,7 +425,7 @@ static TABLES: Mutex<Vec<(i32, &'static [Stub; STUB_SLOTS])>> = Mutex::new(Vec::
 /// The suite at `version`: each slot by its function's name in that
 /// version (from the SDK's struct; `None` for a version AE never had).
 pub(super) fn suite(version: i32) -> Option<*const std::ffi::c_void> {
-    by_name(ae::kAEGPProjSuite, version, &implemented(), &TABLES)
+    by_name(ae::kAEGPProjSuite, version, &implemented(version), &TABLES)
 }
 
 #[cfg(test)]

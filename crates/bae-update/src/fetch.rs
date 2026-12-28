@@ -25,7 +25,7 @@ thread_local! {
 }
 
 /// Places that did not answer, and when: for a while the others are asked before them.
-static SILENT: Mutex<Vec<(String, Instant)>> = Mutex::new(Vec::new());
+static SILENT: Mutex<Vec<(String, Instant, String)>> = Mutex::new(Vec::new());
 const SILENT_FOR: Duration = Duration::from_secs(10 * 60);
 
 fn curl(url: &str) -> Command {
@@ -140,15 +140,15 @@ fn failed(code: Option<i32>, said: &[u8]) -> Problem {
 /// not be trusted, one that has something else or nothing is passed over. One that does not
 /// answer within seconds is, too, and for a while the others come before it. Where nobody
 /// answers at all everyone is asked once more, with patience. Where none has it, the problem is
-/// the first one's.
+/// the first one's: where that is silent, that another has nothing says nothing.
 pub fn first<T>(
     places: &[String],
     mut ask: impl FnMut(&str) -> Result<T, Problem>,
 ) -> Result<T, Problem> {
     let silent = |place: &String| {
         let mut silent = SILENT.lock().unwrap();
-        silent.retain(|(_, since)| since.elapsed() < SILENT_FOR);
-        silent.iter().any(|(other, _)| other == place)
+        silent.retain(|(_, since, _)| since.elapsed() < SILENT_FOR);
+        silent.iter().any(|(other, ..)| other == place)
     };
     let mut turns: Vec<&String> = places.iter().collect();
     turns.sort_by_key(|place| silent(place));
@@ -173,9 +173,9 @@ pub fn first<T>(
                 }
                 Err(problem) => {
                     tracing::info!("{place}: {problem:?}");
-                    match problem {
-                        Problem::NoConnection(_) => {
-                            let since = (place.to_string(), Instant::now());
+                    match &problem {
+                        Problem::NoConnection(why) => {
+                            let since = (place.to_string(), Instant::now(), why.clone());
                             SILENT.lock().unwrap().push(since);
                         }
                         _ => answered = true,
@@ -185,7 +185,13 @@ pub fn first<T>(
             }
         }
     }
-    Err(why.unwrap_or(Problem::NoRelease))
+    let first = places.first().filter(|first| silent(first));
+    let of_first = first.and_then(|first| {
+        let silent = SILENT.lock().unwrap();
+        let found = silent.iter().rev().find(|(place, ..)| place == first);
+        found.map(|(_, _, why)| Problem::NoConnection(why.clone()))
+    });
+    Err(of_first.or(why).unwrap_or(Problem::NoRelease))
 }
 
 /// The newest release: what `…/releases/latest` says. GitHub sends on to its page (drafts and
@@ -339,6 +345,36 @@ mod tests {
             of(23, "curl: (23) Failure writing output"),
             Problem::NoSpace
         );
+    }
+
+    /// GitHub cannot be reached and the other place has nothing (yet): what is said is that,
+    /// the first time and while it is known, and not that there is no new version.
+    #[test]
+    fn a_silent_first_place_is_the_problem() {
+        let places = ["https://first.example", "https://second.example"].map(str::to_owned);
+        for again in 0..2 {
+            let mut asked = Vec::new();
+            let said = first::<()>(&places, |place| {
+                asked.push(place.to_owned());
+                Err(match place == places[0] {
+                    true => Problem::NoConnection("no route".into()),
+                    false => Problem::NoRelease,
+                })
+            });
+            assert_eq!(
+                said,
+                Err(Problem::NoConnection("no route".into())),
+                "{again}"
+            );
+            assert!(asked.contains(&places[1]));
+        }
+        // It answers again: what it says counts.
+        SILENT
+            .lock()
+            .unwrap()
+            .retain(|(place, ..)| *place != places[0]);
+        let said = first::<()>(&places, |_| Err(Problem::NoPackage));
+        assert_eq!(said, Err(Problem::NoPackage));
     }
 
     #[test]

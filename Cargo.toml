@@ -203,6 +203,8 @@ png = "0.18.1"
 # 08 reads TIFF directly (image's TIFF path drops AE's alpha, which is tagged
 # "unspecified"); same version image uses, no CCITT fax codec.
 tiff = { version = "0.11.3", default-features = false, features = ["deflate", "jpeg", "lzw"] }
+# The codes of GIFs; already in the app through tiff.
+weezl = { version = "0.1.12", default-features = false, features = ["alloc"] }
 zune-jpeg = "0.5.15"
 symphonia = { version = "0.6.1", default-features = false }
 cpal = "0.18.2"
@@ -365,9 +367,6 @@ incremental = false
 [profile.release.package.bae]
 opt-level = 2
 strip = true
-# What was in that crate until it became the shell of three programs: as before.
-[profile.release.package.bae-shell]
-opt-level = 2
 # BAI and BPR on their own: as `bae`, whose shell they have.
 [profile.release.package.bai]
 opt-level = 2
@@ -378,6 +377,10 @@ strip = true
 [profile.release.package.bps]
 opt-level = 2
 strip = true
+# The shell of the four programs: windows, files, documents and command line. `bae` itself is only its
+# `main`: its level is that of the last optimization, of the whole program.
+[profile.release.package.bae-shell]
+opt-level = "s"
 [profile.release.package.bae-ui]
 opt-level = "s"
 [profile.release.package.bae-ui-draw]
@@ -421,6 +424,12 @@ opt-level = "s"
 [profile.release.package.bae-i18n]
 opt-level = "s"
 [profile.release.package.bae-actions]
+opt-level = "s"
+# What was in bae-ui-motion and in apps/bae: reading and saving projects, the tables of menus
+# and effects.
+[profile.release.package.bae-host]
+opt-level = "s"
+[profile.release.package.bae-catalog]
 opt-level = "s"
 # AE plug-ins: which there are, their dialogs, what each frame hands them. The pixels are
 # moved by the GPU and drawn by the plug-in, in a process of its own.

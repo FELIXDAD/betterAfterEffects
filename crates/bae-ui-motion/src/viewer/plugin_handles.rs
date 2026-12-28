@@ -228,13 +228,16 @@ pub(crate) fn frame(
                 .hover_pos()
                 .is_some_and(|p| own.is_near(p - area.min) && !taken && !out.owns);
             own.step(ui, cx, asked, near);
+            if let Some(info) = own.take_info() {
+                crate::effects::inform(session, info);
+            }
             if own.is_never() {
                 continue;
             }
             own.paint(painter, area.min, Some(over), Color32::WHITE);
             out.owns |= own.is_held();
             if (near || own.is_held()) && tool == Tool::Selection {
-                out.cursor = Some(CursorIcon::Move);
+                out.cursor = own.icon().or(Some(CursorIcon::Move));
             }
         }
     }

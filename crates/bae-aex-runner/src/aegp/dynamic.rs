@@ -449,7 +449,7 @@ unsafe extern "C" fn set_name<const WIDE: bool>(
 /// Adding, deleting, reordering and duplicating properties: refused.
 unsafe extern "C" fn change() -> ae::A_Err {
     eprintln!("bae-aex-runner: a plug-in tried to change a layer's properties");
-    crate::gaps::refused(ae::A_Err_GENERIC as ae::A_Err)
+    super::locked()
 }
 
 fn implemented(version: i32) -> Vec<(&'static str, Stub)> {

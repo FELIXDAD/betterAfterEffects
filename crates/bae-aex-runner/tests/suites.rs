@@ -11,6 +11,7 @@ use bae_aex_host::ipc::{
     BesideEffect, CompLayer, Depth, Frame, FrameContext, FrameTime, LayerDetail, LayerInfo,
     LayerKind, Rect, Runner, RunnerError, StreamGroup, StreamNode,
 };
+use bae_aex_host::layers::CompList;
 use bae_aex_host::params::ParamValue;
 use bae_aex_host::testing::{pascal_bytes, pipl_props, pipl_props_windows, rsrc};
 use bae_model::{EffectDef, EffectParamDef, ParamKind, Value};
@@ -117,6 +118,18 @@ fn draw_in(
     layers: &[CompLayer],
     context: &FrameContext,
 ) -> Result<Vec<u8>, RunnerError> {
+    let layers = CompList::new(layers.to_vec(), 0.0);
+    draw_list(runner, input, values, &layers, context)
+}
+
+/// [`draw_in`] with a list of layers that others may have, too.
+fn draw_list(
+    runner: &mut Runner,
+    input: &[u8],
+    values: &[ParamValue],
+    layers: &CompList,
+    context: &FrameContext,
+) -> Result<Vec<u8>, RunnerError> {
     let (width, height) = (16, 4);
     let frame = Frame {
         width,
@@ -217,21 +230,9 @@ fn a_plugin_gets_the_suite_another_offers() {
     let _ = std::fs::remove_dir_all(&folder);
 }
 
-/// An effect finds its place among its layer's effects and calls the others, as Stardust's
-/// asks its nodes: in AE all plug-ins are in one process. BAE sends what they are set to once
-/// one is called, and the plug-in that is called runs in the caller's process.
-#[test]
-fn a_plugin_calls_the_other_effects_on_its_layer() {
-    let folder = std::env::temp_dir().join(format!("bae-aex-talks-{}", std::process::id()));
-    let _ = std::fs::remove_dir_all(&folder);
-    let talks = install(&folder, "talks", false);
-    // (The file's effects: 0 asks, 1 tells.)
-    let stack = [
-        ("BAE Tells", 1, 30),
-        ("BAE Asks", 0, 0),
-        ("BAE Tells", 1, 12),
-    ];
-    let definitions = ["BAE Asks", "BAE Tells"].map(|name| {
+/// What `talks.rs` has, 0 and 1 of the file.
+fn asks_and_tells() -> [Definition; 2] {
+    ["BAE Asks", "BAE Tells"].map(|name| {
         Definition::of(Arc::new(EffectDef {
             match_name: name.into(),
             name: name.into(),
@@ -256,7 +257,24 @@ fn a_plugin_calls_the_other_effects_on_its_layer() {
             thread_safe: false,
             gpu: false,
         }))
-    });
+    })
+}
+
+/// An effect finds its place among its layer's effects and calls the others, as Stardust's
+/// asks its nodes: in AE all plug-ins are in one process. BAE sends what they are set to once
+/// one is called, and the plug-in that is called runs in the caller's process.
+#[test]
+fn a_plugin_calls_the_other_effects_on_its_layer() {
+    let folder = std::env::temp_dir().join(format!("bae-aex-talks-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&folder);
+    let talks = install(&folder, "talks", false);
+    // (The file's effects: 0 asks, 1 tells.)
+    let stack = [
+        ("BAE Tells", 1, 30),
+        ("BAE Asks", 0, 0),
+        ("BAE Tells", 1, 12),
+    ];
+    let definitions = asks_and_tells();
     let group = |name: &str, group, children| StreamNode {
         match_name: name.into(),
         group,
@@ -321,6 +339,132 @@ fn a_plugin_calls_the_other_effects_on_its_layer() {
     other[2].values = vec![ParamValue::Int(70)];
     assert_eq!(draw(Some(&tree), &other).unwrap()[1..3], [100, 1]);
     let _ = std::fs::remove_dir_all(&folder);
+}
+
+/// A frame's list of layers goes to a plug-in's process once, and its number after that. What
+/// plug-ins draw is what they draw of lists that are sent with every frame: with two of them in
+/// turn, lists of other layers, effects, orders and times, one process ended in between, and
+/// one that has not what BAE thinks.
+#[test]
+fn layers_told_once_are_the_ones_told_whole() {
+    let folder = std::env::temp_dir().join(format!("bae-aex-lists-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&folder);
+    let plugins = ["one", "two"].map(|name| install(&folder.join(name), "talks", false));
+    let definitions = asks_and_tells();
+    let group = |name: &str, group, children| StreamNode {
+        match_name: name.into(),
+        group,
+        children,
+        ..StreamNode::default()
+    };
+    // The effects of the layer, 0 the one that asks, the others with what they tell.
+    let stacks: [&[i32]; 4] = [&[30, 0, 12], &[0, 5], &[1, 2, 3, 0], &[0]];
+    let scene = |stack: &[i32], above: usize| {
+        let name = |told: &i32| ["BAE Asks", "BAE Tells"][usize::from(*told != 0)];
+        let effects = stack.iter().map(|told| StreamNode {
+            definition: Some(definitions[usize::from(*told != 0)].id),
+            ..group(name(told), StreamGroup::Named, Vec::new())
+        });
+        let parade = group(
+            "ADBE Effect Parade",
+            StreamGroup::Indexed,
+            effects.collect(),
+        );
+        let tree = Arc::new(group("", StreamGroup::Named, vec![parade]));
+        let layer = |id: u32, own: bool| CompLayer {
+            id,
+            start: 0.0,
+            in_point: 0.0,
+            out_point: 1.0,
+            stretch: 1.0,
+            adjustment: false,
+            three_d: false,
+            kind: LayerKind::Av,
+            to_world: None,
+            effects: match own {
+                true => stack.iter().map(|told| name(told).into()).collect(),
+                false => Vec::new(),
+            },
+            streams: Vec::new(),
+            facts: None,
+            tree: Some(match own {
+                true => tree.clone(),
+                false => Arc::new(group("", StreamGroup::Named, Vec::new())),
+            }),
+            definitions: definitions.to_vec(),
+            text_outlines: Vec::new(),
+            nested: None,
+            keys: None,
+        };
+        // (The effect's layer is number 1, wherever it is.)
+        let mut layers = vec![layer(2, false), layer(3, false)];
+        layers.insert(above, layer(1, true));
+        layers
+    };
+    let start = |plugin: &Path| {
+        let mut runner = Runner::start_for(Path::new(RUNNER), plugin).unwrap();
+        runner.load(plugin, 0).unwrap();
+        runner
+    };
+    let mut told = plugins.each_ref().map(|plugin| start(plugin));
+    let mut whole = plugins.each_ref().map(|plugin| start(plugin));
+    let draw = |runner: &mut Runner, stack: &[i32], list: &CompList| {
+        let beside = std::iter::zip(100.., stack).map(|(instance, told)| BesideEffect {
+            plugin: Some((plugins[0].clone(), u32::from(*told != 0))),
+            instance,
+            values: vec![ParamValue::Int(*told)],
+            ..BesideEffect::default()
+        });
+        let context = FrameContext {
+            place: stack.iter().position(|told| *told == 0).map(|at| at as u32),
+            beside: beside.collect(),
+            ..FrameContext::default()
+        };
+        draw_list(runner, &[0; 256], &[ParamValue::Int(0)], list, &context)
+    };
+    let mut seen = std::collections::HashSet::new();
+    for step in 0..120usize {
+        let (stack, above) = (stacks[step * 7 % 4], step / 5 % 3);
+        let turn = step % 2;
+        let layers = scene(stack, above);
+        if step == 41 || step == 90 {
+            // It is stopped from outside: that frame fails, and the next process is told of
+            // everything.
+            end_process(told[turn].pid());
+            let list = CompList::new(layers.clone(), 0.0);
+            assert!(draw(&mut told[turn], stack, &list).is_err());
+            told[turn] = start(&plugins[turn]);
+        }
+        // Now and then another time: that is another list, too.
+        let once = CompList::new(layers.clone(), (step / 30) as f64);
+        if step % 37 == 36 {
+            // It has not what BAE counts on: it says so, and gets it.
+            told[turn] = start(&plugins[turn]);
+            told[turn].assume_told(&once);
+        }
+        let drawn = draw(&mut told[turn], stack, &once).unwrap();
+        let always = CompList::new(layers, 1000.0 + step as f64);
+        let want = draw(&mut whole[turn], stack, &always).unwrap();
+        assert_eq!(drawn, want, "step {step}: {stack:?} below {above}");
+        // (ARGB: what they say together, and its place among them.)
+        assert_eq!(i32::from(want[1]), stack.iter().sum::<i32>(), "step {step}");
+        seen.insert(want[1..3].to_vec());
+    }
+    assert_eq!(seen.len(), stacks.len());
+    let _ = std::fs::remove_dir_all(&folder);
+}
+
+fn end_process(pid: u32) {
+    let pid = pid.to_string();
+    let mut end = match cfg!(windows) {
+        true => std::process::Command::new("taskkill"),
+        false => std::process::Command::new("kill"),
+    };
+    match cfg!(windows) {
+        true => end.args(["/F", "/PID", &pid]),
+        false => end.args(["-9", &pid]),
+    };
+    assert!(end.output().unwrap().status.success());
 }
 
 /// What suites nobody has cost when BAE starts: eight plug-ins at once ask for fifteen each,

@@ -641,6 +641,50 @@ fn enormous_text_casts_its_shadow() {
     );
 }
 
+/// Text with more characters than Vello has room for in one render is drawn in parts, each with
+/// the characters that show there: all of them come out, as each is where it stands alone.
+#[test]
+fn text_that_is_too_much_for_one_render_is_all_there() {
+    let Some(gpu) = gpu() else { return };
+    let line = "Many small letters, @&%$ and more of them 0123456789 ".repeat(8);
+    let text = |lines: usize| {
+        let mut doc = TextDocument::new(vec![line.trim(); lines].join("\r"), "ArialMT", 9.0);
+        doc.style.fill_color = [1., 0., 0., 1.];
+        doc.style.stroke_color = Some([0., 0., 1., 1.]);
+        doc.style.stroke_width = 0.5;
+        doc.style.leading = Some(9.0);
+        TextSource::new(Arc::new(layout_text(&mut FontSystem::new(), &doc)))
+    };
+    let (few, many) = (text(20), text(230));
+    let rows = |source: &TextSource, from: i32| {
+        let b = source.bounds();
+        let roi = IRect::new(b.x0, from, b.x1, from + 9 * 12);
+        render(&gpu, source, roi).0
+    };
+    let whole = many.bounds();
+    let request = SourceRequest {
+        roi: whole,
+        scale: 1.0,
+        time: Time::ZERO,
+    };
+    let image = testing::render_source(&gpu, &many, &request).expect("drawn in parts");
+    let pixels = testing::read_pixels(&gpu, &image).unwrap();
+    let wide = image.texel_size()[0] as usize;
+    // Twelve lines of a text that fits, and the same lines further down in the one that does not.
+    let from = few.bounds().y0;
+    let alone = rows(&few, from + 9);
+    for line in [1, 100, 210] {
+        let at = (from + 9 * line - whole.y0) as usize * wide;
+        let there = &pixels[at..at + alone.len()];
+        let shown = |p: &[f32; 4]| [p[0] * p[3], p[1] * p[3], p[2] * p[3], p[3]];
+        let off = there.iter().zip(&alone).filter(|(a, b)| {
+            let (a, b) = (shown(a), shown(b));
+            (0..4).any(|i| (a[i] - b[i]).abs() > 0.02)
+        });
+        assert_eq!(off.count(), 0, "from line {line}");
+    }
+}
+
 /// Animated characters are blurred like layers that go as far, by up to 128 places, not by the
 /// comp's 16 samples: no copies of them can be told apart (AE 26.2.1). Their opacity is the one
 /// they have as the shutter opens.

@@ -147,6 +147,10 @@ pub(crate) const ZH: &[(&str, &str)] = &[
         "Mercury GPU 加速 (DirectX)",
     ),
     ("Mercury Software Only", "仅 Mercury 软件"),
+    (
+        "BAE always renders with the graphics card. In 8 and 16 bits per channel, Mercury Software Only rounds the result of every effect, as After Effects does.",
+        "BAE 的画面都用显卡渲染，选哪一项都一样。每通道 8 位和 16 位时，选“仅 Mercury 软件”会把每个效果的结果取整，和 AE 一样。",
+    ),
     // Render Settings and Output Module Settings (docs/reference/ae/ui/dialogs).
     ("Quality:", "品质:"),
     ("Best", "最佳"),
@@ -225,6 +229,7 @@ pub(crate) const ZH: &[(&str, &str)] = &[
     ("Use Comp Frame Number", "使用合成帧编号"),
     ("Format Options...", "格式选项..."),
     ("VBR, Target {rate} Mbps", "VBR，目标 {rate} Mbps"),
+    ("CBR, Target {rate} Mbps", "CBR，目标 {rate} Mbps"),
     (
         "om:Lock Aspect Ratio to {w}:{h} ({ratio})",
         "锁定长宽比为 {w}:{h} ({ratio})",

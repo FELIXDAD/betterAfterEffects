@@ -8,7 +8,7 @@ use std::hash::Hasher as _;
 use std::ops::Range;
 use std::sync::{Arc, Weak};
 
-use bae_gpu::wgpu::{self, util::DeviceExt};
+use bae_gpu::{BufferInit as _, wgpu};
 use bae_model::Time;
 use bae_model::Value;
 use bae_render::effect::LayerDependency;
@@ -316,13 +316,11 @@ impl Buffers {
                     "paint geometry exceeds the GPU buffer limit".into(),
                 ));
             }
-            Ok(rt
-                .device
-                .create_buffer_init(&wgpu::util::BufferInitDescriptor {
-                    label: Some(LABEL),
-                    contents: data,
-                    usage: wgpu::BufferUsages::STORAGE,
-                }))
+            Ok(rt.device.buffer_init(&wgpu::util::BufferInitDescriptor {
+                label: Some(LABEL),
+                contents: data,
+                usage: wgpu::BufferUsages::STORAGE,
+            }))
         };
         Ok(Some(Self {
             dabs: buffer(&batch.dabs)?,

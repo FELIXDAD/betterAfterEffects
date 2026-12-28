@@ -151,7 +151,7 @@ impl Chunks {
     }
 
     /// Hides the property written from `start` (its `tdsb` bit 1).
-    fn hide(&mut self, start: usize) {
+    pub(super) fn hide(&mut self, start: usize) {
         let at = start + 48 + 12;
         debug_assert_eq!(&self.0[at..at + 4], b"tdsb");
         self.0[at + 11] |= 2;

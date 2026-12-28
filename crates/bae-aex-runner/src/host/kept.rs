@@ -5,6 +5,19 @@
 use super::*;
 use bae_aex_host::ipc::{Kept, KeptData};
 
+/// What there is around an effect that is set up, as BAE sends it with a frame: AE answers
+/// about the comp in SEQUENCE_SETUP too (26.2.1).
+#[derive(Clone, Copy)]
+pub struct Around<'a> {
+    /// The parameters' values, the input layer left out.
+    pub values: &'a [ParamValue],
+    /// The layers of its comp.
+    pub comp: &'a [CompLayer],
+    pub context: &'a FrameContext,
+    /// Of the frame it is set up for.
+    pub depth: Depth,
+}
+
 impl Module {
     /// An instance of the effect, BAE's `id`, on the layer of `when` (its
     /// sequence setup, given the layer's size and timing as AE gives them): one
@@ -16,7 +29,19 @@ impl Module {
         input: [i32; 2],
         kept: &Kept,
     ) -> Result<Instance, Error> {
-        self.instance_for(id, when, input, kept, false)
+        self.instance_in(id, when, input, kept, None)
+    }
+
+    /// [`Self::instance`], with what there is `around` it.
+    pub fn instance_in(
+        &self,
+        id: u64,
+        when: &When,
+        input: [i32; 2],
+        kept: &Kept,
+        around: Option<Around<'_>>,
+    ) -> Result<Instance, Error> {
+        self.instance_for(id, when, input, kept, false, around)
     }
 
     /// [`Self::instance`] for rendering only. AE (26.2.1) never renders with what
@@ -30,7 +55,19 @@ impl Module {
         input: [i32; 2],
         kept: &Kept,
     ) -> Result<Instance, Error> {
-        let mut instance = self.instance_for(id, when, input, kept, true)?;
+        self.render_instance_in(id, when, input, kept, None)
+    }
+
+    /// [`Self::render_instance`], with what there is `around` it.
+    pub fn render_instance_in(
+        &self,
+        id: u64,
+        when: &When,
+        input: [i32; 2],
+        kept: &Kept,
+        around: Option<Around<'_>>,
+    ) -> Result<Instance, Error> {
+        let mut instance = self.instance_for(id, when, input, kept, true, around)?;
         if kept.data.is_some() {
             return Ok(instance);
         }
@@ -41,7 +78,13 @@ impl Module {
                 if !self.flattens_in_place() && flat != made {
                     instance.first = made;
                 }
-                instance.sequence = self.sequence(when, input, Some(flat), true)?;
+                match self.sequence(&instance, when, input, Some(flat), around) {
+                    Ok(sequence) => instance.sequence = sequence,
+                    Err(e) => {
+                        self.forget(instance);
+                        return Err(e);
+                    }
+                }
             }
             Err(e) => eprintln!("bae-aex-runner: it renders as it was set up: {e}"),
         }
@@ -55,23 +98,27 @@ impl Module {
         input: [i32; 2],
         kept: &Kept,
         render_only: bool,
+        around: Option<Around<'_>>,
     ) -> Result<Instance, Error> {
         let flat = kept.data.as_ref().map(|KeptData(data)| packed(data));
-        Ok(Instance {
+        let mut instance = Instance {
             id,
-            sequence: self.sequence(when, input, flat, render_only)?,
+            sequence: std::ptr::null_mut(),
             first: std::ptr::null_mut(),
             render_only,
             made_on: (*when, input),
             kept: kept.id,
             pre_renders: Vec::new(),
             asked_values: Vec::new(),
+            asked_moments: Vec::new(),
             unheard: Vec::new(),
             handed: Vec::new(),
             times: Default::default(),
             renders: Default::default(),
             missed: 0,
-        })
+        };
+        instance.sequence = self.sequence(&instance, when, input, flat, around)?;
+        Ok(instance)
     }
 
     /// Has the plug-in pack up `sequence`, as a copy or else in place.
@@ -101,14 +148,15 @@ impl Module {
         Ok(out.sequence_data)
     }
 
-    /// The sequence data of an instance, from the `flat` one AE has in a
+    /// The sequence data of `instance`, from the `flat` one AE has in a
     /// project (null: it has nothing), or new.
     fn sequence(
         &self,
+        instance: &Instance,
         when: &When,
         input: [i32; 2],
         flat: Option<ae::PF_Handle>,
-        render_only: bool,
+        around: Option<Around<'_>>,
     ) -> Result<ae::PF_Handle, Error> {
         let run = |cmd, name, sequence, in_flags| {
             let mut call = Call {
@@ -116,17 +164,57 @@ impl Module {
                 sequence,
                 ..Call::default()
             };
+            if let Some(Around {
+                values,
+                comp,
+                context,
+                depth,
+            }) = around
+            {
+                let none = || World {
+                    width: 0,
+                    height: 0,
+                    depth,
+                    origin: [0, 0],
+                    pixels: &mut [],
+                };
+                let (mut a, mut b) = (none(), none());
+                let frame = self.frame_call(
+                    instance,
+                    *when,
+                    values,
+                    &mut a,
+                    &mut [],
+                    &mut [],
+                    comp,
+                    context,
+                    &mut b,
+                );
+                call.frame = frame?.frame;
+            }
             let mut in_data = self.in_data(&mut call);
             layer_in_data(&mut in_data, when, self.smart(), input);
             in_data.current_time = 0;
             in_data.sequence_data = sequence;
             in_data.in_flags = in_flags;
             let null = std::ptr::null_mut();
-            let out = self.run(cmd, name, &mut in_data, null, null.cast(), null.cast())?;
-            Ok(out.sequence_data)
+            let out = self.run(cmd, name, &mut in_data, null, null.cast(), null.cast());
+            let mut wanted = None;
+            if let Some(frame) = call.frame.as_mut() {
+                wanted = frame.layers_wanted;
+                let made = std::mem::take(&mut frame.arbitrary);
+                self.dispose_arbitrary(made);
+            }
+            let made = out?.sequence_data;
+            // It is set up again once BAE has sent what it asked about the comp's layers.
+            if let Some(what) = wanted {
+                self.set_down(made);
+                return Err(Error::NeedsLayers(what));
+            }
+            Ok(made)
         };
         if let Some(flat) = flat {
-            let flags = match render_only {
+            let flags = match instance.render_only {
                 true => ae::PF_InFlag_PROJECT_IS_RENDER_ONLY as _,
                 false => ae::PF_InFlag_NONE as _,
             };
@@ -135,6 +223,7 @@ impl Module {
             match again {
                 // (The same one: it has nothing to unpack.)
                 Ok(live) => return Ok(live),
+                Err(e @ Error::NeedsLayers(_)) => return Err(e),
                 // Of another version, say.
                 Err(e) => eprintln!("bae-aex-runner: what the plug-in kept is left out: {e}"),
             }
@@ -171,7 +260,7 @@ impl Module {
         // The one it worked with is gone.
         instance.sequence = std::ptr::null_mut();
         let flat = Some(flat).filter(|flat| !flat.is_null());
-        instance.sequence = self.sequence(&when, input, flat, instance.render_only)?;
+        instance.sequence = self.sequence(instance, &when, input, flat, None)?;
         Ok(bytes)
     }
 
@@ -535,6 +624,110 @@ mod tests {
         );
         let new = nothing.answer(dialog(DialogAction::New, vec![]), Asks::none());
         assert_eq!(bytes(&new.unwrap()), None);
+    }
+
+    /// An effect that asks about its comp when it is set up, and for who is its layer's
+    /// parent if it is `CURIOUS`.
+    unsafe extern "C" fn asks_early<const CURIOUS: bool>(
+        cmd: ae::PF_Cmd,
+        in_data: *mut ae::PF_InData,
+        out_data: *mut ae::PF_OutData,
+        _: ae::PF_ParamList,
+        _: *mut ae::PF_LayerDef,
+        _: *mut c_void,
+    ) -> ae::PF_Err {
+        // SAFETY: the host's structs of each command, and its suites.
+        unsafe {
+            let (i, o) = (&*in_data, &mut *out_data);
+            if cmd as u32 == ae::PF_Cmd_SEQUENCE_SETDOWN as u32 {
+                TOLD.with_borrow_mut(|told| told.push("setdown".into()));
+                host_dispose_handle(i.sequence_data);
+            }
+            if cmd as u32 != ae::PF_Cmd_SEQUENCE_SETUP as u32 {
+                return 0;
+            }
+            o.sequence_data = packed(b"S");
+            let own: &ae::AEGP_PFInterfaceSuite1 = suite(i, ae::kAEGPPFInterfaceSuite, 1);
+            let layers: &ae::AEGP_LayerSuite9 =
+                suite(i, ae::kAEGPLayerSuite, ae::kAEGPLayerSuiteVersion9 as i32);
+            let comps: &ae::AEGP_CompSuite12 =
+                suite(i, ae::kAEGPCompSuite, ae::kAEGPCompSuiteVersion12 as i32);
+            let (mut layer, mut comp) = (std::ptr::null_mut(), std::ptr::null_mut());
+            assert_eq!(
+                own.AEGP_GetEffectLayer.unwrap()(i.effect_ref, &mut layer),
+                0
+            );
+            assert_eq!(layers.AEGP_GetLayerParentComp.unwrap()(layer, &mut comp), 0);
+            let (mut fps, mut n) = (0.0, 0);
+            assert_eq!(comps.AEGP_GetCompFramerate.unwrap()(comp, &mut fps), 0);
+            assert_eq!(layers.AEGP_GetCompNumLayers.unwrap()(comp, &mut n), 0);
+            let mut parent = std::ptr::null_mut();
+            let known = CURIOUS && layers.AEGP_GetLayerParent.unwrap()(layer, &mut parent) == 0;
+            TOLD.with_borrow_mut(|told| told.push(format!("{fps} {n} {known}")));
+        }
+        0
+    }
+
+    /// The comp is there in SEQUENCE_SETUP (AE 26.2.1); what the plug-in asked about the
+    /// layers that did not come is sent, and it is set up again.
+    #[test]
+    fn the_comp_is_there_when_it_is_set_up() {
+        let when = crate::host::tests::still_frame();
+        let mut comp = [layer(when.layer.id), layer(77)];
+        let context = FrameContext {
+            comp: Some(CompInfo {
+                frame_rate: [2997, 100],
+                ..CompInfo::default()
+            }),
+            ..FrameContext::default()
+        };
+        let set = |module: &Module, comp: &[CompLayer]| {
+            let around = Around {
+                values: &[],
+                comp,
+                context: &context,
+                depth: Depth::Eight,
+            };
+            let made = module.instance_in(1, &when, [4, 2], &Kept::default(), Some(around));
+            let made = made.map(|instance| module.forget(instance));
+            (made, TOLD.take().join(", "))
+        };
+        let (made, told) = set(&set_up("Early", asks_early::<false>), &comp);
+        assert!(made.is_ok());
+        assert_eq!(told, "29.97 2 false, setdown");
+        let curious = set_up("Curious", asks_early::<true>);
+        let (made, told) = set(&curious, &comp);
+        assert!(matches!(made, Err(Error::NeedsLayers(_))));
+        assert_eq!(told, "29.97 2 false, setdown");
+        for l in &mut comp {
+            l.facts = Some(Default::default());
+        }
+        let (made, told) = set(&curious, &comp);
+        assert!(made.is_ok());
+        assert_eq!(told, "29.97 2 true, setdown");
+    }
+
+    /// A layer of the comp, as BAE sends it to a plug-in that asked for none.
+    fn layer(id: u32) -> CompLayer {
+        CompLayer {
+            id,
+            start: 0.0,
+            in_point: 0.0,
+            out_point: 5.0,
+            stretch: 1.0,
+            adjustment: false,
+            three_d: false,
+            kind: bae_aex_host::ipc::LayerKind::Av,
+            to_world: None,
+            effects: Vec::new(),
+            streams: Vec::new(),
+            facts: None,
+            tree: None,
+            text_outlines: Vec::new(),
+            nested: None,
+            definitions: Vec::new(),
+            keys: None,
+        }
     }
 
     /// The question of `action`, about an effect whose plug-in kept `kept`.

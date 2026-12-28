@@ -23,19 +23,23 @@ pub struct UiRenderer {
     format: wgpu::TextureFormat,
     synced_generation: Option<u64>,
     viewports: HashMap<ViewportTextureId, (egui::TextureId, u64)>,
-    /// The surface is in the display's extended range (Preferences ▸ Video ▸
+    /// Windows are in their display's extended range (Preferences ▸ Video ▸
     /// Enable HDR Previews): the UI is drawn as usual into an 8-bit texture
     /// and converted into it. `None` in SDR: the UI goes straight to the
-    /// surface, nothing extra.
+    /// surface, nothing extra. (Kept until the viewers have no float frame left.)
     hdr: Option<HdrOutput>,
+    /// Whether any window is in that range now ([`Self::set_output`]).
+    extended: bool,
     /// Viewport textures holding float frames in the window's extended space
     /// (a viewer's HDR frames), by egui texture.
     hdr_textures: HashMap<egui::TextureId, wgpu::TextureView>,
-    /// Windows drawn each frame (the main one and the floating panel
-    /// windows): HDR keeps a UI texture for each.
+    /// Windows drawn each frame in the extended range (the main one and the
+    /// floating panel windows): it keeps a UI texture for each.
     windows: usize,
     /// Where a frame is drawn that no window shows ([`Self::offscreen`]).
     offscreen: Option<wgpu::Texture>,
+    /// The value of white in the window's extended space ([`Self::set_white`]).
+    white: f32,
 }
 
 impl UiRenderer {
@@ -57,14 +61,25 @@ impl UiRenderer {
             synced_generation: None,
             viewports: HashMap::new(),
             hdr: None,
+            extended: false,
             hdr_textures: HashMap::new(),
             windows: 1,
             offscreen: None,
+            white: 1.0,
         }
     }
 
-    /// Follows the surface's output: `format` in `color_space`. An extended
-    /// (HDR) space adds the conversion pass; any other drops it.
+    /// How bright white is in what [`Self::render`] draws from now on, in the display's
+    /// extended range (`WindowSurface::white`): the UI and the viewers' pictures, whose
+    /// brighter parts are brighter by as much. Each window's display has its own.
+    pub fn set_white(&mut self, white: f32) {
+        self.white = white;
+    }
+
+    /// Follows the windows' output: `format` in `color_space`, of one in the extended (HDR)
+    /// range of its display if there is one. That adds the conversion pass, for the windows
+    /// whose surfaces have `format`: each is drawn as its own display wants it. Any other
+    /// space drops the pass.
     pub fn set_output(
         &mut self,
         gpu: &GpuContext,
@@ -76,21 +91,41 @@ impl UiRenderer {
             wgpu::SurfaceColorSpace::ExtendedDisplayP3 => Some(HdrSpace::DisplayP3),
             _ => None,
         };
+        self.extended = space.is_some();
         self.hdr = match (space, self.hdr.take()) {
             (Some(space), Some(hdr)) if hdr.space == space && hdr.format == format => Some(hdr),
             (Some(space), _) => Some(HdrOutput::new(gpu, format, self.format, space)),
+            // The viewers show their float frames until the next ones are there.
+            (None, Some(mut hdr)) if !self.hdr_textures.is_empty() => {
+                hdr.ui.clear();
+                Some(hdr)
+            }
             (None, _) => None,
         };
     }
 
-    /// How many windows each frame draws (1 + the floating panel windows).
+    /// How many windows each frame draws in the extended range.
     pub fn set_windows(&mut self, windows: usize) {
         self.windows = windows.max(1);
+        if let Some(hdr) = &mut self.hdr {
+            let left = hdr.ui.len().saturating_sub(self.windows);
+            hdr.ui.drain(..left);
+        }
     }
 
-    /// What [`Self::render`] draws into has this format: the surface's.
+    /// Whether [`Self::render`] draws into a window of `format`.
+    pub fn draws(&self, format: wgpu::TextureFormat) -> bool {
+        format == self.format || self.hdr.as_ref().is_some_and(|hdr| hdr.format == format)
+    }
+
+    /// What [`Self::render`] draws into has this format where nothing else is said
+    /// ([`Self::offscreen`]): that of [`Self::set_output`].
     pub fn output_format(&self) -> wgpu::TextureFormat {
-        self.hdr.as_ref().map_or(self.format, |hdr| hdr.format)
+        self.extended_output().map_or(self.format, |hdr| hdr.format)
+    }
+
+    fn extended_output(&self) -> Option<&HdrOutput> {
+        self.hdr.as_ref().filter(|_| self.extended)
     }
 
     /// A texture of `size` like the window's frames, to draw one that no window
@@ -122,10 +157,10 @@ impl UiRenderer {
         texture
     }
 
-    /// A pixel of a frame [`Self::render`] drew, in 8-bit sRGB as the UI's
+    /// A pixel of a frame [`Self::render`] drew [`Self::offscreen`], in 8-bit sRGB as the UI's
     /// colours are. What is brighter than white, or beyond sRGB, is cut off.
     pub fn color_of(&self, pixel: &[u8]) -> egui::Color32 {
-        let Some(hdr) = &self.hdr else {
+        let Some(hdr) = self.extended_output() else {
             let [a, g, b] = [pixel[0], pixel[1], pixel[2]];
             return match self.format.remove_srgb_suffix() {
                 wgpu::TextureFormat::Bgra8Unorm => egui::Color32::from_rgb(b, g, a),
@@ -136,7 +171,7 @@ impl UiRenderer {
             |i: usize| half::f16::from_le_bytes([pixel[2 * i], pixel[2 * i + 1]]).to_f32();
         let [r, g, b] = hdr
             .space
-            .to_linear_srgb([channel(0), channel(1), channel(2)]);
+            .to_linear_srgb([channel(0), channel(1), channel(2)].map(|c| c / self.white));
         egui::Rgba::from_rgb(r, g, b).into()
     }
 
@@ -206,6 +241,9 @@ impl UiRenderer {
         let registered: HashSet<egui::TextureId> =
             self.viewports.values().map(|(id, _)| *id).collect();
         self.hdr_textures.retain(|id, _| registered.contains(id));
+        if !self.extended && self.hdr_textures.is_empty() {
+            self.hdr = None;
+        }
         self.synced_generation = Some(generation);
     }
 
@@ -233,8 +271,8 @@ impl UiRenderer {
         }
     }
 
-    /// Renders `output` into `target` (`size_in_pixels` must match it) and
-    /// submits. `clear` is the background (gamma-space for non-sRGB targets).
+    /// Renders `output` into `target` (`size_in_pixels` must match it), whose format says
+    /// whether that window is in the extended range, and submits. `clear` is the background (gamma-space for non-sRGB targets).
     pub fn render(
         &mut self,
         gpu: &GpuContext,
@@ -259,12 +297,18 @@ impl UiRenderer {
         let mut encoder = device.create_command_encoder(&wgpu::CommandEncoderDescriptor {
             label: Some("bae.ui"),
         });
+        let format = target.texture().format();
+        let extended = (self.hdr.as_ref()).is_some_and(|hdr| hdr.format == format);
         // HDR: the viewers' float frames are drawn into the surface behind
-        // the UI, which they cut through.
+        // the UI, which they cut through; in a window that is not, into the UI.
         let hdr_meshes = match &self.hdr {
-            Some(hdr) if !self.hdr_textures.is_empty() => {
-                hdr.take_meshes(device, &mut paint_jobs, &self.hdr_textures, &screen)
-            }
+            Some(hdr) if !self.hdr_textures.is_empty() => hdr.take_meshes(
+                device,
+                &mut paint_jobs,
+                &self.hdr_textures,
+                &screen,
+                extended.then_some(self.white),
+            ),
             _ => Vec::new(),
         };
         let mut commands =
@@ -272,10 +316,10 @@ impl UiRenderer {
                 .update_buffers(device, queue, &mut encoder, &paint_jobs, &screen);
         // HDR: the UI goes to its own texture first.
         let ui_target = match &mut self.hdr {
-            Some(hdr) => hdr
+            Some(hdr) if extended => hdr
                 .ui_view(device, self.format, size_in_pixels, self.windows)
                 .clone(),
-            None => target.clone(),
+            _ => target.clone(),
         };
         {
             let mut pass = encoder
@@ -295,7 +339,11 @@ impl UiRenderer {
                 .forget_lifetime();
             self.renderer.render(&mut pass, &paint_jobs, &screen);
         }
-        if let Some(hdr) = &self.hdr {
+        if let Some(hdr) = &self.hdr
+            && extended
+        {
+            // (With what is submitted here: another window's is written after that.)
+            queue.write_buffer(&hdr.white, 0, &self.white.to_ne_bytes());
             hdr.compose(&mut encoder, target, &hdr_meshes, size_in_pixels);
         }
         commands.push(encoder.finish());
@@ -365,6 +413,8 @@ struct HdrOutput {
     format: wgpu::TextureFormat,
     pipeline: wgpu::RenderPipeline,
     layout: wgpu::BindGroupLayout,
+    /// [`UiRenderer::set_white`] of the frame being drawn.
+    white: wgpu::Buffer,
     /// The UI's textures, their sizes and the bind groups reading them: one
     /// per window size (floating panel windows draw with this renderer too),
     /// the last used last.
@@ -373,6 +423,8 @@ struct HdrOutput {
     show: wgpu::RenderPipeline,
     /// The same frame cutting through the UI by its alpha.
     cut: Arc<wgpu::RenderPipeline>,
+    /// The same frame drawn into the UI of a window that is not in the extended range.
+    plain: Arc<wgpu::RenderPipeline>,
     mesh_layout: wgpu::BindGroupLayout,
     sampler: wgpu::Sampler,
 }
@@ -391,16 +443,16 @@ struct HdrMesh {
 /// coordinate (four `f32`), egui's colour (premultiplied, four `u8`).
 const MESH_VERTEX: u64 = 20;
 
-/// In the egui pass: the UI under a viewer's float frame is multiplied by
-/// one minus the frame's alpha, so the frame drawn behind the UI shows
+/// In the egui pass, in place of a viewer's float frame. [`HdrOutput::cut`]: the UI under
+/// it is multiplied by one minus the frame's alpha, so the frame drawn behind the UI shows
 /// through as if it had been drawn there (overlays drawn after it stay on
-/// top).
-struct Cut {
+/// top). [`HdrOutput::plain`]: the frame itself.
+struct InUi {
     pipeline: Arc<wgpu::RenderPipeline>,
     mesh: Arc<HdrMesh>,
 }
 
-impl egui_wgpu::CallbackTrait for Cut {
+impl egui_wgpu::CallbackTrait for InUi {
     fn paint(
         &self,
         _info: egui::PaintCallbackInfo,
@@ -416,7 +468,9 @@ impl egui_wgpu::CallbackTrait for Cut {
 }
 
 const MESH_SHADER: &str = r"
-struct Screen { size: vec2<f32>, _pad: vec2<f32> }
+override display_p3: bool = false;
+
+struct Screen { size: vec2<f32>, white: f32, _pad: f32 }
 @group(0) @binding(0) var frame: texture_2d<f32>;
 @group(0) @binding(1) var frame_sampler: sampler;
 @group(0) @binding(2) var<uniform> screen: Screen;
@@ -437,10 +491,15 @@ fn vs(@location(0) pos: vec2<f32>, @location(1) uv: vec2<f32>, @location(2) colo
 }
 
 // Into the surface: the frame (premultiplied, the window's space) tinted
-// by egui's colour.
+// by egui's colour, its 1 as bright as white is there. Where it is not opaque the UI is over
+// it and leaves as much of it as its alpha says: its colour alone goes here.
 @fragment
 fn fs_show(in: Out) -> @location(0) vec4<f32> {
-    return textureSample(frame, frame_sampler, in.uv) * in.color;
+    let c = textureSample(frame, frame_sampler, in.uv) * in.color;
+    if (c.a <= 0.0) {
+        return vec4<f32>(0.0);
+    }
+    return vec4<f32>(c.rgb / c.a * screen.white, 1.0);
 }
 
 // Into the UI: only the coverage (the blend multiplies by 1 - alpha).
@@ -448,10 +507,35 @@ fn fs_show(in: Out) -> @location(0) vec4<f32> {
 fn fs_cut(in: Out) -> @location(0) vec4<f32> {
     return vec4<f32>(0.0, 0.0, 0.0, textureSample(frame, frame_sampler, in.uv).a * in.color.a);
 }
+
+// Into the UI: the frame in 8 bits, sRGB-encoded, what is brighter than white cut off.
+@fragment
+fn fs_plain(in: Out) -> @location(0) vec4<f32> {
+    let c = textureSample(frame, frame_sampler, in.uv);
+    if (c.a <= 0.0) {
+        return vec4<f32>(0.0);
+    }
+    var rgb = c.rgb / c.a;
+    if (display_p3) {
+        // sRGB-encoded Display P3 to linear BT.709.
+        let e = clamp(rgb, vec3<f32>(0.0), vec3<f32>(8.0));
+        let linear = select(pow((e + 0.055) / 1.055, vec3<f32>(2.4)), e / 12.92, e <= vec3<f32>(0.04045));
+        let from_p3 = mat3x3<f32>(
+            vec3<f32>(1.2249, -0.0420, -0.0197),
+            vec3<f32>(-0.2247, 1.0419, -0.0786),
+            vec3<f32>(0.0, 0.0, 1.0979),
+        );
+        rgb = from_p3 * linear;
+    }
+    rgb = clamp(rgb, vec3<f32>(0.0), vec3<f32>(1.0));
+    rgb = select(1.055 * pow(rgb, vec3<f32>(1.0 / 2.4)) - 0.055, rgb * 12.92, rgb <= vec3<f32>(0.0031308));
+    return vec4<f32>(rgb * c.a, c.a) * in.color;
+}
 ";
 
 const HDR_SHADER: &str = r"
 @group(0) @binding(0) var ui: texture_2d<f32>;
+@group(0) @binding(1) var<uniform> white: vec4<f32>;
 
 override display_p3: bool = false;
 
@@ -486,7 +570,7 @@ fn fs(@builtin(position) p: vec4<f32>) -> @location(0) vec4<f32> {
         );
         rgb = encode(to_p3 * rgb);
     }
-    return vec4<f32>(rgb * c.a, c.a);
+    return vec4<f32>(rgb * c.a * white.x, c.a);
 }
 ";
 
@@ -504,16 +588,34 @@ impl HdrOutput {
         });
         let layout = device.create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor {
             label: Some("bae.ui.hdr"),
-            entries: &[wgpu::BindGroupLayoutEntry {
-                binding: 0,
-                visibility: wgpu::ShaderStages::FRAGMENT,
-                ty: wgpu::BindingType::Texture {
-                    sample_type: wgpu::TextureSampleType::Float { filterable: false },
-                    view_dimension: wgpu::TextureViewDimension::D2,
-                    multisampled: false,
+            entries: &[
+                wgpu::BindGroupLayoutEntry {
+                    binding: 0,
+                    visibility: wgpu::ShaderStages::FRAGMENT,
+                    ty: wgpu::BindingType::Texture {
+                        sample_type: wgpu::TextureSampleType::Float { filterable: false },
+                        view_dimension: wgpu::TextureViewDimension::D2,
+                        multisampled: false,
+                    },
+                    count: None,
                 },
-                count: None,
-            }],
+                wgpu::BindGroupLayoutEntry {
+                    binding: 1,
+                    visibility: wgpu::ShaderStages::FRAGMENT,
+                    ty: wgpu::BindingType::Buffer {
+                        ty: wgpu::BufferBindingType::Uniform,
+                        has_dynamic_offset: false,
+                        min_binding_size: None,
+                    },
+                    count: None,
+                },
+            ],
+        });
+        let white = device.create_buffer(&wgpu::BufferDescriptor {
+            label: Some("bae.ui.hdr.white"),
+            size: 16,
+            usage: wgpu::BufferUsages::UNIFORM | wgpu::BufferUsages::COPY_DST,
+            mapped_at_creation: false,
         });
         let pipeline_layout = device.create_pipeline_layout(&wgpu::PipelineLayoutDescriptor {
             label: Some("bae.ui.hdr"),
@@ -576,7 +678,7 @@ impl HdrOutput {
                 },
                 wgpu::BindGroupLayoutEntry {
                     binding: 2,
-                    visibility: wgpu::ShaderStages::VERTEX,
+                    visibility: wgpu::ShaderStages::VERTEX_FRAGMENT,
                     ty: wgpu::BindingType::Buffer {
                         ty: wgpu::BufferBindingType::Uniform,
                         has_dynamic_offset: false,
@@ -592,7 +694,7 @@ impl HdrOutput {
             immediate_size: 0,
         });
         let attributes = wgpu::vertex_attr_array![0 => Float32x2, 1 => Float32x2, 2 => Unorm8x4];
-        let mesh_pipeline = |entry: &str, format, blend| {
+        let mesh_pipeline = |entry: &str, format, blend, constants: &[(&str, f64)]| {
             device.create_render_pipeline(&wgpu::RenderPipelineDescriptor {
                 label: Some("bae.ui.hdr.mesh"),
                 layout: Some(&mesh_pipeline_layout),
@@ -609,7 +711,10 @@ impl HdrOutput {
                 fragment: Some(wgpu::FragmentState {
                     module: &mesh_module,
                     entry_point: Some(entry),
-                    compilation_options: Default::default(),
+                    compilation_options: wgpu::PipelineCompilationOptions {
+                        constants,
+                        ..Default::default()
+                    },
                     targets: &[Some(wgpu::ColorTargetState {
                         format,
                         blend: Some(blend),
@@ -627,7 +732,14 @@ impl HdrOutput {
             "fs_show",
             format,
             wgpu::BlendState::PREMULTIPLIED_ALPHA_BLENDING,
+            &[],
         );
+        let plain = Arc::new(mesh_pipeline(
+            "fs_plain",
+            ui_format,
+            wgpu::BlendState::PREMULTIPLIED_ALPHA_BLENDING,
+            &constants,
+        ));
         // dst × (1 − src alpha), colour and alpha alike.
         let out = wgpu::BlendComponent {
             src_factor: wgpu::BlendFactor::Zero,
@@ -641,6 +753,7 @@ impl HdrOutput {
                 color: out,
                 alpha: out,
             },
+            &[],
         ));
         let sampler = device.create_sampler(&wgpu::SamplerDescriptor {
             label: Some("bae.ui.hdr.mesh"),
@@ -653,25 +766,29 @@ impl HdrOutput {
             format,
             pipeline,
             layout,
+            white,
             ui: Vec::new(),
             show,
             cut,
+            plain,
             mesh_layout,
             sampler,
         }
     }
 
     /// Takes the meshes drawing a viewer's float frame out of `jobs` (egui
-    /// would draw them as 8-bit pictures), leaving a [`Cut`] each in their
-    /// place; returns them for [`Self::compose`].
+    /// would draw them as 8-bit pictures), leaving an [`InUi`] each in their
+    /// place; returns them for [`Self::compose`]. `white`: [`UiRenderer::set_white`], `None`
+    /// where the window is not in the extended range and nothing is composed.
     fn take_meshes(
         &self,
         device: &wgpu::Device,
         jobs: &mut [egui::ClippedPrimitive],
         textures: &HashMap<egui::TextureId, wgpu::TextureView>,
         screen: &egui_wgpu::ScreenDescriptor,
+        white: Option<f32>,
     ) -> Vec<Arc<HdrMesh>> {
-        use wgpu::util::DeviceExt;
+        use bae_gpu::BufferInit as _;
         let ppp = screen.pixels_per_point;
         let [w, h] = screen.size_in_pixels;
         let mut screen_uniform = None;
@@ -692,9 +809,9 @@ impl HdrOutput {
             }
             let indices: Vec<u8> = mesh.indices.iter().flat_map(|i| i.to_ne_bytes()).collect();
             let uniform = screen_uniform.get_or_insert_with(|| {
-                device.create_buffer_init(&wgpu::util::BufferInitDescriptor {
+                device.buffer_init(&wgpu::util::BufferInitDescriptor {
                     label: Some("bae.ui.hdr.screen"),
-                    contents: &[w as f32, h as f32, 0.0, 0.0]
+                    contents: &[w as f32, h as f32, white.unwrap_or(1.0), 0.0]
                         .iter()
                         .flat_map(|f| f.to_ne_bytes())
                         .collect::<Vec<u8>>(),
@@ -724,12 +841,12 @@ impl HdrOutput {
             let (x0, y0) = (px(clip.min.x, w), px(clip.min.y, h));
             let (x1, y1) = (px(clip.max.x, w), px(clip.max.y, h));
             let hdr = Arc::new(HdrMesh {
-                vertices: device.create_buffer_init(&wgpu::util::BufferInitDescriptor {
+                vertices: device.buffer_init(&wgpu::util::BufferInitDescriptor {
                     label: Some("bae.ui.hdr.mesh"),
                     contents: &vertices,
                     usage: wgpu::BufferUsages::VERTEX,
                 }),
-                indices: device.create_buffer_init(&wgpu::util::BufferInitDescriptor {
+                indices: device.buffer_init(&wgpu::util::BufferInitDescriptor {
                     label: Some("bae.ui.hdr.mesh"),
                     contents: &indices,
                     usage: wgpu::BufferUsages::INDEX,
@@ -745,8 +862,11 @@ impl HdrOutput {
             job.primitive =
                 egui::epaint::Primitive::Callback(egui_wgpu::Callback::new_paint_callback(
                     whole,
-                    Cut {
-                        pipeline: self.cut.clone(),
+                    InUi {
+                        pipeline: match white {
+                            Some(_) => self.cut.clone(),
+                            None => self.plain.clone(),
+                        },
                         mesh: hdr.clone(),
                     },
                 ));
@@ -786,10 +906,16 @@ impl HdrOutput {
             let group = device.create_bind_group(&wgpu::BindGroupDescriptor {
                 label: Some("bae.ui.hdr"),
                 layout: &self.layout,
-                entries: &[wgpu::BindGroupEntry {
-                    binding: 0,
-                    resource: wgpu::BindingResource::TextureView(&view),
-                }],
+                entries: &[
+                    wgpu::BindGroupEntry {
+                        binding: 0,
+                        resource: wgpu::BindingResource::TextureView(&view),
+                    },
+                    wgpu::BindGroupEntry {
+                        binding: 1,
+                        resource: self.white.as_entire_binding(),
+                    },
+                ],
             });
             self.ui.push((view, size, group));
             while self.ui.len() > keep {
@@ -1063,17 +1189,12 @@ mod tests {
         assert_eq!(last.unwrap(), renderer.offscreen(&gpu, [8, 4]));
     }
 
-    /// A viewer's float frame in HDR: drawn into the surface with its own
-    /// values (a super-white stays at 2), the UI (the comp background around
-    /// it) as in SDR, and an overlay drawn after the frame stays on top.
-    #[test]
-    fn hdr_frames_show_through_the_ui() {
-        let Some(gpu) = bae_gpu::testing::shared_context() else {
-            return;
-        };
-        let device = gpu.device();
-        // A 4 × 4 frame of premultiplied (2, 2, 2, 1): halves 0x4000, 0x3c00.
-        let frame = device.create_texture(&wgpu::TextureDescriptor {
+    /// A viewer showing a 4 × 4 float frame of `texel` (halves: 0x4000 is 2, 0x3c00 1).
+    fn viewer_showing(
+        texel: [u16; 4],
+        gpu: &GpuContext,
+    ) -> (ViewportTextureRegistry, ViewportTextureId) {
+        let frame = gpu.device().create_texture(&wgpu::TextureDescriptor {
             label: Some("test frame"),
             size: wgpu::Extent3d {
                 width: 4,
@@ -1087,7 +1208,6 @@ mod tests {
             usage: wgpu::TextureUsages::TEXTURE_BINDING | wgpu::TextureUsages::COPY_DST,
             view_formats: &[],
         });
-        let texel = [0x4000u16, 0x4000, 0x4000, 0x3c00];
         let bytes: Vec<u8> = (0..16)
             .flat_map(|_| texel.iter().flat_map(|h| h.to_le_bytes()))
             .collect();
@@ -1112,15 +1232,12 @@ mod tests {
                 wgpu::FilterMode::Nearest,
             )
             .unwrap();
-        let mut renderer = UiRenderer::new(&gpu, wgpu::TextureFormat::Bgra8Unorm);
-        renderer.set_output(
-            &gpu,
-            wgpu::TextureFormat::Rgba16Float,
-            wgpu::SurfaceColorSpace::ExtendedSrgbLinear,
-        );
-        renderer.sync_viewports(&gpu, &registry);
-        let handle = registry.snapshot()[0].display_handle.expect("registered");
-        let target = device.create_texture(&wgpu::TextureDescriptor {
+        (registry, id)
+    }
+
+    /// What an 8 × 8 window's surface gives to draw in.
+    fn window(gpu: &GpuContext, format: wgpu::TextureFormat) -> wgpu::Texture {
+        gpu.device().create_texture(&wgpu::TextureDescriptor {
             label: Some("test surface"),
             size: wgpu::Extent3d {
                 width: 8,
@@ -1130,18 +1247,18 @@ mod tests {
             mip_level_count: 1,
             sample_count: 1,
             dimension: wgpu::TextureDimension::D2,
-            format: wgpu::TextureFormat::Rgba16Float,
+            format,
             usage: wgpu::TextureUsages::RENDER_ATTACHMENT | wgpu::TextureUsages::COPY_SRC,
             view_formats: &[],
-        });
-        let ctx = egui::Context::default();
-        let first = ctx.run_ui(egui::RawInput::default(), |_| {});
+        })
+    }
+
+    /// The frame on the left half of such a window, then an overlay over its corner.
+    fn frame_and_overlay(handle: u64) -> Vec<egui::epaint::ClippedShape> {
         let rect = |x0: f32, y0: f32, x1: f32, y1: f32| {
             egui::Rect::from_min_max(egui::pos2(x0, y0), egui::pos2(x1, y1))
         };
-        let screen = rect(0.0, 0.0, 8.0, 8.0);
-        let shapes = vec![
-            // The frame on the left half, then an overlay over its corner.
+        [
             egui::Shape::image(
                 egui::TextureId::User(handle),
                 rect(0.0, 0.0, 4.0, 8.0),
@@ -1152,36 +1269,151 @@ mod tests {
         ]
         .into_iter()
         .map(|shape| egui::epaint::ClippedShape {
-            clip_rect: screen,
+            clip_rect: rect(0.0, 0.0, 8.0, 8.0),
             shape,
         })
-        .collect();
-        renderer.render(
-            &gpu,
-            &ctx,
-            UiOutput {
-                shapes,
-                textures_delta: first.textures_delta,
-                pixels_per_point: 1.0,
-            },
-            &target.create_view(&Default::default()),
-            [8, 8],
-            egui::Color32::from_gray(128),
-        );
-        let image = bae_gpu::transfer::read_texture(&gpu, &target).unwrap();
-        let px = |x, y| {
-            let p = image.pixel(x, y);
-            [0, 1, 2, 3].map(|i| half(u16::from_le_bytes([p[2 * i], p[2 * i + 1]])))
+        .collect()
+    }
+
+    /// A viewer's float frame in HDR: drawn into the surface with its own
+    /// values (a super-white stays at 2), the UI (the comp background around
+    /// it) as in SDR, and an overlay drawn after the frame stays on top.
+    #[test]
+    fn hdr_frames_show_through_the_ui() {
+        let Some(gpu) = bae_gpu::testing::shared_context() else {
+            return;
         };
-        let [r, g, _, a] = px(3, 5);
-        assert!(
-            (r - 2.0).abs() < 0.01 && (g - 2.0).abs() < 0.01 && a == 1.0,
-            "frame {r} {g} {a}"
+        let (registry, _) = viewer_showing([0x4000, 0x4000, 0x4000, 0x3c00], &gpu);
+        let mut renderer = UiRenderer::new(&gpu, wgpu::TextureFormat::Bgra8Unorm);
+        renderer.set_output(
+            &gpu,
+            wgpu::TextureFormat::Rgba16Float,
+            wgpu::SurfaceColorSpace::ExtendedSrgbLinear,
         );
-        let grey = (((128.0 / 255.0) + 0.055) / 1.055f32).powf(2.4);
-        let [r, ..] = px(6, 5);
-        assert!((r - grey).abs() < 0.003, "background {r}");
-        let [r, g, ..] = px(1, 1);
-        assert!((r - 1.0).abs() < 0.003 && g < 0.003, "overlay {r} {g}");
+        renderer.sync_viewports(&gpu, &registry);
+        let handle = registry.snapshot()[0].display_handle.expect("registered");
+        let target = window(&gpu, wgpu::TextureFormat::Rgba16Float);
+        let ctx = egui::Context::default();
+        let first = ctx.run_ui(egui::RawInput::default(), |_| {});
+        let shapes = frame_and_overlay(handle);
+        // White is 1, or brighter where Windows counts in nits: all of it goes along.
+        let mut textures = Some(first.textures_delta);
+        for white in [1.0, 2.5] {
+            renderer.set_white(white);
+            renderer.render(
+                &gpu,
+                &ctx,
+                UiOutput {
+                    shapes: Vec::clone(&shapes),
+                    textures_delta: textures.take().unwrap_or_default(),
+                    pixels_per_point: 1.0,
+                },
+                &target.create_view(&Default::default()),
+                [8, 8],
+                egui::Color32::from_gray(128),
+            );
+            let image = bae_gpu::transfer::read_texture(&gpu, &target).unwrap();
+            let px = |x, y| {
+                let p = image.pixel(x, y);
+                let [r, g, b, a] =
+                    [0, 1, 2, 3].map(|i| half(u16::from_le_bytes([p[2 * i], p[2 * i + 1]])));
+                [r / white, g / white, b / white, a]
+            };
+            let [r, g, _, a] = px(3, 5);
+            assert!(
+                (r - 2.0).abs() < 0.01 && (g - 2.0).abs() < 0.01 && a == 1.0,
+                "frame {r} {g} {a}"
+            );
+            let grey = (((128.0 / 255.0) + 0.055) / 1.055f32).powf(2.4);
+            let [r, ..] = px(6, 5);
+            assert!((r - grey).abs() < 0.003, "background {r}");
+            let [r, g, ..] = px(1, 1);
+            assert!((r - 1.0).abs() < 0.003 && g < 0.003, "overlay {r} {g}");
+            // The eyedropper's picture of it has the UI's colours.
+            let picked = renderer.color_of(image.pixel(6, 5)).to_array();
+            assert!(picked[0].abs_diff(128) <= 1, "{picked:?}");
+        }
+    }
+
+    /// Windows on two displays, one in HDR and one not: each is drawn in its own format, the
+    /// viewer's float frame in both. HDR goes off, on that display too: the viewer has only
+    /// that float frame until it made another, and it looks the same all the while.
+    #[test]
+    fn a_window_that_is_not_in_hdr_shows_float_frames_too() {
+        use wgpu::SurfaceColorSpace as S;
+        use wgpu::TextureFormat as F;
+        let Some(gpu) = bae_gpu::testing::shared_context() else {
+            return;
+        };
+        // Premultiplied (0.25, 1, 0.107, 0.5): half as bright as white, twice, 0.214.
+        let texel = [0x3400, 0x3c00, 0x2edb, 0x3800];
+        let mut renderer = UiRenderer::new(&gpu, F::Bgra8Unorm);
+        let ctx = egui::Context::default();
+        let mut first = Some(ctx.run_ui(egui::RawInput::default(), |_| {}).textures_delta);
+        for space in [S::ExtendedSrgbLinear, S::ExtendedDisplayP3] {
+            let (registry, viewer) = viewer_showing(texel, &gpu);
+            renderer.set_output(&gpu, F::Rgba16Float, space);
+            renderer.sync_viewports(&gpu, &registry);
+            let handle = registry.snapshot()[0].display_handle.expect("registered");
+            let shapes = frame_and_overlay(handle);
+            let mut draw = |renderer: &mut UiRenderer, format| {
+                assert!(renderer.draws(format));
+                let target = window(&gpu, format);
+                let output = UiOutput {
+                    shapes: shapes.clone(),
+                    textures_delta: first.take().unwrap_or_default(),
+                    pixels_per_point: 1.0,
+                };
+                let view = target.create_view(&Default::default());
+                renderer.render(&gpu, &ctx, output, &view, [8, 8], egui::Color32::BLACK);
+                bae_gpu::transfer::read_texture(&gpu, &target).unwrap()
+            };
+            let hdr = draw(&mut renderer, F::Rgba16Float);
+            let green = |x, y| {
+                let p = hdr.pixel(x, y);
+                half(u16::from_le_bytes([p[2], p[3]]))
+            };
+            assert!((green(3, 5) - 1.0).abs() < 0.01, "{}", green(3, 5));
+            let both = draw(&mut renderer, F::Bgra8Unorm);
+            // HDR is off everywhere.
+            renderer.set_output(&gpu, F::Bgra8Unorm, S::Auto);
+            assert_eq!(renderer.output_format(), F::Bgra8Unorm);
+            let after = draw(&mut renderer, F::Bgra8Unorm);
+            for image in [&both, &after] {
+                let p = image.pixel(3, 5);
+                let [b, g, r] = [p[0], p[1], p[2]];
+                // Over black: the encoded colour, half of it.
+                let expected = match space {
+                    S::ExtendedSrgbLinear => [188 / 2, 255 / 2, 127 / 2],
+                    // (In Display P3 such a green is beyond sRGB's: only green is left.)
+                    _ => [0, 255 / 2, 0],
+                };
+                for (a, b) in [r, g, b].into_iter().zip(expected) {
+                    let close = u8::abs_diff(a, b) <= 2;
+                    assert!(close, "{space:?}: {r} {g} {b}, not {expected:?}");
+                }
+                let p = image.pixel(1, 1);
+                assert_eq!([p[2], p[1]], [255, 0], "the overlay");
+                assert_eq!(image.pixel(6, 5)[..3], [0, 0, 0], "beside the frame");
+            }
+            // The viewer has made one in 8 bits: nothing of HDR is left.
+            let eight = gpu.device().create_texture(&wgpu::TextureDescriptor {
+                label: Some("test frame"),
+                size: window(&gpu, F::Rgba8Unorm).size(),
+                mip_level_count: 1,
+                sample_count: 1,
+                dimension: wgpu::TextureDimension::D2,
+                format: F::Rgba8Unorm,
+                usage: wgpu::TextureUsages::TEXTURE_BINDING,
+                view_formats: &[],
+            });
+            let eight = eight.create_view(&Default::default());
+            let nearest = wgpu::FilterMode::Nearest;
+            registry
+                .publish_view(viewer, eight, [8, 8], F::Rgba8Unorm, nearest)
+                .unwrap();
+            renderer.sync_viewports(&gpu, &registry);
+            assert!(renderer.hdr.is_none());
+        }
     }
 }

@@ -177,7 +177,7 @@ pub fn sign(modulus: &[u8], private: &[u8], hash: Hash, digest: &[u8]) -> Vec<u8
 
 /// `base ^ exponent mod modulus`, big-endian, `modulus.len()` bytes; `None`
 /// when `base` is not below an odd `modulus`.
-fn pow_mod(base: &[u8], exponent: &[u8], modulus: &[u8]) -> Option<Vec<u8>> {
+pub(crate) fn pow_mod(base: &[u8], exponent: &[u8], modulus: &[u8]) -> Option<Vec<u8>> {
     let m = Modulus::new(limbs(modulus))?;
     let base = limbs(base);
     if base.len() > m.n.len() {

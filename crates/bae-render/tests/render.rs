@@ -1187,8 +1187,10 @@ fn float_arithmetic_preserves_hdr_and_negative_values() {
         let got = bae_render::testing::read_pixels(&gpu, &image).unwrap()[0];
         let want = blend_reference::pixel(mode, s, 1., b, req.depth, 0.);
         for i in 0..4 {
+            // (0.75 divided by next to nothing is 412317, where floats are 0.03 apart.)
+            let near = (want[i].abs() * 1e-6).max(0.001);
             assert!(
-                (got[i] - want[i]).abs() < 0.001,
+                (got[i] - want[i]).abs() < near,
                 "{mode}: {got:?} vs {want:?}"
             );
         }
@@ -1375,6 +1377,75 @@ fn missing_and_unreadable_footage_draws_colour_bars() {
         // The item's size, not the comp's.
         assert_eq!(img.px(75, 10)[3], 0);
         assert_eq!(img.px(10, 38)[3], 0);
+    }
+}
+
+/// The GPU works the bars out: each pixel is the one of `color_bars`, whatever part of them
+/// shows, with the item's name over them. Nothing as large as the item is kept.
+#[test]
+fn colour_bars_are_worked_out_for_what_shows() {
+    use bae_render::bars::{ColorBars, Label, color_bars};
+    use bae_render::{CustomContent, LayerSource, RenderError, SourceProvider, WorkFormat};
+    let Some(gpu) = gpu() else { return };
+    struct Named([u32; 2], Label);
+    impl SourceProvider for Named {
+        fn id(&self) -> &str {
+            "test.bars"
+        }
+        fn source(&self, _: &CustomContent) -> Result<Arc<dyn LayerSource>, RenderError> {
+            Ok(Arc::new(ColorBars::new(self.0, Some(self.1.clone()))))
+        }
+    }
+    let name = Label {
+        size: [37, 21],
+        coverage: (0..37 * 21).map(|i| (i * 7 % 256) as u8).collect(),
+    };
+    let shown = [160, 90];
+    for size in [[640, 360], [1921, 1083], [161, 97], [5000, 2813]] {
+        let bars = color_bars(size, Some(&name));
+        let mut r = Renderer::new(gpu.clone());
+        let provider = Named(size, name.clone());
+        r.providers_mut().register(Arc::new(provider));
+        let far = [size[0] - shown[0], size[1] - shown[1]];
+        for (depth, format) in [
+            (BitDepth::Bpc8, WorkFormat::Rgba16Float),
+            (BitDepth::Float32, WorkFormat::Rgba32Float),
+        ] {
+            for from in [[0, 0], [far[0] / 2, far[1] * 3 / 4], far] {
+                let mut comp = RenderComp::new(p("/comps/main"), shown[0], shown[1]);
+                let content = CustomContent {
+                    provider: "test.bars".into(),
+                    prim: p("/assets/clip"),
+                    size: Some(size),
+                    hash: 1,
+                    data: Arc::new(()),
+                };
+                let layer = p("/comps/main/layers/clip");
+                let mut layer = RenderLayer::new(layer, LayerContent::Custom(content));
+                layer.transform = DAffine2::from_translation(-DVec2::from(from.map(f64::from)));
+                comp.layers.push(layer);
+                let request = RenderRequest {
+                    depth,
+                    format,
+                    ..RenderRequest::full()
+                };
+                let img = render(&mut r, &comp, &request, OutputAlpha::Straight);
+                for y in 0..shown[1] {
+                    for x in 0..shown[0] {
+                        let of = bars[((y + from[1]) * size[0] + x + from[0]) as usize];
+                        assert_eq!(
+                            img.px(x, y),
+                            of,
+                            "{size:?} {depth:?} from {from:?}: {x}, {y}"
+                        );
+                    }
+                }
+            }
+        }
+        // (Any source of up to 2048 × 2048 is drawn whole.)
+        let bytes = r.pool_stats().bytes;
+        let large = size[0] * size[1] > 2048 * 2048;
+        assert!(!large || bytes < 16 << 20, "{size:?}: {bytes} bytes");
     }
 }
 

@@ -8,9 +8,12 @@ license.workspace = true
 repository.workspace = true
 publish.workspace = true
 default-run = "bae"
+# (src/ is the crate bae-shell's: crates/bae-shell.)
+autobins = false
 
-# Not in src/: that folder moved to crates/bae-shell as a whole, and git only sees
-# this (and moves what `dev` adds to it along) while nothing is left there.
+[features]
+profile-sync = ["bae-shell/profile-sync"]
+
 [[bin]]
 name = "bae"
 path = "main.rs"

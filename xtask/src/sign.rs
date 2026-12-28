@@ -1,5 +1,5 @@
-//! `cargo xtask update-key` and `cargo xtask sign`: the signatures BAE checks before it
-//! installs a package by itself (`crates/bae-update`).
+//! `cargo xtask update-key`, `cargo xtask sign` and `cargo xtask verify`: the signatures BAE
+//! checks before it installs a package by itself (`crates/bae-update`).
 //!
 //! The private key is a file outside the repository, readable by its owner only. It is never
 //! printed, and nothing here copies it.
@@ -22,6 +22,7 @@ const KEYS: &str = include_str!("../../crates/bae-update/src/keys.rs");
 const USAGE: &str = "\
 Usage: cargo xtask update-key [--key <file>]
        cargo xtask sign <package>... [--from <packages>]... [--key <file>]
+       cargo xtask verify <package>...
 
 update-key  makes the key that signs BAE's packages, and prints the public half for
             crates/bae-update/src/keys.rs; of a key that is there it only prints that
@@ -32,8 +33,11 @@ sign        writes <package>.sig beside each package, to be uploaded with it. Th
             small package is made (BAE-0.2.8-from-0.2.7-x86_64-windows.zip), tried and signed,
             too. Upload all of them. The last three versions are enough: older ones take the
             whole package by themselves
+verify      looks at <package>.sig beside each package as BAE does, with the keys BAE has: it is
+            there, it holds, and it is of this very package. Says of each one that fails why. It
+            does not need the private key
 
-The key is ~/.config/bae-release/ed25519 unless --key names another file.
+The private key is ~/.config/bae-release/ed25519 unless --key names another file.
 ";
 
 struct Arguments {
@@ -190,6 +194,67 @@ fn sign_known(args: Vec<String>, known: &str) -> Result<()> {
     Ok(())
 }
 
+/// Before packages are uploaded, and after: BAE would install each of them.
+pub fn verify(args: Vec<String>) -> Result<()> {
+    verify_known(args, &known_keys(KEYS))
+}
+
+/// [`verify`], `known` being the keys that BAE has.
+fn verify_known(args: Vec<String>, known: &[[u8; 32]]) -> Result<()> {
+    if args.iter().any(|arg| arg == "-h" || arg == "--help") {
+        print!("{USAGE}");
+        return Ok(());
+    }
+    ensure!(
+        !args.is_empty() && !args.iter().any(|arg| arg.starts_with('-')),
+        "{USAGE}"
+    );
+    let mut bad = Vec::new();
+    for package in args.iter().map(Path::new) {
+        match holds(package, known) {
+            Ok(statement) => println!("{}: signed, {} bytes", statement.file, statement.size),
+            Err(why) => bad.push(format!("{}: {why:#}", package.display())),
+        }
+    }
+    ensure!(
+        bad.is_empty(),
+        "BAE would not install these:\n{}",
+        bad.join("\n")
+    );
+    Ok(())
+}
+
+/// The keys in the text of `keys.rs`: whatever is 64 hexadecimal digits in quotes.
+fn known_keys(text: &str) -> Vec<[u8; 32]> {
+    text.split('"')
+        .filter_map(|word| from_hex(word)?.try_into().ok())
+        .collect()
+}
+
+/// What BAE asks of a package before it installs it.
+fn holds(package: &Path, known: &[[u8; 32]]) -> Result<Statement> {
+    let file = package
+        .file_name()
+        .and_then(|n| n.to_str())
+        .context("a package without a name")?;
+    let (product, version) = named(file).context("its name does not say which version it is")?;
+    let signed = fs::read_to_string(package.with_file_name(format!("{file}.sig")))
+        .with_context(|| format!("cannot read {file}.sig"))?;
+    let statement = Statement::read(&signed, known)
+        .context("its signature does not hold with the keys BAE has")?;
+    let of = (&*statement.product, &*statement.version, &*statement.file);
+    ensure!(
+        of == (&*product, &*version, file),
+        "its signature is of another package, {}",
+        statement.file
+    );
+    ensure!(
+        statement.is_of(package)?,
+        "it is not the file that was signed"
+    );
+    Ok(statement)
+}
+
 /// `BAE-CLI` and `0.2.7` of `BAE-CLI-0.2.7-windows-x64.zip`.
 pub fn named(file: &str) -> Option<(String, String)> {
     let mut at = 0;
@@ -254,5 +319,61 @@ mod tests {
                 .to_string()
                 .contains("others can read")
         );
+    }
+
+    /// Each way a package can be wrong is said, with its name; the good one is not.
+    #[test]
+    fn what_bae_would_not_install_is_said() {
+        let folder = tempfile::tempdir().unwrap();
+        let (seed, other) = ([7; 32], [8; 32]);
+        let known = known_keys(&format!("// \"no\"\n\"{}\",", to_hex(&public_key(seed))));
+        assert_eq!(known, [public_key(seed)]);
+        let packed = |file: &str, says: &str, key: Option<[u8; 32]>| {
+            let package = folder.path().join(file);
+            fs::write(&package, file).unwrap();
+            let (size, sha256) = measure(&package).unwrap();
+            let (product, version) = named(says).unwrap();
+            let file = says.to_owned();
+            let statement = Statement {
+                product,
+                version,
+                file,
+                size,
+                sha256,
+            };
+            if let Some(key) = key {
+                fs::write(format!("{}.sig", package.display()), statement.sign(key)).unwrap();
+            }
+            package.to_str().unwrap().to_owned()
+        };
+        let whole = "BAE-0.2.8-x86_64-windows.zip";
+        let small = "BAE-0.2.8-from-0.2.7-x86_64-windows.zip";
+        let good = [
+            packed(whole, whole, Some(seed)),
+            packed(small, small, Some(seed)),
+        ];
+        verify_known(good.to_vec(), &known).unwrap();
+
+        let unsigned = packed("BAE-0.2.1-x.zip", "BAE-0.2.1-x.zip", None);
+        let strange = packed("BAE-0.2.2-x.zip", "BAE-0.2.2-x.zip", Some(other));
+        let renamed = packed("BAE-0.2.3-x.zip", "BAE-0.2.2-x.zip", Some(seed));
+        let changed = packed("BAE-0.2.4-x.zip", "BAE-0.2.4-x.zip", Some(seed));
+        // (One byte, and as long as before.)
+        fs::write(&changed, "BAE-0.2.4-x.zib").unwrap();
+        let all = vec![good[0].clone(), unsigned, strange, renamed, changed];
+        let said = verify_known(all, &known).unwrap_err().to_string();
+        let lines: Vec<&str> = said.lines().skip(1).collect();
+        let whys = [
+            ("BAE-0.2.1-x.zip: ", "cannot read BAE-0.2.1-x.zip.sig"),
+            ("BAE-0.2.2-x.zip: ", "does not hold"),
+            ("BAE-0.2.3-x.zip: ", "of another package, BAE-0.2.2-x.zip"),
+            ("BAE-0.2.4-x.zip: ", "not the file that was signed"),
+        ];
+        assert_eq!(lines.len(), whys.len(), "{said}");
+        for (line, (package, why)) in lines.iter().zip(whys) {
+            assert!(line.contains(package) && line.contains(why), "{line}");
+        }
+        assert!(verify_known(Vec::new(), &known).is_err());
+        assert!(!known_keys(KEYS).is_empty());
     }
 }

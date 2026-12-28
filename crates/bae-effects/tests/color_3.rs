@@ -39,7 +39,7 @@ fn embedded_luts_use_the_same_transform_as_bae_color() {
                 &gpu,
                 Rgba32Float,
                 builtin(identity),
-                vec![(1, Value::Bytes(bytes.clone()))],
+                vec![(1, Value::Bytes(bytes.clone().into()))],
                 &input,
                 rect,
                 1.,
@@ -70,8 +70,8 @@ fn lumetri_input_and_creative_look_use_straight_color_in_order() {
     let params = vec![
         (127, Value::Int(2)),
         (25, Value::Int(2)),
-        (125, Value::Bytes(first.clone())),
-        (126, Value::Bytes(look.clone())),
+        (125, Value::Bytes(first.clone().into())),
+        (126, Value::Bytes(look.clone().into())),
         (26, Value::Float(35.)),
     ];
     let got = run(
@@ -98,9 +98,9 @@ fn lumetri_input_and_creative_look_use_straight_color_in_order() {
             builtin("ADBE Lumetri"),
             vec![
                 (128, Value::Int(choice)),
-                (126, Value::Bytes(look.clone())),
+                (126, Value::Bytes(look.clone().into())),
                 (5, Value::Int(1)),
-                (125, Value::Bytes(first.clone())),
+                (125, Value::Bytes(first.clone().into())),
             ],
             &input,
             rect,
@@ -556,7 +556,10 @@ fn wheel_uses_custom_stops_and_phase_wraps() {
             vec![
                 (2, Value::Int(2)),
                 (8, Value::Float(angle)),
-                (12, Value::Bytes(b"[[0,1,0,0,1],[0.5,0,0,1,1]]".to_vec())),
+                (
+                    12,
+                    Value::Bytes(b"[[0,1,0,0,1],[0.5,0,0,1,1]]".to_vec().into()),
+                ),
             ],
             &input,
             rect,
@@ -718,7 +721,7 @@ fn ocio_file_and_cdl_apply_embedded_grades_on_gpu() {
             &gpu,
             F32,
             builtin(name),
-            vec![(id, Value::Bytes(bytes))],
+            vec![(id, Value::Bytes(bytes.into()))],
             &pixels,
             rect,
             1.,

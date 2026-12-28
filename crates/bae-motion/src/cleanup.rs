@@ -5,6 +5,8 @@
 use bae_model::ColdSort as _;
 use std::collections::{HashMap, HashSet};
 
+use bae_model::art_layer::ArtLayer;
+use bae_model::psd::LayerImage;
 use bae_model::{Command, CommandError, PrimPath, PrimType, Stage, Transaction, Value};
 use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
@@ -148,6 +150,13 @@ fn identity(stage: &Stage, item: &PrimPath) -> Option<String> {
             "frame_rate",
             "pixel_aspect",
             "loop",
+            // Which of the file's layers it is.
+            LayerImage::KEY,
+            LayerImage::CANVAS,
+            ArtLayer::KEY,
+            ArtLayer::NAME,
+            ArtLayer::AREA,
+            ArtLayer::PAGE,
         ]
     };
     for a in attrs {

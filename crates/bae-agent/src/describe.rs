@@ -420,6 +420,28 @@ pub struct PrimGetParams {
     pub include_defaults: bool,
 }
 
+/// How much of the layer effect parameter `name` is set to the effect reads: which
+/// attribute says it, and what it says now. Nobody sees that attribute until it is set.
+fn layer_read(stage: &Stage, effect: &PrimView<'_>, name: &str, spec: &AttrSpec) -> Option<Json> {
+    use bae_model::effect::{LAYER_STAGES, layer_stage_id, param_attr, param_id};
+    let id = param_id(name).filter(|_| effect.is_a(&PrimType::EFFECT))?;
+    let layer = spec.value.as_ref()?.as_prim_ref()?;
+    if !stage.prim(layer)?.is_a(&PrimType::LAYER) {
+        return None;
+    }
+    let attr = param_attr(layer_stage_id(id));
+    let set = effect.value(&attr).and_then(Value::as_f64);
+    let set = set.map_or(1, |n| n.round() as i64);
+    let menu = (1..)
+        .zip(LAYER_STAGES)
+        .map(|(n, what)| format!("{n} {what}"));
+    Some(json!({
+        "attr": attr,
+        "value": Value::Int(set),
+        "choices": menu.collect::<Vec<_>>(),
+    }))
+}
+
 /// The `prim.get` result: type, references, every authored attribute with the
 /// sublayer it comes from (and which sublayers it overrides), and children.
 pub fn prim_json(stage: &Stage, params: &PrimGetParams) -> Result<Json, bae_model::ModelError> {
@@ -456,6 +478,9 @@ pub fn prim_json(stage: &Stage, params: &PrimGetParams) -> Result<Json, bae_mode
                 && let Some(def) = schema::attr_def(ty, name)
             {
                 obj.insert("value_type".into(), json!(def.value_type));
+            }
+            if let Some(read) = layer_read(stage, &view, name, spec) {
+                obj.insert("layer_source".into(), read);
             }
         }
         attrs.insert(name.to_owned(), entry);
@@ -785,6 +810,35 @@ mod tests {
         )
         .unwrap();
         assert_eq!(result["point_space"], "composition");
+    }
+
+    /// A layer parameter says how to choose what the effect reads of the layer.
+    #[test]
+    fn prim_get_tells_how_much_of_a_layer_an_effect_reads() {
+        let mut stage = stage();
+        let reg = CommandRegistry::with_builtins();
+        let user = AuthorId::new("user:test").unwrap();
+        let layer = "/comps/main/layers/title";
+        let fx = PrimPath::new(&format!("{layer}/twirl")).unwrap();
+        let mut run = |id: &str, p: Json| {
+            reg.execute(&mut stage, &user, id, p).unwrap();
+            let params = PrimGetParams {
+                path: fx.clone(),
+                checkpoint: None,
+                include_defaults: false,
+            };
+            prim_json(&stage, &params).unwrap()["attributes"].clone()
+        };
+        run("prim.create", json!({"path": fx, "prim_type": "Effect"}));
+        let to = Value::PrimRef(PrimPath::new(layer).unwrap());
+        let set = json!({"path": fx, "attr": "param:0005", "value": to});
+        let read = run("attr.set", set)["param:0005"]["layer_source"].clone();
+        assert_eq!(read["attr"], "param:65541");
+        assert_eq!(read["value"], json!(Value::Int(1)));
+        let set = json!({"path": fx, "attr": read["attr"], "value": Value::Int(3)});
+        let read = run("attr.set", set)["param:0005"]["layer_source"].clone();
+        assert_eq!(read["value"], json!(Value::Int(3)));
+        assert_eq!(read["choices"][2], "3 Effects & Masks");
     }
 
     #[test]

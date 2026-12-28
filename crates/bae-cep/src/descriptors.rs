@@ -106,6 +106,26 @@ impl Descriptors {
                 .set_len(args["length"].as_u64().ok_or("EINVAL")?)
                 .map(|_| Value::Null)
                 .map_err(code),
+            "chmod" => {
+                let mode = args["mode"].as_u64().ok_or("EINVAL")?;
+                let about = file.metadata().map_err(code)?;
+                file.set_permissions(crate::fs::permissions(&about, mode))
+                    .map(|_| Value::Null)
+                    .map_err(code)
+            }
+            "utimes" => crate::files::times(&args["atime"], &args["mtime"])
+                .and_then(|times| file.set_times(times))
+                .map(|_| Value::Null)
+                .map_err(code),
+            // (As for a path: nothing on Windows.)
+            "chown" => {
+                #[cfg(unix)]
+                {
+                    let id = |name: &str| args[name].as_u64().and_then(|id| u32::try_from(id).ok());
+                    std::os::unix::fs::fchown(&*file, id("uid"), id("gid")).map_err(code)?;
+                }
+                Ok(Value::Null)
+            }
             _ => Err("ERR_METHOD_NOT_IMPLEMENTED"),
         }
     }

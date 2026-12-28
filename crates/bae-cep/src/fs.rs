@@ -110,22 +110,22 @@ pub fn call(op: &str, args: &Value) -> Value {
     })
 }
 
-#[cfg(unix)]
 pub(crate) fn chmod(path: &Path, mode: Option<u64>) -> io::Result<Value> {
-    use std::os::unix::fs::PermissionsExt as _;
     let mode = mode.ok_or_else(|| io::Error::from(io::ErrorKind::InvalidInput))?;
-    std::fs::set_permissions(path, std::fs::Permissions::from_mode(mode as u32))?;
+    let permissions = permissions(&std::fs::metadata(path)?, mode);
+    std::fs::set_permissions(path, permissions)?;
     Ok(Value::Null)
 }
 
-/// Windows has only the read-only flag: set when no owner write bit is.
-#[cfg(not(unix))]
-pub(crate) fn chmod(path: &Path, mode: Option<u64>) -> io::Result<Value> {
-    let mode = mode.ok_or_else(|| io::Error::from(io::ErrorKind::InvalidInput))?;
-    let mut permissions = std::fs::metadata(path)?.permissions();
+/// Those of a file with `mode`. Windows has only the read-only flag: set when no owner
+/// write bit is.
+pub(crate) fn permissions(file: &std::fs::Metadata, mode: u64) -> std::fs::Permissions {
+    let mut permissions = file.permissions();
+    #[cfg(unix)]
+    std::os::unix::fs::PermissionsExt::set_mode(&mut permissions, mode as u32);
+    #[cfg(not(unix))]
     permissions.set_readonly(mode & 0o200 == 0);
-    std::fs::set_permissions(path, permissions)?;
-    Ok(Value::Null)
+    permissions
 }
 
 const ALPHABET: &[u8; 64] = b"ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/";

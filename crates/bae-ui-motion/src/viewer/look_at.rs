@@ -182,7 +182,8 @@ pub(crate) fn handle(inv: &Invocation, cx: &mut PanelContext<'_>) -> bool {
             let pts = points(&ev, only, None);
             let mut s = session.lock();
             let views = s.views3d.entry(comp).or_default();
-            let fitted = match views.view_camera(current, size, ev.pixel_aspect) {
+            let kept = ev.default_camera.as_ref();
+            let fitted = match views.view_camera(current, size, ev.pixel_aspect, kept) {
                 ViewCamera::Perspective {
                     position,
                     target,

@@ -25,6 +25,7 @@
 //! ExtendScript engine (`bae-script`), answers the pages' synchronous host
 //! calls (gated by the scripting preference) and routes events.
 
+pub mod aes;
 pub mod bridge;
 pub mod c14n;
 pub mod descriptors;

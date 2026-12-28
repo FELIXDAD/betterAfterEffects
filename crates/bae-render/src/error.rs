@@ -84,6 +84,18 @@ pub enum RenderError {
     /// at a time. Nothing of it was kept.
     #[error("the graphics card has too little free memory for this frame{0}")]
     NoMemory(String),
+    /// [`Self::NoMemory`] of a frame of an export, which stops there.
+    #[error(
+        "frame {frame}: the graphics card has too little free memory{who}. Close other programs \
+         that use it, lower the resolution, or turn off Multi-Frame Rendering \
+         (Preferences > Memory & CPU)"
+    )]
+    NoMemoryAt {
+        /// The frame.
+        frame: i64,
+        /// Who has it, or empty.
+        who: String,
+    },
     /// A GPU-layer error (device lost, readback …).
     #[error(transparent)]
     Gpu(#[from] bae_gpu::GpuError),

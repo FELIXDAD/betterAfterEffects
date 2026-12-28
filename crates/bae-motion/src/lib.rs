@@ -113,6 +113,7 @@ pub mod photoshop;
 pub mod point_nulls;
 pub mod precompose;
 pub mod preset;
+pub mod preset_save;
 pub mod project_settings;
 pub mod proxy;
 pub mod puppet;

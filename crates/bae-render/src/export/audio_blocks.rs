@@ -1,6 +1,7 @@
 //! Mix once per requested audio block; deliver the samples in video timestamp order.
 use super::{CompEvaluator, ExportJob, RenderError, media_error};
-use bae_media::{audio::time_to_sample, mix::AudioMix};
+use bae_media::audio::time_to_sample;
+use bae_media::mix::{AudioMix, Switches};
 use bae_model::Time;
 
 pub(super) struct ExportAudio {
@@ -29,11 +30,14 @@ impl ExportAudio {
         };
         let rate = job.settings.audio.rate.max(1);
         Self {
-            mix: AudioMix::with_solo(
+            mix: AudioMix::with_switches(
                 job.stage,
                 job.comp,
                 &|a| evaluator.footage_file(a),
-                evaluator.solo_counts(),
+                Switches {
+                    solo: evaluator.solo_counts(),
+                    guides: evaluator.guides_count(),
+                },
             ),
             times: job.times.iter().map(|&(_, t)| t).collect(),
             frame_duration: job.rate.frame_duration(),

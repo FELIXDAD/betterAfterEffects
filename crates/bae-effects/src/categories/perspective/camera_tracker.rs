@@ -112,7 +112,7 @@ pub(super) fn entry() -> Builtin {
         "AnalysisDeletedTrackPoints",
         "AnalysisDeletedTrackPoints",
         ParamKind::ArbitraryData,
-        Some(Value::Bytes(Vec::new())),
+        Some(Value::Bytes(Vec::new().into())),
     );
     let (mut def, labels) = b.build();
     for p in &mut def.params {

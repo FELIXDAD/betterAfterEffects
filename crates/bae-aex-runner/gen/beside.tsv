@@ -1,0 +1,20 @@
+# Rows of docs/reference/ae/plugin-interface.tsv that the bindings have no names for, by hand, in its columns.
+接口函数	AEGP Workspace Panel Suite	1	AEGP_RegisterCreatePanelHook	假装成功	收下，面板不出现（日志写一句）	aegp/register.rs		
+接口函数	AEGP Workspace Panel Suite	1	AEGP_UnRegisterCreatePanelHook	假装成功	收下，面板不出现	aegp/register.rs		
+接口函数	AEGP Workspace Panel Suite	1	AEGP_SetTitle	假装成功	收下，面板不出现	aegp/register.rs		
+接口函数	AEGP Workspace Panel Suite	1	AEGP_ToggleVisibility	假装成功	收下，面板不出现	aegp/register.rs		
+接口函数	AEGP Workspace Panel Suite	1	AEGP_IsShown	和 AE 不同	永远答“没显示”	aegp/register.rs		
+接口函数	SP Suites Suite	2	登记自己的接口、按名字取	做了	通用插件给效果提供接口靠它	general.rs	有	
+接口函数	AEGP Guide Suite		AEGP_GuideSuite1、2	没做	26.5 才有，AE 26.2 也不给			
+入口	效果		PiPL、PluginDataEntryFunction2（代码登记）	做了		host.rs	有	
+入口	通用插件（AEGP）		入口函数	一半	只在效果要它的接口时启动	general.rs	有	
+GPU	框架		Metal	做了		gpu.rs	有	
+GPU	框架		CUDA	做了		gpu.rs	有	
+GPU	框架		DirectX 12	没做	告诉插件没有，它走处理器：画面对，慢	gpu.rs		
+GPU	框架		OpenCL	没做	告诉插件没有，它走处理器：画面对，慢	gpu.rs		
+画面	位深		8 位、16 位、32 位浮点	做了		host.rs	有	量过
+画面	多帧渲染		同时画几帧，每个线程一份自己的数据	做了		host/kept.rs	有	量过
+自绘界面	控件		效果控件里的，合成、图层面板里的手柄	做了		host/events.rs	有	量过
+声音效果	改声音		整类	没做	不发声音命令：画面照旧，声音不变；日志写一句			
+声音效果	读声音		画面效果读图层的声音	做了		host/sound.rs	有	量过
+弹窗	窗口		关于、选项、按钮开的、自己弹的	做了	自己弹的先不露面，左下角问要不要打开	host/dialog.rs	有	

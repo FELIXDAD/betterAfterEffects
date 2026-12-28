@@ -1,0 +1,32 @@
+# Where BAE answers the examiner otherwise than After Effects 26.2.1, looked at and left so: a pattern for "whose<space>what<space>[command]" and why. `run.py diff` counts them apart.
+PF AE Adv Time Suite PF_FormatTimeActiveItem .*\[(SMART_|SEQUENCE_|USER_)	AE asks the comp that is open in its window; BAE's runner knows the one the effect is in
+PF AE App Suite PF_GetFontStyleSheet 	the program's own font
+PF AE App Suite PF_GetColorAtGlobalPoint 	BAE does not read the screen
+AEGP Utility Suite AEGP_GetLastErrorMessage 	AE's own words, in its language
+AEGP Utility Suite AEGP_(PaintPal|CharPal)	AE has no panels without a window, and says black; BAE says what they show
+AEGP Utility Suite AEGP_GetSuppressInteractiveUI 	AE ran without a window
+AEGP Persistent Data Suite AEGP_GetSectionKeyByIndex -1	other sections: AE's own are not in BAE's file
+AEGP Persistent Data Suite AEGP_GetPrefsDirectory 	BAE's folder
+AEGP World Suite AEGP_FastBlur 	one step of 8 bits
+AEGP Marker Suite AEGP_GetMarkerFlag 4 	a flag there is none of
+AEGP Marker Suite the markers of "still", marker 1 	AE turns a cue point's parameters around
+AEGP Text Layer Suite AEGP_GetNewTextOutlines "moving text"	another font, where the one of the scene is missing
+AEGP Light Suite AEGP_GetLight(Type|Source) of "environment light" 	the scene's script makes it an environment light in BAE, an ambient light in AE (its renderer has none)
+AEGP Light Suite AEGP_SetLightSource another layer .*\[USER_CHANGED_PARAM 1\d\]	AE refuses it when the project has 32 bits
+AEGP Comp Suite AEGP_GetShowBlendModes .*\[(SEQUENCE_SETUP|USER_CHANGED_PARAM 5)\]	set before, in another process
+AEGP Utility Suite AEGP_ExecuteScript about the layers 	AE fails in its own script there
+AEGP Item Suite AEGP_GetTypeName 	in the program's language
+AEGP Layer Suite AEGP_(Set|Get)LayerTransferMode .*99 0 0	AE keeps a blending mode there is none of
+AEGP Layer Suite AEGP_Get\w+ of "changed layer" .*\[	AE keeps a quality and a blending mode there are none of, which were set before
+PF AE Adv Time Suite PF_FormatTime\w* .*\[USER_CHANGED_PARAM [234]\]	BAE counts frames from 0, and not in feet (the scene sets both)
+PF AE Adv Time Suite PF_GetTimeDisplayPref .*\[(USER_|SMART_)	the same
+AEGP Proj Suite AEGP_GetProjectTimeDisplay .*\[	BAE counts frames from 0, and not in feet
+PF Color Settings Suite AEGP_GetNewColorProfileDescription .*\[USER_CHANGED_PARAM (8|9|10|11)\]	AE's translated names, and a profile it had lost
+PF Color Settings Suite AEGP_Get\w+ .*\[USER_CHANGED_PARAM 11\]	AE had lost the profile it was asked for
+PF Color Settings Suite AEGPD_GetWorkingColorSpaceId .*\[USER_CHANGED_PARAM (8|9|1\d)\]	another number for the same space (of 11 AE had lost the profile)
+PF Color Settings Suite version 	tables of its own, longer than they say
+PF World Suite version 2	a table of its own
+AEGP Register Suite version 	a table of its own
+DRAWBOT Surface Suite version 2	two functions of it do the same
+in_data->utils get_platform_data 6 	only on a Mac
+AEGP (Footage|Item|Keyframe|Render Options) Suite .*\[USER_CHANGED_PARAM 2\d\]	what is outside of the frame: not there yet

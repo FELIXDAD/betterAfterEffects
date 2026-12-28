@@ -2078,6 +2078,9 @@ struct Job {
     reads: FrameReads,
 }
 
+/// So often a frame the card has no memory for is tried, before that is said.
+const NO_MEMORY_TRIES: u32 = 10;
+
 /// Shows the frames that are in RAM: on a thread of its own, or they wait
 /// behind the ones being drawn ahead of them.
 fn upload_worker(
@@ -2100,7 +2103,18 @@ fn upload_worker(
         let same = last.as_ref().filter(|(ram, _)| ram.ptr_eq(&from));
         let slot = match same.and_then(|(_, picture)| picture.upgrade()) {
             Some(picture) => Ok(frame.slot(time, picture)),
-            None => frame.upload(gpu, registry, spares, time),
+            None => {
+                let mut tries = 0;
+                loop {
+                    match frame.upload(gpu, registry, spares, time) {
+                        Err(error) if error == ram::NO_MEMORY && tries < NO_MEMORY_TRIES => {
+                            tries += 1;
+                            std::thread::sleep(Duration::from_millis(100));
+                        }
+                        done => break done,
+                    }
+                }
+            }
         };
         if let Ok(slot) = &slot {
             last = Some((from, Arc::downgrade(&slot.picture)));
@@ -2222,8 +2236,6 @@ fn render_worker(
     use std::sync::mpsc::{RecvTimeoutError, TryRecvError};
     /// No frame for this long: the renders stopped.
     const RENDERS_STOPPED: Duration = Duration::from_millis(250);
-    /// So often a frame the card has no memory for is tried, before that is said.
-    const NO_MEMORY_TRIES: u32 = 10;
     // One renderer for the whole playback (its pipelines, texture pool and
     // remembered vector images survive edits); sources and effects are
     // registered again when their registries changed.

@@ -191,7 +191,7 @@ fn missing_plugin_effects_keep_all_data_and_show_as_placeholders() {
     assert_eq!(prim.attr("param:0001").unwrap().keyframes.len(), 1);
     assert_eq!(
         prim.value("state"),
-        Some(&Value::Bytes(vec![0, 1, 2, 3, 4]))
+        Some(&Value::Bytes(vec![0, 1, 2, 3, 4].into()))
     );
 
     // The plugin comes back: the same data is a known effect again.

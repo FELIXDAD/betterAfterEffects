@@ -85,8 +85,7 @@ unsafe extern "C" fn path_info(
     }
 }
 
-/// PF_CheckoutPath: the path now (BAE sends the frame's masks only), at other
-/// times too; a deleted path gives null.
+/// PF_CheckoutPath: the path at that time; a deleted path gives null.
 unsafe extern "C" fn checkout_path(
     effect_ref: ae::PF_ProgPtr,
     id: ae::PF_PathID,
@@ -102,14 +101,19 @@ unsafe extern "C" fn checkout_path(
     let (call, Some(out)) = (unsafe { call(effect_ref) }, unsafe { path.as_mut() }) else {
         return bad();
     };
-    let Some(frame) = call.frame.as_ref() else {
+    let Some(frame) = call.frame.as_mut() else {
         return bad();
     };
-    if !frame.is_now(time, scale) {
-        crate::gaps::as_now("a mask path");
+    let mut masks = &raw const frame.masks;
+    if !frame.is_now(time, scale) && frame.masks_move && scale > 0 {
+        let seconds = f64::from(time) / f64::from(scale);
+        let comp = frame.when.layer.to_comp(seconds);
+        if let Some(then) = frame.then_at(comp, "a mask path") {
+            masks = &raw const then.masks;
+        }
     }
-    *out = frame
-        .masks
+    // SAFETY: the frame's, which stay until it ends.
+    *out = unsafe { &*masks }
         .iter()
         .find(|m| m.id == id as u32)
         .map_or(std::ptr::null_mut(), |m| {

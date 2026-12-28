@@ -1,6 +1,7 @@
 //! Attribute values.
 
-use std::sync::Arc;
+use std::hash::{Hash, Hasher};
+use std::sync::{Arc, OnceLock};
 
 use crate::TextDocument;
 use schemars::JsonSchema;
@@ -40,11 +41,8 @@ pub enum Value {
     /// Reference to any prim (parent layer, track matte, layer parameter …).
     PrimRef(PrimPath),
     /// Opaque binary data (AE "arbitrary data" parameters, plugin state). Base64 in JSON.
-    Bytes(
-        #[serde(with = "base64_bytes")]
-        #[schemars(with = "String")]
-        Vec<u8>,
-    ),
+    /// Whoever has the same one shares it.
+    Bytes(#[schemars(with = "String")] Bytes),
     /// A list of numbers (dash pattern, gradient stops encoded flat, …).
     FloatList(Vec<f64>),
     /// A point in time or a duration (in/out points, start time, marker duration).
@@ -228,6 +226,83 @@ impl From<[f64; 3]> for Value {
     }
 }
 
+/// The data of a [`Value::Bytes`]. A frame hands its parameters on several times and asks
+/// each time whether they are still the same: that copies nothing, and reads all of it only
+/// once.
+#[derive(Clone, Default)]
+pub struct Bytes(Arc<Kept>);
+
+#[derive(Default)]
+struct Kept {
+    data: Vec<u8>,
+    /// [`Bytes::digest`], once it was asked for.
+    digest: OnceLock<u64>,
+}
+
+impl Bytes {
+    /// A number that is another one for other data. (Not to be stored: another version of
+    /// BAE may have another one.)
+    pub fn digest(&self) -> u64 {
+        *self.0.digest.get_or_init(|| {
+            let mut h = std::hash::DefaultHasher::new();
+            self.0.data.hash(&mut h);
+            h.finish()
+        })
+    }
+
+    /// The data itself, copied only if somebody else has it too.
+    pub fn into_vec(self) -> Vec<u8> {
+        Arc::try_unwrap(self.0).map_or_else(|shared| shared.data.clone(), |own| own.data)
+    }
+}
+
+impl std::ops::Deref for Bytes {
+    type Target = [u8];
+
+    fn deref(&self) -> &[u8] {
+        &self.0.data
+    }
+}
+
+impl From<Vec<u8>> for Bytes {
+    fn from(data: Vec<u8>) -> Self {
+        Bytes(Arc::new(Kept {
+            data,
+            digest: OnceLock::new(),
+        }))
+    }
+}
+
+impl PartialEq for Bytes {
+    fn eq(&self, other: &Self) -> bool {
+        Arc::ptr_eq(&self.0, &other.0) || self.0.data == other.0.data
+    }
+}
+
+impl Hash for Bytes {
+    fn hash<H: Hasher>(&self, h: &mut H) {
+        self.digest().hash(h);
+    }
+}
+
+impl std::fmt::Debug for Bytes {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        self.0.data.fmt(f)
+    }
+}
+
+impl Serialize for Bytes {
+    fn serialize<S: serde::Serializer>(&self, s: S) -> Result<S::Ok, S::Error> {
+        base64_bytes::serialize(self, s)
+    }
+}
+
+impl<'de> Deserialize<'de> for Bytes {
+    fn deserialize<D: serde::Deserializer<'de>>(d: D) -> Result<Self, D::Error> {
+        base64_bytes::deserialize(d).map(Bytes::from)
+    }
+}
+
 /// `v` as a coordinate that can be drawn. In a damaged project, or out of an
 /// expression, one can be infinite or 1e200, and cutting a curve of that
 /// length into lines takes more memory than there is.
@@ -397,9 +472,30 @@ mod tests {
         let doc = Value::TextDocument(Box::new(TextDocument::new("Hi", "ArialMT", 72.0)));
         let json = serde_json::to_string(&doc).unwrap();
         assert_eq!(serde_json::from_str::<Value>(&json).unwrap(), doc);
-        let b = Value::Bytes(vec![1, 2, 3]);
+        let b = Value::Bytes(vec![1, 2, 3].into());
         let json = serde_json::to_string(&b).unwrap();
         assert_eq!(json, r#"{"type":"bytes","value":"AQID"}"#);
         assert_eq!(serde_json::from_str::<Value>(&json).unwrap(), b);
+    }
+
+    /// Handing bytes on copies nothing; the same ones made apart are still the same.
+    #[test]
+    fn bytes_are_shared() {
+        let hash = |b: &Bytes| {
+            let mut h = std::hash::DefaultHasher::new();
+            b.hash(&mut h);
+            h.finish()
+        };
+        let one = Bytes::from(vec![1, 2, 3]);
+        let copy = one.clone();
+        assert_eq!(copy.as_ptr(), one.as_ptr());
+        let apart = Bytes::from(vec![1, 2, 3]);
+        assert_eq!((&one, hash(&one)), (&apart, hash(&apart)));
+        let other = Bytes::from(vec![1, 2, 4]);
+        assert!(one != other && hash(&one) != hash(&other));
+        let at = one.as_ptr();
+        drop(copy);
+        let alone = one.into_vec();
+        assert_eq!(alone.as_ptr(), at);
     }
 }

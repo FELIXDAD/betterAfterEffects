@@ -38,11 +38,11 @@ CEP 面板和 BAE 自己的面板一样：可以停靠、拖成标签页、浮�
 
 **按键**：和 CEP 一样，焦点不在文本框或下拉框时，在面板里按的键交给 BAE，BAE 的快捷键照常可用（比如空格预览、Cmd/Ctrl+Z 撤销）；页面用 `registerKeyEventsInterest` 登记过的键留给页面（`keyCode` 用平台的键码：macOS 的虚拟键码，Windows 的虚拟键码）。焦点在页面的文本框里时，编辑菜单的撤销、重做、剪切、拷贝、粘贴、全选作用于文本框。
 
-BAE 画的菜单、对话框或浮动面板挡住 CEP 面板时，面板会暂时隐藏，挡住的东西拿开后再显示：系统 WebView 总是盖在 BAE 自己画的界面上面。
+BAE 画的菜单、对话框或浮动面板盖住 CEP 面板的一部分时，只有那一部分看不见、点不到，其余照常显示。系统的 WebView 总是在 BAE 自己画的界面上面，所以是把被盖住的地方从它上面剪掉（`shell/cep_cut.rs`：Windows 用窗口区域，Mac 用遮罩）。模态对话框开着时页面照常显示，但不收点击和按键。
 
 ## 模态对话框
 
-`<UI><Type>` 是 `ModalDialog` 的扩展和 AE 一样打开成模态对话框：标题栏写菜单名（页面用 `setWindowTitle` 可以改），右上角有关闭按钮，下面是页面，大小取清单里的 `<Size>`（没写时取 `<MinSize>`，都没写是 400×300），`resizeContent` 在 `<MinSize>`、`<MaxSize>` 之间改它。对话框开着时 BAE 的其他部分不能操作：快捷键不起作用，菜单栏变灰，其他 CEP 面板暂时隐藏。页面调用 `closeExtension()` 或点关闭按钮时关上。同一时间只开一个。
+`<UI><Type>` 是 `ModalDialog` 的扩展和 AE 一样打开成模态对话框：标题栏写菜单名（页面用 `setWindowTitle` 可以改），右上角有关闭按钮，下面是页面，大小取清单里的 `<Size>`（没写时取 `<MinSize>`，都没写是 400×300），`resizeContent` 在 `<MinSize>`、`<MaxSize>` 之间改它。对话框开着时 BAE 的其他部分不能操作：快捷键不起作用，菜单栏变灰，其他 CEP 面板看得见、不收点击。页面调用 `closeExtension()` 或点关闭按钮时关上。同一时间只开一个。
 
 ## 已经可用的接口
 
@@ -66,7 +66,7 @@ BAE 画的菜单、对话框或浮动面板挡住 CEP 面板时，面板会暂�
 |---|---|
 | `cep.fs` | `readFile`、`writeFile`（`cep.encoding.UTF8` / `Base64`）、`makedir`、`rename`、`readdir`、`stat`（`isFile()`、`isDirectory()`、`mtime`）、`deleteFile`、`chmod`，返回 `{err, data}`，错误码和 CEP 相同；`showOpenDialog`、`showOpenDialogEx`、`showSaveDialogEx` 打开系统的文件对话框 |
 | `cep.process` | `createProcess`、`stdout`、`stderr`、`onquit`、`isRunning`、`terminate`、`stdin`、`waitfor`、`getWorkingDirectory`：启动程序，输出随时回调 |
-| `cep.encoding` | `UTF8`、`Base64`，`convertion` 的 `utf8_to_b64`、`b64_to_utf8`、`binary_to_b64`、`b64_to_binary`、`ascii_to_b64` |
+| `cep.encoding` | `UTF8`、`Base64`，`convertion` 的 `utf8_to_b64`、`b64_to_utf8`、`binary_to_b64`、`b64_to_binary`、`ascii_to_b64`、`b64_to_ascii` |
 | `cep.util` | `openURLInDefaultBrowser`（只接受 http、https、mailto；CEP 也接受 file:，BAE 不接受，因为系统的「打开」会直接运行程序包）、`registerExtensionUnloadCallback`、`storeProxyCredentials`（WebView 用系统的代理设置，不需要） |
 
 和 AE 一样，页面读写文件、启动程序不受 **首选项 ▸ 脚本和表达式 ▸ 允许脚本写入文件和访问网络** 限制：这个开关只管 ExtendScript（包括 `evalScript` 里的 `File` 写入），不管 CEP 自己的 `cep.fs`、`cep.process` 和 Node。
@@ -81,18 +81,20 @@ manifest 里有 `--enable-nodejs` 的扩展和在 AE 26.2（CEP 12，Node 17.7.2
 
 | 模块 | 有的 |
 |---|---|
-| `fs` | 读写：`readFileSync`、`writeFileSync`、`appendFileSync`、`truncateSync`、`openSync` 这类按编号读写的、`createReadStream`、`createWriteStream`。整理：`copyFileSync`、`cpSync`、`renameSync`（目标有同名文件时盖掉）、`unlinkSync`、`rmSync`、`rmdirSync`、`mkdirSync`、`mkdtempSync`、`symlinkSync`、`linkSync`。查看：`existsSync`、`accessSync`、`statSync`、`lstatSync`、`readdirSync`（`withFileTypes`、`recursive`）、`opendirSync`、`realpathSync`、`readlinkSync`、`chmodSync`、`utimesSync`、`constants`。以上都有回调版和 `fs.promises`；读到的是 `Buffer`。`watch`、`watchFile` 靠隔一会儿看一次，`watch` 每秒一次。没有的：改所有者（`chown`）、`glob`、`statfs`、`readv` / `writev` |
+| `fs` | 读写：`readFileSync`、`writeFileSync`、`appendFileSync`、`truncateSync`、`openSync` 这类按编号读写的、`createReadStream`、`createWriteStream`。整理：`copyFileSync`、`cpSync`、`renameSync`（目标有同名文件时盖掉）、`unlinkSync`、`rmSync`、`rmdirSync`、`mkdirSync`、`mkdtempSync`、`symlinkSync`、`linkSync`。查看：`existsSync`、`accessSync`、`statSync`、`lstatSync`、`readdirSync`（`withFileTypes`、`recursive`）、`opendirSync`、`realpathSync`、`readlinkSync`、`chmodSync`、`utimesSync`、`constants`。以上都有回调版和 `fs.promises`；读到的是 `Buffer`。`watch`、`watchFile` 靠隔一会儿看一次，`watch` 每秒一次；`chown`、`fchown`、`lchown`（Windows 上和 Node 一样什么都不做）、`fchmodSync`、`futimesSync`、`lutimesSync`、`readv` / `writev`，`bigint: true` |
 | `path` | `join`、`resolve`、`relative`、`normalize`、`dirname`、`basename`、`extname`、`parse`、`format`、`isAbsolute`、`sep`、`delimiter` |
-| `os` | `platform()`、`type()`、`arch()`、`endianness()`、`homedir()`、`tmpdir()`、`cpus()`（只有个数）、`userInfo()`、`EOL` |
-| `child_process` | `exec`、`execSync`、`spawn`（`stdout` / `stderr` 的 `data`，`exit` / `close`） |
+| `os` | 全部，除了 `setPriority()`：`hostname()`、`release()`、`version()`、`totalmem()`、`freemem()`、`uptime()`、`loadavg()`、`networkInterfaces()`（带网卡地址）、`cpus()`（个数和型号，没有频率）、`userInfo()`、`constants` |
+| `child_process` | `spawn`、`exec`、`execFile` 和它们的 `Sync`：`cwd`、`env`、`shell`、`stdio`、`input`、`timeout`、`encoding` 都算数；`stdin`、`stdout`、`stderr` 是流，`kill`、`unref`、`exitCode`，找不到程序时的 `ENOENT` 和 Node 一样。没有 `fork`（要另一个 Node） |
 | `buffer` | `Buffer`：`from`、`alloc`、`concat`、`byteLength`、`isBuffer`、`compare`，`toString` / `write` / `fill` / `indexOf` 支持 utf8、hex、base64、base64url、latin1、ascii、utf16le，`readUInt32LE` 这类读写，`slice` 和 Node 一样共享内存 |
 | `events` | `EventEmitter`：`on`、`once`、`off`、`emit`、`prependListener`、`listeners`、`listenerCount`、`removeAllListeners`、`EventEmitter.once` |
 | `util` | `format`、`inspect`、`promisify`、`callbackify`、`inherits`、`deprecate`、`isDeepStrictEqual`、`types`、`TextEncoder` / `TextDecoder` 和旧的 `isXxx` |
-| `crypto` | `createHash`、`createHmac`（md5、sha1、sha224、sha256、sha384、sha512，结果和 Node 一致）、`randomBytes`、`randomUUID`、`randomInt`、`getRandomValues`、`timingSafeEqual`、`webcrypto` |
+| `crypto` | `createHash`、`createHmac`（md5、sha1、sha224、sha256、sha384、sha512，结果和 Node 一致）、`randomBytes`、`randomUUID`、`randomInt`、`timingSafeEqual`、`webcrypto`；AES 的加解密（`createCipheriv`，128、192、256 位，cbc、ecb、ctr、gcm）、`pbkdf2`、`scrypt`、`hkdf`；RSA 的签名、核对、加解密（PEM、DER、证书里的公钥）。没有椭圆曲线、DH 和生成密钥 |
 | `url` | `URL`、`URLSearchParams`、`parse`、`format`、`resolve`、`fileURLToPath`、`pathToFileURL` |
 | `querystring`、`assert`、`string_decoder`、`timers`、`module` | 常用的函数（`module.createRequire`、`builtinModules`） |
 
-`stream`、`zlib`、`readline`、`dns` 有常用的函数；`http`、`https` 只有 `request` 和 `get`。`net` 只能连本机的端口、开本机的服务。`tls`、`cluster`、`worker_threads` 能 `require`，开线程、开进程这些一调用就报 `ERR_METHOD_NOT_IMPLEMENTED`。原生插件（`.node`）没有。
+`stream`、`zlib`、`readline`、`dns`、`vm`、`punycode`、`async_hooks` 有常用的函数。`http`、`https` 的 `request`、`get` 由系统自带的 `curl` 收发，和 Node 一样不管网页的跨域限制，走系统的证书；`http.createServer` 能在本机开服务，`https.createServer` 没有。`net` 只能连本机的端口、开本机的服务。`tls`、`cluster`、`worker_threads` 能 `require`，开线程、开进程这些一调用就报 `ERR_METHOD_NOT_IMPLEMENTED`。原生插件（`.node`）没有。
+
+页面调用了 BAE 没有的函数时，日志里写出它的名字（`BAE has no tls.connect, which the page called`），每个名字只写一次；页面自己把错误吞掉时也写。AE 26.2 里有哪些名字，列在 `crates/bae-cep/tests/names.txt`；做出来的结果和 AE 逐项比，见 `crates/bae-cep/tests/panel`。
 
 manifest 的 `<CEFCommandLine>` 写了 `--allow-file-access-from-files`（或 `--allow-file-access`）的扩展，页面可以用 `file:` 地址经 XHR 和 `fetch` 读本机文件，和 CEP 一样，这类地址由 BAE 代读。没写这个参数的扩展只读得到自己文件夹里的。
 
@@ -106,6 +108,7 @@ BAE 0.2.4 和以前，页面都在 `bae-cep://` 下。换成 `file:` 以后，�
 
 ## 和 AE 的差别
 
+- 没有登录 Adobe：`__adobe_cep__` 里问账号的（`imsFetchAccessToken` 等）能调用，没有回答，日志里有名字。
 - 没有完整的 Node 运行时：内置模块只有上面这些替身，原生插件不能用。
 - 时间戳只核对它盖的是这份签名、时间在证书有效期内，不验证签发时间戳的机构；签名证书也不核对吊销状态。
 - AE 26.2 实测不给 CEP 扩展发 `documentAfterActivate`、`documentAfterSave`、`applicationBeforeQuit` 这类工程和退出事件（新建、打开、保存、关闭工程和脚本退出 AE 时都没有），BAE 也不发；所以后台扩展只能随启动、由面板的事件或 `requestOpenExtension` 启动。AE 在打开、保存工程和退出时会给浮动面板多发一次 `WindowVisibilityChanged`（`false`），之后不再补发 `true`，BAE 不照做。

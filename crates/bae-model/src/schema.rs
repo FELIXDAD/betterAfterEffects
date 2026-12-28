@@ -153,6 +153,10 @@ const fn time(n: &'static str, flicks: i64) -> AttrDef {
 const fn time_none(n: &'static str) -> AttrDef {
     AttrDef::new(n, ValueType::Time, DefaultValue::None, false)
 }
+/// One that has no value of its own until something gives it one.
+const fn unset(n: &'static str, value_type: ValueType) -> AttrDef {
+    AttrDef::new(n, value_type, DefaultValue::None, false)
+}
 const fn rate(n: &'static str, num: u32, den: u32) -> AttrDef {
     AttrDef::new(
         n,
@@ -741,6 +745,23 @@ pub static SCHEMAS: &[PrimSchema] = &[
                 .doc("Timeline: hide layers whose Shy switch is on (AE Hide Shy Layers)."),
             boolean("draft_3d", false).doc("AE Draft 3D: fast 3D previews."),
             int("label", 15).within(0.0, 16.0),
+            // The default camera ([`default_camera_attr`]).
+            unset("default_camera:zoom", ValueType::Float).doc(
+                "The camera 3D layers are seen through while no camera layer is on: like a camera layer's, unset where it is AE's own for the comp's size. AE keeps the zoom when the comp's size changes.",
+            ),
+            unset("default_camera:position", ValueType::Vec3)
+                .doc("Unset: the comp's middle, the zoom in front of it."),
+            unset("default_camera:point_of_interest", ValueType::Vec3)
+                .doc("Unset: the comp's middle."),
+            unset("default_camera:type", ValueType::Enum).doc("one_node, or two_node (unset)."),
+            unset("default_camera:orientation", ValueType::Vec3),
+            unset("default_camera:rotation_x", ValueType::Float),
+            unset("default_camera:rotation_y", ValueType::Float),
+            unset("default_camera:rotation", ValueType::Float),
+            unset("default_camera:depth_of_field", ValueType::Bool),
+            unset("default_camera:focus_distance", ValueType::Float),
+            unset("default_camera:aperture", ValueType::Float),
+            unset("default_camera:blur_level", ValueType::Float),
         ],
     },
     PrimSchema {
@@ -1602,6 +1623,30 @@ pub fn attr_def(prim_type: &PrimType, attr: &str) -> Option<&'static AttrDef> {
         .find(|a| a.name == attr)
         .or_else(|| draw::more(prim_type, attr))
 }
+
+/// Where a comp keeps for its default camera what a camera layer keeps in
+/// `layer_attr` (`transform:position`: `default_camera:position`); `None`: a
+/// layer's attribute that is no camera's.
+pub fn default_camera_attr(layer_attr: &str) -> Option<String> {
+    let (group, name) = layer_attr.split_once(':')?;
+    let of_camera = match group {
+        "camera" => true,
+        "transform" => matches!(
+            name,
+            "position"
+                | "point_of_interest"
+                | "orientation"
+                | "rotation_x"
+                | "rotation_y"
+                | "rotation"
+        ),
+        _ => false,
+    };
+    of_camera.then(|| format!("{DEFAULT_CAMERA}{name}"))
+}
+
+/// The start of the comp attributes of [`default_camera_attr`].
+pub const DEFAULT_CAMERA: &str = "default_camera:";
 
 /// Attributes that prims of a few types have in common, beside those in their schema.
 fn shared(prim_type: &PrimType) -> [&'static [AttrDef]; 2] {

@@ -54,6 +54,19 @@ pub fn encode(scene: &mut vello::Scene, vs: &VectorScene, transform: Affine, vie
     }
 }
 
+/// [`encode`] without what does not show in `viewport`.
+fn encode_part(scene: &mut vello::Scene, items: &[DrawItem], transform: Affine, viewport: Rect) {
+    for item in items.iter().filter(|i| i.may_show(transform, viewport)) {
+        let DrawItem::Layer(l) = item else {
+            encode_item(scene, item, transform, viewport);
+            continue;
+        };
+        begin_layer(scene, l, transform, viewport);
+        encode_part(scene, &l.items, transform, viewport);
+        end_layer(scene, l, transform, viewport);
+    }
+}
+
 pub(crate) fn encode_item(
     scene: &mut vello::Scene,
     item: &DrawItem,
@@ -313,6 +326,12 @@ pub trait VectorDraw {
     /// target texels, `viewport` is the target rectangle in texels.
     fn encode(&self, scene: &mut vello::Scene, transform: Affine, viewport: Rect);
 
+    /// [`VectorDraw::encode`] for a `viewport` that is a part of the picture: what does not show
+    /// there may be left out.
+    fn encode_part(&self, scene: &mut vello::Scene, transform: Affine, viewport: Rect) {
+        self.encode(scene, transform, viewport);
+    }
+
     /// Draws the content with `vello_cpu`; `transform` as for [`VectorDraw::encode`].
     fn draw_cpu(&self, ctx: &mut vello_cpu::RenderContext, transform: Affine);
 
@@ -326,6 +345,10 @@ pub trait VectorDraw {
 impl VectorDraw for VectorScene {
     fn encode(&self, scene: &mut vello::Scene, transform: Affine, viewport: Rect) {
         encode(scene, self, transform, viewport);
+    }
+
+    fn encode_part(&self, scene: &mut vello::Scene, transform: Affine, viewport: Rect) {
+        encode_part(scene, &self.items, transform, viewport);
     }
 
     fn draw_cpu(&self, ctx: &mut vello_cpu::RenderContext, transform: Affine) {
@@ -653,31 +676,21 @@ impl VelloRenderer {
                 "vello GPU rendering is disabled on this adapter (CPU backend)".into(),
             ));
         }
+        let fits = has_room(scene, [width, height]);
+        self.render_marked(gpu, scene, [width, height], !fits)
+    }
+
+    /// [`Self::render`]; `marked`: perhaps it is more than Vello has room for. It says nothing
+    /// then, and leaves the texture as it is, so a mark in it that no drawing leaves tells.
+    fn render_marked(
+        &self,
+        gpu: &GpuContext,
+        scene: &vello::Scene,
+        [width, height]: [u32; 2],
+        marked: bool,
+    ) -> Result<wgpu::Texture, RenderError> {
         Self::check_size(gpu, width, height)?;
-        // Perhaps more than Vello has room for: it says nothing then, and leaves the texture
-        // as it is. So a mark in it that no drawing leaves tells.
-        let within = [0.0, 0.0, f64::from(width), f64::from(height)];
-        let marked = !crate::load::Load::of(scene.encoding(), within).fits([width, height]);
-        let mut usage = wgpu::TextureUsages::STORAGE_BINDING
-            | wgpu::TextureUsages::TEXTURE_BINDING
-            | wgpu::TextureUsages::COPY_SRC;
-        if marked {
-            usage |= wgpu::TextureUsages::COPY_DST;
-        }
-        let texture = gpu.device().create_texture(&wgpu::TextureDescriptor {
-            label: Some("bae-vector"),
-            size: wgpu::Extent3d {
-                width: width.max(1),
-                height: height.max(1),
-                depth_or_array_layers: 1,
-            },
-            mip_level_count: 1,
-            sample_count: 1,
-            dimension: wgpu::TextureDimension::D2,
-            format: VELLO_FORMAT,
-            usage,
-            view_formats: &[],
-        });
+        let texture = new_texture(gpu, [width, height], marked);
         if width == 0 || height == 0 {
             return Ok(texture);
         }
@@ -690,6 +703,59 @@ impl VelloRenderer {
             return Err(RenderError::TooManyShapes);
         }
         Ok(texture)
+    }
+
+    /// `draw` in a new texture as [`Self::render`] makes one. Where Vello has no room for all of
+    /// it at once it is drawn part by part, each with what shows there.
+    fn render_drawing(
+        &self,
+        gpu: &GpuContext,
+        draw: &dyn VectorDraw,
+        transform: Affine,
+        size: [u32; 2],
+    ) -> Result<wgpu::Texture, RenderError> {
+        let mut scene = vello::Scene::new();
+        if size.contains(&0) {
+            return self.render_marked(gpu, &scene, size, false);
+        }
+        let viewport = |[w, h]: [u32; 2]| Rect::new(0.0, 0.0, f64::from(w), f64::from(h));
+        draw.encode(&mut scene, transform, viewport(size));
+        if has_room(&scene, size) {
+            return self.render_marked(gpu, &scene, size, false);
+        }
+        Self::check_size(gpu, size[0], size[1])?;
+        let whole = new_texture(gpu, size, true);
+        let mut left = vec![([0, 0], size)];
+        while let Some((at, size)) = left.pop() {
+            scene.reset();
+            let to = Affine::translate((-f64::from(at[0]), -f64::from(at[1])));
+            draw.encode_part(&mut scene, to * transform, viewport(size));
+            let fits = has_room(&scene, size);
+            let along = usize::from(size[1] > size[0]);
+            if !fits && size[along] > LEAST_PART {
+                // Halves that begin on Vello's tiles: every pixel comes out as in the whole.
+                let half = (size[along] / 2).next_multiple_of(16);
+                let (mut first, mut second, mut there) = (size, size, at);
+                first[along] = half;
+                second[along] -= half;
+                there[along] += half;
+                left.extend([(there, second), (at, first)]);
+                continue;
+            }
+            #[cfg(test)]
+            tests::PARTS.with(|n| n.set(n.get() + 1));
+            let part = self.render_marked(gpu, &scene, size, !fits)?;
+            let mut encoder = gpu.device().create_command_encoder(&Default::default());
+            let mut to = whole.as_image_copy();
+            to.origin = wgpu::Origin3d {
+                x: at[0],
+                y: at[1],
+                z: 0,
+            };
+            encoder.copy_texture_to_texture(part.as_image_copy(), to, part.size());
+            gpu.queue().submit([encoder.finish()]);
+        }
+        Ok(whole)
     }
 
     /// [`VelloRenderer::render`] into the top left `width × height` texels of
@@ -806,17 +872,10 @@ impl VelloRenderer {
                 crate::passes::render(self, gpu, vs, transform * own, clip, width, height)?,
                 ImageAlpha::Straight,
             ),
-            VectorBackend::Gpu => {
-                let mut scene = vello::Scene::new();
-                if width > 0 && height > 0 {
-                    let viewport = Rect::new(0.0, 0.0, f64::from(width), f64::from(height));
-                    draw.encode(&mut scene, transform, viewport);
-                }
-                (
-                    self.render(gpu, &scene, width, height)?,
-                    ImageAlpha::Straight,
-                )
-            }
+            VectorBackend::Gpu => (
+                self.render_drawing(gpu, draw, transform, [width, height])?,
+                ImageAlpha::Straight,
+            ),
             VectorBackend::Cpu => (
                 Self::render_cpu(gpu, width, height, |ctx| draw.draw_cpu(ctx, transform))?,
                 ImageAlpha::Premultiplied,
@@ -852,6 +911,39 @@ impl Drop for ShownTexture {
             vello.lock().unregister_texture(self.image.clone());
         }
     }
+}
+
+/// The side of a part of a picture below which it is not divided further.
+const LEAST_PART: u32 = 64;
+
+/// Whether Vello surely has room for `scene` in one render of `size`.
+fn has_room(scene: &vello::Scene, size: [u32; 2]) -> bool {
+    let [w, h] = size.map(f64::from);
+    crate::load::Load::of(scene.encoding(), [0.0, 0.0, w, h]).fits(size)
+}
+
+/// A texture for Vello to draw in; `written`: that something is copied to as well.
+fn new_texture(gpu: &GpuContext, [width, height]: [u32; 2], written: bool) -> wgpu::Texture {
+    let mut usage = wgpu::TextureUsages::STORAGE_BINDING
+        | wgpu::TextureUsages::TEXTURE_BINDING
+        | wgpu::TextureUsages::COPY_SRC;
+    if written {
+        usage |= wgpu::TextureUsages::COPY_DST;
+    }
+    gpu.device().create_texture(&wgpu::TextureDescriptor {
+        label: Some("bae-vector"),
+        size: wgpu::Extent3d {
+            width: width.max(1),
+            height: height.max(1),
+            depth_or_array_layers: 1,
+        },
+        mip_level_count: 1,
+        sample_count: 1,
+        dimension: wgpu::TextureDimension::D2,
+        format: VELLO_FORMAT,
+        usage,
+        view_formats: &[],
+    })
 }
 
 /// A texel no drawing leaves: colour where nothing is.
@@ -954,13 +1046,16 @@ struct PlacedShape {
 impl VectorDraw for PlacedShape {
     fn encode(&self, scene: &mut vello::Scene, to_texels: Affine, viewport: Rect) {
         let transform = to_texels * self.transform;
-        if let Some(clip) = &self.clip {
-            scene.push_clip_layer(peniko::Fill::NonZero, transform, clip);
-        }
-        encode(scene, &self.scene, transform, viewport);
-        if self.clip.is_some() {
-            scene.pop_layer();
-        }
+        self.clipped(scene, transform, |scene| {
+            encode(scene, &self.scene, transform, viewport);
+        });
+    }
+
+    fn encode_part(&self, scene: &mut vello::Scene, to_texels: Affine, viewport: Rect) {
+        let transform = to_texels * self.transform;
+        self.clipped(scene, transform, |scene| {
+            encode_part(scene, &self.scene.items, transform, viewport);
+        });
     }
 
     fn draw_cpu(&self, ctx: &mut vello_cpu::RenderContext, to_texels: Affine) {
@@ -984,6 +1079,22 @@ impl VectorDraw for PlacedShape {
 }
 
 impl PlacedShape {
+    /// `draw`, cut to its clip.
+    fn clipped(
+        &self,
+        scene: &mut vello::Scene,
+        transform: Affine,
+        draw: impl FnOnce(&mut vello::Scene),
+    ) {
+        if let Some(clip) = &self.clip {
+            scene.push_clip_layer(peniko::Fill::NonZero, transform, clip);
+        }
+        draw(scene);
+        if self.clip.is_some() {
+            scene.pop_layer();
+        }
+    }
+
     /// The part of `roi` (composition pixels) it covers, from its bounds' corner.
     fn local_roi(&self, roi: IRect) -> IRect {
         let roi = roi.intersect(&self.bounds);
@@ -1680,6 +1791,102 @@ pub(crate) mod tests {
             .render_into(gpu, scene, &view, width, height)
             .unwrap();
         first_texel(gpu, &texture).unwrap() != MARK
+    }
+
+    thread_local! {
+        /// Parts of pictures drawn, of drawings Vello has no room for at once.
+        pub(crate) static PARTS: std::cell::Cell<u32> = const { std::cell::Cell::new(0) };
+    }
+
+    /// A drawing Vello has no room for at once is drawn in parts: as it would be in one, groups,
+    /// blend modes, clips and all.
+    #[test]
+    fn a_drawing_that_is_too_much_is_drawn_in_parts() {
+        use crate::{BlendMode, Brush, ClipDraw, FillDraw, FillRule, LayerDraw, StrokeDraw};
+        let Some(gpu) = bae_gpu::testing::shared_context() else {
+            return;
+        };
+        let renderer = VelloRenderer::shared(&gpu).unwrap();
+        if renderer.vello().is_none() {
+            return;
+        }
+        let stars = |n: usize| -> Vec<DrawItem> {
+            let star = |k: usize| {
+                let (x, y) = ((k * 97 % 1900) as f64, (k * 61 % 1060) as f64);
+                let path = crate::load::tests::star(x, y, 20.0, k as f64);
+                let brush = |r| Brush::Solid([r, 0.4, 0.2, 1.0]);
+                let fill = FillDraw {
+                    path: path.clone(),
+                    transform: Affine::IDENTITY,
+                    rule: FillRule::NonZero,
+                    brush: brush(k as f32 % 7.0 / 7.0),
+                    opacity: 0.8,
+                };
+                let stroke = StrokeDraw {
+                    path,
+                    transform: Affine::IDENTITY,
+                    style: crate::StrokeStyle {
+                        width: 2.0,
+                        ..Default::default()
+                    },
+                    brush: brush(1.0),
+                    opacity: 0.6,
+                    outline: None,
+                };
+                [DrawItem::Fill(fill), DrawItem::Stroke(stroke)]
+            };
+            (0..n).flat_map(star).collect()
+        };
+        let groups = |n: usize| {
+            let mut items = stars(n);
+            let mut group = LayerDraw::new(0.5, BlendMode::Multiply, stars(n / 4));
+            group.clip = Some(Box::new(ClipDraw {
+                path: kurbo::Shape::to_path(&kurbo::Circle::new((900.0, 500.0), 420.0), 0.1),
+                transform: Affine::rotate_about(0.2, (900.0, 500.0)),
+                rule: FillRule::NonZero,
+            }));
+            items.push(DrawItem::Layer(group));
+            VectorScene { items }
+        };
+        let roi = IRect::from_size(1920, 1080);
+        let draw = |scene: &VectorScene| {
+            PARTS.with(|n| n.set(0));
+            let image = renderer.render_region(&gpu, roi, 1.0, scene).unwrap();
+            let read = bae_gpu::transfer::read_texture(&gpu, &image.texture).unwrap();
+            (read.data, PARTS.with(std::cell::Cell::get))
+        };
+        let few = groups(600);
+        let (whole, one) = draw(&few);
+        let full = crate::load::tests::FILLED.with(|f| f.replace(0.02));
+        let (parts, several) = draw(&few);
+        crate::load::tests::FILLED.with(|f| f.set(full));
+        assert_eq!(one, 0);
+        assert!(several > 4, "{several} parts");
+        // (Of what hardly shows the colour is anything.)
+        let shown = |data: &[u8]| -> Vec<[u32; 4]> {
+            let pixel = |p: &[u8; 4]| {
+                let [r, g, b, a] = p.map(u32::from);
+                [r, g, b, 255].map(|v| v * a / 255)
+            };
+            data.as_chunks::<4>().0.iter().map(pixel).collect()
+        };
+        let (whole, parts) = (shown(&whole), shown(&parts));
+        let off = |(a, b): (&[u32; 4], &[u32; 4])| (0..4).map(|i| a[i].abs_diff(b[i])).max();
+        let off: Vec<_> = whole.iter().zip(&parts).filter_map(off).collect();
+        let other: Vec<_> = (off.iter().enumerate().filter(|(_, d)| **d > 2))
+            .map(|(i, d)| (i % 1920, i / 1920, *d))
+            .collect();
+        println!(
+            "{several} parts: {} differ: {:?}",
+            other.len(),
+            &other[..other.len().min(40)]
+        );
+        assert!(other.is_empty());
+        // What there is no room for in one render.
+        let (many, several) = draw(&groups(12_000));
+        assert!(several > 1);
+        let lit = |data: &[u8]| data.as_chunks::<4>().0.iter().filter(|p| p[3] > 0).count();
+        assert!(lit(&many) > 1_500_000, "{}", lit(&many));
     }
 
     /// A drawing Vello has no room for is an error, one that nearly fills it is not.

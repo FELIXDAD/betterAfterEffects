@@ -368,8 +368,20 @@ pub fn locked_layer_of(stage: &Stage, path: &PrimPath) -> Option<PrimPath> {
     owning_layer(stage, path).filter(|l| is_locked(stage, l))
 }
 
-/// A layer's placement in comp time. An unset out point is the comp's end.
+/// A layer's placement in comp time. An unset out point is the comp's end. It ends with the comp
+/// it shows, whatever it keeps ([`stored_timing`], [`bae_anim::shown_end`]).
 pub fn layer_timing(stage: &Stage, layer: &PrimPath) -> LayerTiming {
+    let timing = stored_timing(stage, layer);
+    let end = (stage.prim(layer)).and_then(|view| bae_anim::shown_end(&view));
+    match end.filter(|_| !is_remapped(stage, layer)) {
+        Some(end) => timing.ending_at(end),
+        None => timing,
+    }
+}
+
+/// [`layer_timing`] as the layer keeps it: with the in and out points it has again when what it
+/// shows is longer.
+pub fn stored_timing(stage: &Stage, layer: &PrimPath) -> LayerTiming {
     let Some(view) = stage.prim(layer) else {
         return LayerTiming::default();
     };
@@ -379,15 +391,11 @@ pub fn layer_timing(stage: &Stage, layer: &PrimPath) -> LayerTiming {
     let stretch = static_value(&view, "stretch")
         .and_then(|v| v.as_f64())
         .unwrap_or(100.0);
-    let timing = LayerTiming {
+    LayerTiming {
         start_time: time(&view, "start_time").unwrap_or(Time::ZERO),
         stretch,
         in_point: time(&view, "in_point").unwrap_or(Time::ZERO),
         out_point: time(&view, "out_point").unwrap_or(comp_end),
-    };
-    match bae_anim::assumed_end(&view) {
-        Some(end) if !is_remapped(stage, layer) => timing.ending_at(end),
-        _ => timing,
     }
 }
 
@@ -582,10 +590,7 @@ pub fn ease_dimensions(attr: &str, spec: &AttrSpec, value: &Value) -> usize {
 pub fn sample_attr(stage: &Stage, path: &PrimPath, attr: &str, t: Time) -> Option<Value> {
     let view = stage.prim(path)?;
     match view.attr(attr) {
-        Some(spec) if spec.is_animated() => {
-            let curve = bae_anim::curve_of(&view, attr, spec)?;
-            Some(curve.sample(t))
-        }
+        Some(spec) if spec.is_animated() => bae_anim::keyed_value(&view, attr, spec, t),
         None if attr.starts_with(bae_model::essential::OVERRIDE_PREFIX) => {
             essential_default(stage, path, attr, t)
         }

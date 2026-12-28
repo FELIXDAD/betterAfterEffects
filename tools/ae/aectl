@@ -139,6 +139,10 @@ VERSION=$(/usr/libexec/PlistBuddy -c 'Print :CFBundleShortVersionString' "$APP/C
 MAJMIN=$(echo "$VERSION" | cut -d. -f1-2)
 PREFS_DIR="$HOME/Library/Preferences/Adobe/After Effects/$MAJMIN"
 PREFS_FILE="$PREFS_DIR/Adobe After Effects $MAJMIN Prefs.txt"
+# AE writes "Prefs" in its own language (Chinese: 设置). The names with a hyphen are its other files.
+for f in "$PREFS_DIR/Adobe After Effects $MAJMIN "*.txt; do
+  [[ -e "$f" && "${f##*/}" != *-* ]] && [[ ! -e "$PREFS_FILE" || "$f" -nt "$PREFS_FILE" ]] && PREFS_FILE="$f"
+done
 STARTUP_DIR="$PREFS_DIR/Scripts/Startup"
 DEFAULTS_VER="com.Adobe.After Effects.$MAJMIN"
 DEFAULTS_APP="com.Adobe.After Effects"

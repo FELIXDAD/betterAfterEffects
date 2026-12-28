@@ -3,29 +3,37 @@
 //! its parts go, as matchName paths from the layer (`tdsp`, each followed by
 //! the part's name, `tdsn`) up to an end sentinel, then the parts in the same
 //! order: an effect (`sspc`: definition and values, as in projects), a
-//! property (`tdbs`), a group (`tdgp`; a mask's is preceded by `mkif`) or
-//! text (`btds` + `btgu`). A path names a group's members with their index
-//! (`tdix`, -1 for what a layer has one of).
+//! property (`tdbs`, a path's `om-s`), a group (`tdgp`; a mask's is preceded
+//! by `mkif`) or text (`btds` + `btgu`). A path names a group's members with
+//! their index (`tdix`, -1 for what a layer has one of).
+//!
+//! What applying one does (AE 26.2.1, each case saved and applied there): an
+//! item of a list (an effect, a mask, a shape, a text animator, a style) is
+//! added at its end; a part of such an item saved without it (Mask Opacity, a
+//! shape's Fill) comes in a new one, all parts of the same index in the same
+//! one; a list saved whole replaces the layer's ([`Ffx::replaces`]).
 //!
 //! Read: effects (values, keys, expressions; pseudo effects with their
 //! definitions), the layer's properties (Transform, Source Text, text
 //! options …; those BAE does not use yet kept as AE data and listed in
 //! [`Ffx::unused`]), layer contents (masks, shape items, text animators, as
-//! the .aep reader reads them) and Photoshop layer styles (their static
-//! values). What is not read is listed in [`Ffx::skipped`].
+//! the .aep reader reads them) and Photoshop layer styles. What is not read is
+//! listed in [`Ffx::skipped`].
 
-use std::collections::{BTreeMap, HashMap};
+use std::collections::HashMap;
+use std::sync::Arc;
 
-use bae_model::layer_styles::{self, Control};
-use bae_model::{AttrSpec, EffectDef, PrimTree, Value};
+use bae_model::layer_styles;
+use bae_model::{AttrMap, AttrSpec, EffectDef, PrimSpec, PrimTree, PrimType, Value};
 
 use super::{
-    Chunk, Clock, Effects, Fields, LayerFlags, LayerInfo, PERCENT_AS_FRACTION, PropContext,
-    ReportItem, UNLINKED, items, mask, masks, param_types, pard, parse_chunks, raw_prop,
-    shape_contents, shape_item, source_text, text_animator, text_animators,
+    Chunk, Clock, Effects, Fields, LAYER_STYLES, LayerFlags, LayerInfo, PARAM_COLOR,
+    PERCENT_AS_FRACTION, PropContext, ReportItem, UNLINKED, hidden, items, mask, masks,
+    param_types, pard, parse_chunks, raw_prop, reshape, shape_contents, shape_item, source_text,
+    text_animator, text_animators,
 };
 use crate::Error;
-use crate::names::Segment;
+use crate::names::{self, Segment};
 
 /// What a preset adds to a layer.
 #[derive(Clone, Debug, Default)]
@@ -34,6 +42,10 @@ pub struct Ffx {
     pub properties: Vec<FfxProperty>,
     pub styles: Vec<FfxStyle>,
     pub contents: Vec<FfxContent>,
+    /// The layer's folders whose whole group the preset has (`effects`,
+    /// `masks`, `contents`, `animators`, `layer_styles`): what the layer has
+    /// there gives way to the preset's.
+    pub replaces: Vec<&'static str>,
     /// Parts not read yet, by their names in the preset.
     pub skipped: Vec<String>,
     /// Layer properties read but not used by BAE yet (kept as AE data), by
@@ -46,6 +58,13 @@ pub struct Ffx {
     /// The pixel aspect ratios of that layer and of its comp: a layer and a
     /// comp with others get points and positions as wide on the screen.
     pub aspect: [f64; 2],
+    /// The size of that layer's source, which its anchor point is a fraction
+    /// of: one pixel for a layer without (text, shapes, cameras, lights).
+    pub source: [f64; 2],
+    /// Whether its anchor point came with the whole Transform group: AE puts
+    /// that one at the same place in the picture of a layer of another size,
+    /// an anchor point saved alone at the same pixel (26.2.1).
+    pub anchor_in_picture: bool,
     /// The masks' ids and names (a text path names its mask by id).
     mask_ids: Vec<(u32, String)>,
     /// Text paths, by their mask's id, until every mask is read.
@@ -68,6 +87,8 @@ pub struct FfxEffect {
     pub match_name: String,
     /// The instance's name (the effect's, or what it was renamed to).
     pub name: String,
+    /// The effect's own name, in the language of the AE that wrote it.
+    pub default_name: String,
     /// Whether it is on.
     pub enabled: bool,
     /// A pseudo effect's own definition.
@@ -78,7 +99,9 @@ pub struct FfxEffect {
     /// Options ([`super::compositing_attr`]), whose Effect Opacity can have
     /// an expression too, [`bae_model::effect::STATE_ATTR`] and, where the
     /// preset has the mask the effect is limited to, a reference to it.
-    pub params: bae_model::AttrMap,
+    pub params: AttrMap,
+    /// Puppet pins and paint strokes, in pixels of [`Ffx::size`].
+    pub children: Vec<PrimTree>,
     /// The mask it is limited to, by its id or its place among the preset's.
     mask: Option<u32>,
 }
@@ -93,16 +116,40 @@ pub struct FfxProperty {
     pub spec: AttrSpec,
 }
 
-/// A Photoshop layer style of a preset (Layer Styles ▸ Drop Shadow …): it
-/// turns the style on, with the static values the preset stores.
-#[derive(Clone, Debug, PartialEq)]
+/// A Photoshop layer style of a preset (Layer Styles ▸ Drop Shadow …), or its
+/// Blending Options.
+#[derive(Clone, Debug)]
 pub struct FfxStyle {
-    /// `dropShadow` … ([`layer_styles::GROUPS`]).
+    /// `dropShadow` … ([`layer_styles::GROUPS`]); [`layer_styles::PRIM`] for
+    /// all of them, switched off.
     pub token: String,
-    /// `param:<id>` → value.
-    pub values: BTreeMap<String, Value>,
+    /// Whether the style is on.
+    pub enabled: bool,
+    /// `param:<id>` → its value, keys and expression, for what the preset has.
+    pub values: AttrMap,
 }
 
+/// The lists of a layer: the folder BAE has each in, and its group's path.
+const LISTS: [(&str, &[&str]); 5] = [
+    ("effects", &["ADBE Effect Parade"]),
+    ("masks", &["ADBE Mask Parade"]),
+    ("contents", &["ADBE Root Vectors Group"]),
+    (
+        "animators",
+        &["ADBE Text Properties", "ADBE Text Animators"],
+    ),
+    (layer_styles::PRIM, &[LAYER_STYLES]),
+];
+
+/// How many steps of `path` lead to the item of a list the part is in, when
+/// the preset has only a part of that item.
+fn item_of(path: &[&str]) -> Option<usize> {
+    let (_, list) = LISTS[1..].iter().find(|(_, l)| path.starts_with(l))?;
+    (path.len() > list.len() + 1).then_some(list.len() + 1)
+}
+
+const TRANSFORM: &str = "ADBE Transform Group";
+const TEXT: &str = "ADBE Text Properties";
 /// A text animator's path from its layer.
 const TEXT_ANIMATOR: [&str; 3] = [
     "ADBE Text Properties",
@@ -171,6 +218,47 @@ impl<'a> Chunk<'a> {
     }
 }
 
+/// The path after a preset's last part.
+pub(super) const END: &str = "ADBE End of path sentinel";
+
+/// The effect the `.ffx` preset that begins with `head` is for: the only part
+/// it has. (It names its parts at its start, before what they hold.)
+pub fn ffx_effect(head: &[u8]) -> Option<String> {
+    if !is_ffx(head) {
+        return None;
+    }
+    let mut only = None;
+    let mut at = 12;
+    loop {
+        let size = Fields(head).u32(at + 4)? as usize;
+        let (id, body) = (head.get(at..at + 4)?, at + 8);
+        let list = match id {
+            b"LIST" => head.get(body..body + 4)?,
+            _ => &[],
+        };
+        if list == b"besc" {
+            at = body + 4;
+            continue;
+        }
+        if list == b"tdsp" {
+            let path = parse_chunks(head.get(body + 4..body.checked_add(size)?)?, 0).ok()?;
+            let steps = path.iter().filter(|s| s.is_list(b"tdsi"));
+            let names = steps.filter_map(|s| s.child(b"tdmn"));
+            let names: Vec<String> = names
+                .map(|n| Fields(n.data).cstr(0, n.data.len()))
+                .collect();
+            match &names[..] {
+                [end] if end == END => return only,
+                [parade, effect] if parade == "ADBE Effect Parade" && only.is_none() => {
+                    only = Some(effect.clone());
+                }
+                _ => return None,
+            }
+        }
+        at = body.checked_add(size)? + size % 2;
+    }
+}
+
 /// Whether `bytes` look like an `.ffx` preset.
 pub fn is_ffx(bytes: &[u8]) -> bool {
     bytes.len() >= 12 && &bytes[..4] == b"RIFX" && &bytes[8..12] == b"FaFX"
@@ -220,10 +308,7 @@ pub fn read_ffx(bytes: &[u8]) -> Result<Ffx, Error> {
                     })
                 })
                 .collect();
-            if path
-                .first()
-                .is_some_and(|m| m.match_name() == "ADBE End of path sentinel")
-            {
+            if path.first().is_some_and(|m| m.match_name() == END) {
                 ended = true;
             } else if !ended {
                 targets.push((path, String::new()));
@@ -279,6 +364,12 @@ pub fn read_ffx(bytes: &[u8]) -> Result<Ffx, Error> {
             .zip(beso.u16(30))
             .map_or([1920.0, 1080.0], |(w, h)| [f64::from(w), f64::from(h)]),
         aspect: [aspect(32), aspect(40)],
+        // Bytes 20–23 say what the layer was: 0 one with a source, 1 a light,
+        // 2 a camera, 3 text, 4 shapes.
+        source: match (beso.u32(20), beso.u16(24), beso.u16(26)) {
+            (Some(0), Some(w), Some(h)) if w > 0 && h > 0 => [f64::from(w), f64::from(h)],
+            _ => [1.0; 2],
+        },
         ..Ffx::default()
     };
     let mut report = Vec::new();
@@ -294,37 +385,65 @@ pub fn read_ffx(bytes: &[u8]) -> Result<Ffx, Error> {
         param_types(std::slice::from_ref(*part), &mut types);
     }
     let mut parts = targets.iter().zip(parts).peekable();
+    // The Layer Styles, put together from the parts that have some of them.
+    let mut styles = Chunk::group();
     while let Some(((path, name), part)) = parts.next() {
         let at: Vec<String> = path.iter().map(Step::match_name).collect();
         let at: Vec<&str> = at.iter().map(String::as_str).collect();
-        // Properties of a text animator, saved without the animator: AE puts
-        // them in a new one (26.2.1), all of the same index in the same one.
-        if at.starts_with(&TEXT_ANIMATOR) && at.len() > TEXT_ANIMATOR.len() {
-            let own = TEXT_ANIMATOR.len();
-            let mut animator = Chunk::group();
-            animator.put(&path[own..], part.0);
+        if at.is_empty() {
+            continue;
+        }
+        for (folder, list) in LISTS {
+            if list.starts_with(&at) && !out.replaces.contains(&folder) {
+                out.replaces.push(folder);
+            }
+        }
+        if at == [LAYER_STYLES] {
+            // (Hidden: a layer without styles.)
+            if !hidden(part.0) {
+                styles = part.0.clone();
+            }
+            continue;
+        }
+        if at[0] == LAYER_STYLES {
+            styles.put(&path[1..], part.0);
+            continue;
+        }
+        // Parts of one item saved without the item: AE puts them in a new one,
+        // all of the same index in the same one.
+        let read = if let Some(own) = item_of(&at) {
+            let mut item = Chunk::group();
+            item.put(&path[own..], part.0);
             while let Some(((path, _), part)) =
                 parts.next_if(|((p, _), _)| p.len() > own && p[..own] == path[..own])
             {
-                animator.put(&path[own..], part.0);
+                item.put(&path[own..], part.0);
             }
-            read_part(
-                &mut out,
-                &TEXT_ANIMATOR,
-                "",
-                (&animator, &[]),
-                &types,
-                &cx,
-                &mut report,
-            );
-            continue;
-        }
-        if !read_part(&mut out, &at, name, part, &types, &cx, &mut report) {
+            let item = (&item, &[][..]);
+            read_part(&mut out, &at[..own], "", item, &types, &cx, &mut report)
+        } else {
+            read_part(&mut out, &at, name, part, &types, &cx, &mut report)
+        };
+        if !read {
             out.skipped.push(if name.is_empty() {
                 at.join(" > ")
             } else {
                 name.clone()
             });
+        }
+    }
+    read_styles(&mut out, &styles, &cx, &mut report);
+    if !super::group_enabled(&styles) {
+        out.styles.push(FfxStyle {
+            token: layer_styles::PRIM.to_owned(),
+            enabled: false,
+            values: AttrMap::new(),
+        });
+    }
+    // What the readers left out of a part they took.
+    for name in report.into_iter().filter_map(|r| r.match_name) {
+        if !out.skipped.contains(&name) {
+            out.skipped.push(name);
         }
     }
     // A text path naming a mask the preset does not have names one of the
@@ -374,7 +493,7 @@ pub fn read_ffx(bytes: &[u8]) -> Result<Ffx, Error> {
     let text = targets
         .iter()
         .filter_map(|(path, _)| path.first())
-        .any(|m| m.match_name() == TEXT_ANIMATOR[0]);
+        .any(|m| m.match_name() == TEXT);
     if per_char_3d && text {
         out.properties.push(FfxProperty {
             path: Vec::new(),
@@ -407,9 +526,8 @@ fn untab(ffx: &mut Ffx) {
             x.source = out;
         }
     };
-    for e in &mut ffx.effects {
-        e.name = untabbed(&e.name);
-        e.params.values_mut().for_each(expression);
+    for s in &mut ffx.styles {
+        s.values.values_mut().for_each(expression);
     }
     for p in &mut ffx.properties {
         expression(&mut p.spec);
@@ -427,6 +545,11 @@ fn untab(ffx: &mut Ffx) {
     }
     for c in &mut ffx.contents {
         tree(&mut c.tree, &expression);
+    }
+    for e in &mut ffx.effects {
+        e.name = untabbed(&e.name);
+        e.params.values_mut().for_each(expression);
+        e.children.iter_mut().for_each(|c| tree(c, &expression));
     }
 }
 
@@ -469,7 +592,9 @@ fn read_part(
     };
     match (path, part.list.as_ref()) {
         (["ADBE Effect Parade", mn], Some(b"sspc")) => {
-            out.effects.push(effect(mn, name, part, types, cx, report));
+            let size = out.size;
+            out.effects
+                .push(effect(mn, name, part, size, types, cx, report));
             true
         }
         (["ADBE Mask Parade", "ADBE Mask Atom"], Some(b"tdgp")) => {
@@ -549,32 +674,35 @@ fn read_part(
             }
             true
         }
-        ([styles, group], Some(b"tdgp")) if *styles == "ADBE Layer Styles" => {
-            match style(group, part, cx.clock, cx.layer, report) {
-                Some(style) => {
-                    out.styles.push(style);
-                    true
-                }
-                None => false,
-            }
-        }
         // `otst`: Orientation.
         ([.., mn], Some(b"tdbs" | b"otst")) => {
-            let units = if PERCENT_AS_FRACTION.contains(mn) {
-                [100.0; 3]
-            } else {
-                [1.0; 3]
+            let raw = raw_prop(part);
+            let color = raw.dims() == 4;
+            let units = match *mn {
+                "ADBE Anchor Point" => [out.source[0], out.source[1], out.source[1]],
+                _ if PERCENT_AS_FRACTION.contains(mn) => [100.0; 3],
+                // ARGB, 0 to 255.
+                _ if color => [1.0 / 255.0; 3],
+                _ => [1.0; 3],
             };
-            match raw_prop(part).into_attr(mn, units, cx.clock, cx.layer, report, LAYER) {
+            match raw.into_attr(mn, units, cx.clock, cx.layer, report, LAYER) {
+                Some(spec) if color => property(out, path, reshape(spec, PARAM_COLOR)),
                 Some(spec) => property(out, path, spec),
                 None => false,
             }
         }
         // A group of them (Transform, the Effects, text options …): each
-        // member, read as if it were a part of its own.
-        ([_, ..], Some(b"tdgp")) => {
+        // member, read as if it were a part of its own. What AE hides in it is
+        // not the layer's (a 2D layer's X Rotation, a Position's X while its
+        // dimensions are not separated).
+        ([.., group], Some(b"tdgp")) => {
+            let separated = *group == TRANSFORM && separated(part);
+            out.anchor_in_picture |= *group == TRANSFORM;
             let mut all = true;
             for (mn, c) in items(part) {
+                if hidden(c) || separated && mn == "ADBE Position" {
+                    continue;
+                }
                 let mut at = path.to_vec();
                 at.push(&mn);
                 all &= read_part(out, &at, "", (c, &[]), types, cx, report);
@@ -583,6 +711,14 @@ fn read_part(
         }
         _ => false,
     }
+}
+
+/// Whether the dimensions of Position are separated in a Transform group.
+fn separated(transform: &Chunk<'_>) -> bool {
+    transform
+        .group_item("ADBE Position")
+        .and_then(|p| Fields(p.child(b"tdsb")?.data).u32(0))
+        .is_some_and(|flags| flags & 0x800 != 0)
 }
 
 /// Whether a layer property BAE does not use has the value a new layer has
@@ -708,11 +844,13 @@ fn mask_of(sspc: &Chunk<'_>) -> Option<u32> {
     Fields(mask.data).u32(0)
 }
 
-/// An effect (`sspc`) of a preset; `name` its name in the preset, if any.
+/// An effect (`sspc`) of a preset; `name` its name in the preset, if any,
+/// `size` that of the layer it was saved from.
 fn effect(
     mn: &str,
     name: &str,
     part: &Chunk<'_>,
+    size: [f64; 2],
     types: &HashMap<String, u8>,
     cx: &PropContext<'_>,
     report: &mut Vec<ReportItem>,
@@ -735,7 +873,19 @@ fn effect(
         clock: cx.clock,
         layer: cx.layer,
     };
-    let tree = fx.effect(mn, part, 2, &[], report);
+    let mut tree = fx.effect(mn, part, 2, &[], report);
+    if !tree.children.is_empty() {
+        // Pins and strokes are not typed by the effect's definition: they are
+        // read in pixels at once.
+        let fx = Effects {
+            size: [size[0], size[1], size[1]],
+            ..fx
+        };
+        tree.children = fx.effect(mn, part, 2, &[], &mut Vec::new()).children;
+        for stroke in &mut tree.children {
+            from_the_middle(stroke, size);
+        }
+    }
     let instance = tree
         .spec
         .attrs
@@ -756,8 +906,10 @@ fn effect(
                 || k == bae_model::effect::STATE_ATTR
         })
         .collect();
+    let default_name = part.child(b"fnam").map(|f| pard::text(f.data));
     FfxEffect {
         match_name: mn.to_owned(),
+        default_name: default_name.unwrap_or_default(),
         name: if name.is_empty() {
             instance.unwrap_or_else(|| mn.to_owned())
         } else {
@@ -766,48 +918,75 @@ fn effect(
         enabled,
         definition,
         params,
+        children: tree.children.into_iter().map(bae_tree).collect(),
         mask: mask_of(part),
     }
 }
 
-/// A style group (`dropShadow/enabled`) as BAE's style and its values; `None`
-/// for one BAE does not have or with keys or expressions.
-fn style(
-    group: &str,
-    part: &Chunk<'_>,
-    clock: &Clock,
-    layer: &LayerInfo,
-    report: &mut Vec<ReportItem>,
-) -> Option<FfxStyle> {
-    let token = group.strip_suffix("/enabled")?;
-    let style = layer_styles::group(token)?;
-    let mut values = BTreeMap::new();
-    for (mn, chunk) in items(part) {
-        let Some(field) = style.fields.iter().find(|f| f.match_name == mn) else {
-            continue;
-        };
-        if !chunk.is_list(b"tdbs") {
-            continue;
+/// A preset has the path of a paint stroke from the middle of the layer (its
+/// size is `size`) and with where the stroke is moved to; BAE from the layer's
+/// corner and without, as a project.
+fn from_the_middle(stroke: &mut PrimTree, size: [f64; 2]) {
+    let point = |name: &str| {
+        let key = names::encode_names(&["ADBE Paint Transform", name]);
+        let spec = stroke.spec.attrs.get(&key)?;
+        let first = spec.keyframes.values().next().map(|k| &k.value);
+        match first.or(spec.value.as_ref())? {
+            Value::Vec2([x, y]) | Value::Vec3([x, y, _]) => Some([*x, *y]),
+            _ => None,
         }
-        let spec = raw_prop(chunk).into_attr(&mn, [1.0; 3], clock, layer, report, "")?;
-        if !spec.keyframes.is_empty() || spec.expression.is_some() {
-            return None;
+    };
+    let [anchor, position] =
+        ["ADBE Paint Anchor Point", "ADBE Paint Position"].map(|p| point(p).unwrap_or_default());
+    let by = [0, 1].map(|i| size[i] / 2.0 + anchor[i] - position[i]);
+    let path = names::encode_names(&["ADBE Paint Shape"]);
+    let Some(spec) = stroke.spec.attrs.get_mut(&path) else {
+        return;
+    };
+    let keys = spec.keyframes.values_mut().map(|k| &mut k.value);
+    for value in spec.value.iter_mut().chain(keys) {
+        if let Value::Bezier(path) = value {
+            for v in &mut Arc::make_mut(path).vertices {
+                *v = [v[0] + by[0], v[1] + by[1]];
+            }
         }
-        let Some(value) = spec.value else {
-            continue;
-        };
-        let typed = match (field.kind, value) {
-            (Control::Switch(_), v) => Value::Bool(v.as_f64()? != 0.0),
-            (Control::Menu(..), v) => Value::Int(v.as_f64()?.round() as i64),
-            (Control::Number(..) | Control::Angle(_), v) => Value::Float(v.as_f64()?),
-            (_, v) => v,
-        };
-        values.insert(bae_model::effect::param_attr(field.id), typed);
     }
-    Some(FfxStyle {
-        token: token.to_owned(),
-        values,
-    })
+}
+
+/// The styles in `group` (`ADBE Layer Styles`, whole or put together from
+/// single parts), without those nobody added, which AE hides.
+fn read_styles(
+    out: &mut Ffx,
+    group: &Chunk<'_>,
+    cx: &PropContext<'_>,
+    report: &mut Vec<ReportItem>,
+) {
+    for (mn, c) in items(group) {
+        let blending = &layer_styles::GROUPS[0];
+        let style = match mn.strip_suffix("/enabled") {
+            Some(token) => layer_styles::group(token),
+            None => (mn == "ADBE Blend Options Group").then_some(blending),
+        };
+        let Some(style) = style else {
+            out.skipped.push(mn);
+            continue;
+        };
+        if hidden(c) && style.token != blending.token {
+            continue;
+        }
+        let mut spec = PrimSpec::def(PrimType::EFFECT);
+        cx.member(&mn, c, &[LAYER_STYLES], &mut spec, report);
+        let values = spec.attrs.into_iter().filter_map(|(attr, mut a)| {
+            let field = crate::ae_styles::field_of(&attr)?;
+            crate::ae_styles::retype(field, &mut a);
+            Some((bae_model::effect::param_attr(field.id), a))
+        });
+        out.styles.push(FfxStyle {
+            token: style.token.to_owned(),
+            enabled: super::group_enabled(c),
+            values: values.collect(),
+        });
+    }
 }
 
 #[cfg(test)]
@@ -866,6 +1045,45 @@ mod tests {
             children.push(leaf(b"Utf8", e.as_bytes()));
         }
         list(b"tdbs", &children)
+    }
+
+    /// Presets of older versions have names without the `Utf8` around them.
+    #[test]
+    fn a_mask_of_an_older_preset_keeps_its_name() {
+        let name = leaf(b"tdsn", b"Lyrical Path \0");
+        let mask = [leaf(b"mkif", &[0; 48]), list(b"tdgp", &[name])].concat();
+        let path: &[&str] = &["ADBE Mask Parade", "ADBE Mask Atom#0"];
+        let read = read_ffx(&preset(&[(path, "Lyrical Path ")], &[mask])).unwrap();
+        let name = &read.contents[0].tree.spec.attrs["name"].value;
+        assert_eq!(*name, Some(Value::String("Lyrical Path ".into())));
+    }
+
+    /// What the preset is for is read from its first bytes.
+    #[test]
+    fn a_preset_for_one_effect_says_so_at_its_start() {
+        let blur: &[&str] = &["ADBE Effect Parade", "ADBE Gaussian Blur 2#0"];
+        let (opacity, value) = (&["ADBE Transform Group", "ADBE Opacity"][..], || {
+            tdbs(0.5, None)
+        });
+        let head = |targets: &[(&[&str], &str)]| {
+            let parts: Vec<_> = targets.iter().map(|_| value()).collect();
+            let bytes = preset(targets, &parts);
+            ffx_effect(&bytes[..bytes.len() - 40])
+        };
+        let only = head(&[(blur, "\u{9ad8}\u{65af}\u{6a21}\u{7cca}")]);
+        assert_eq!(only.as_deref(), Some("ADBE Gaussian Blur 2"));
+        assert_eq!(head(&[(blur, "Blur"), (opacity, "Opacity")]), None);
+        assert_eq!(head(&[(blur, "Blur"), (blur, "Blur 2")]), None);
+        assert_eq!(head(&[]), None);
+        assert_eq!(
+            ffx_effect(b"RIFX\0\0\0\x20FaFXLIST\xff\xff\xff\xffbesc"),
+            None
+        );
+        assert_eq!(
+            ffx_effect(b"RIFX\0\0\0\x20FaFXLIST\xff\xff\xff\xfftdsp"),
+            None
+        );
+        assert_eq!(ffx_effect(b"{}"), None);
     }
 
     #[test]

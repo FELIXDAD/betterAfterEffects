@@ -839,7 +839,7 @@ fn reopen(h: &mut Ui, path: &Path) {
 #[test]
 fn reopening_restores_every_open_comp_its_time_and_the_active_one() {
     let tmp = tempfile::tempdir().unwrap();
-    for name in ["两个 合成.bae", "两个 合成.baez"] {
+    for name in ["两个 合成.bae", "两个 合成.baez", "两个 合成.aep"] {
         let path = tricky_dir(tmp.path()).join(name);
         let mut h = gui();
         let (first, second, t1, t2) = two_comps_saved(&mut h, &path);

@@ -253,6 +253,9 @@ fn rough_output(@builtin(global_invocation_id) id: vec3<u32>) {
     let q = (vec2<f32>(p) + 0.5 - f.arg[1].xy) / f.arg[1].zw;
     var rgb = straight(select(blur, c, c.a > 0.0));
     let b = min(blur.a, 1.0);
+    // Roughen, Roughen Color and Spiky: the colours run into each other near an edge, as
+    // the blur has them.
+    if mode <= 2 || mode == 4 { rgb = mix(straight(blur), rgb, c.a * b); }
     let slope = 4.0 * b * (1.0 - b);
     var coverage = c.a;
     if mode <= 4 {
@@ -265,17 +268,17 @@ fn rough_output(@builtin(global_invocation_id) id: vec3<u32>) {
         let times = select(b, c.a, mode == 3);
         // No octaves add up to more than this. Spikes reach out from where b is small.
         let far = select(reach, max(reach, 1.2 * influence), mode == 4) * 3.2;
+        let enough = select(1.0, 2.0, mode == 2);
         var noise = 0.0;
-        if influence > 0.0 && (mode == 2 || (times * (middle - gain * far) < 1.0 && middle + gain * far > 0.0)) {
+        if influence > 0.0 && times * (middle - gain * far) < enough && middle + gain * far > 0.0 {
             noise = rough_fractal(q);
         }
         var moved = reach * noise;
         if mode == 4 { moved = influence * (0.04 + select(0.52 * slope, 1.16, noise > 0.0) * noise); }
-        coverage = saturate(times * (middle + gain * moved));
-        if mode == 2 {
-            let rim = 1.0 - smoothstep(0.59, 0.77, b + 0.63 * noise * influence);
-            rgb = mix(rgb, f.arg[3].rgb, rim);
-        }
+        let whole = times * (middle + gain * moved);
+        coverage = saturate(whole);
+        // What is over full coverage takes the edge's colour away.
+        if mode == 2 { rgb = mix(f.arg[3].rgb, rgb, saturate(whole - 1.0)); }
     } else {
         var noise = 0.0;
         if influence > 0.0 && slope > 0.0 { noise = rough_fractal(q); }

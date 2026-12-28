@@ -43,5 +43,10 @@ egui_kittest.workspace = true
 eframe = { version = "0.36.2", default-features = false, features = ["wgpu_no_default_features"] }
 wgpu.workspace = true
 
+# eframe leaves it to the program to say which window system winit is for on Linux, where
+# only clippy and the tests run.
+[target.'cfg(target_os = "linux")'.dev-dependencies]
+winit = { workspace = true, features = ["x11"] }
+
 [lints]
 workspace = true

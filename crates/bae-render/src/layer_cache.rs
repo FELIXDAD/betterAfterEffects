@@ -34,7 +34,7 @@ use std::sync::{Arc, Weak};
 
 use bae_gpu::GpuContext;
 use parking_lot::Mutex;
-use rustc_hash::{FxHashMap, FxHasher};
+use rustc_hash::{FxHashMap, FxHashSet, FxHasher};
 
 use crate::GpuImage;
 use crate::graph::{MixCoverage, NodeKind, RenderGraph};
@@ -196,6 +196,28 @@ pub(crate) fn keeps(kind: &NodeKind) -> bool {
         kind,
         NodeKind::Effect(_) | NodeKind::Composite(_) | NodeKind::Mix(_)
     )
+}
+
+/// The images, by their keys, that effects of `graph` read of other times, and what those
+/// effects get at this one: the frames that come next read them again. An effect that starts
+/// the next two frames ahead ([`crate::Effect::starts_ahead`]) has what is below it drawn at
+/// three times, and so had the next frame, two of which are the same: a plug-in's below it
+/// rendered every frame three times.
+pub(crate) fn read_again(graph: &RenderGraph, keys: &[Option<u64>]) -> FxHashSet<u64> {
+    let mut again = FxHashSet::default();
+    for node in &graph.nodes {
+        let NodeKind::Effect(effect) = &node.kind else {
+            continue;
+        };
+        let now = effect.frame.comp_time;
+        let others = effect.layers.iter().filter(|(dep, _)| dep.time != now);
+        let mut read: Vec<_> = others.map(|(_, id)| *id).collect();
+        if !read.is_empty() {
+            read.push(effect.input);
+        }
+        again.extend(read.iter().filter_map(|id| keys[id.index()]));
+    }
+    again
 }
 
 /// Statistics of a [`LayerCache`].
@@ -437,8 +459,11 @@ pub(crate) struct LayerLookup<'a> {
     pub keys: &'a [Option<u64>],
     /// Keep the frame itself too (not when a frame cache keeps it).
     pub keep_output: bool,
-    /// Keep only these keys (a batch renderer: what the frame before drew).
+    /// Keep only these keys (a batch renderer: what the frame before drew), and those of
+    /// `again`.
     pub only: Option<&'a rustc_hash::FxHashSet<u64>>,
+    /// [`read_again`].
+    pub again: &'a rustc_hash::FxHashSet<u64>,
     /// Composites the frame before left to an effect to overwrite instead of
     /// keeping them ([`crate::EncodeContext::writable_effect_layer`]): drawn
     /// the same again, they are kept (and the effect copies them).
@@ -448,7 +473,7 @@ pub(crate) struct LayerLookup<'a> {
 impl LayerLookup<'_> {
     /// Whether the frame's image under `key` goes into the cache.
     pub(crate) fn keeps(&self, key: u64) -> bool {
-        self.only.is_none_or(|only| only.contains(&key))
+        self.only.is_none_or(|only| only.contains(&key)) || self.again.contains(&key)
     }
 
     /// Finds the nodes the frame needs in the cache, from the output down: a

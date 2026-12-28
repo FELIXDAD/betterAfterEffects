@@ -233,7 +233,7 @@ mod tests {
         {
             bytes[FIRST + 4 * k..FIRST + 4 * k + 4].copy_from_slice(&v.to_be_bytes());
         }
-        let edited = with_channel(Some(&Value::Bytes(bytes)), 4, &DEFAULT);
+        let edited = with_channel(Some(&Value::Bytes(bytes.into())), 4, &DEFAULT);
         assert_eq!(channels_in(Some(&edited))[2], [0.0, 0.5, 1.0, 0.0, 1.0]);
         assert_eq!(channels_in(Some(&edited))[4], DEFAULT);
     }

@@ -11,7 +11,7 @@
 //! it), so unpacking happens on a thread of its own; only pictures drawn on
 //! other threads than the window's wait for it.
 use bae_model::effect::camera_tracks::{DISPLAY_POINTS, Shot, TrackPoint};
-use bae_model::{AttrSpec, Keyframe, PrimView, Time, Value};
+use bae_model::{AttrSpec, Bytes, Keyframe, PrimView, Time, Value};
 use glam::{DAffine2, DQuat, DVec2, DVec3};
 use rustc_hash::{FxHashMap, FxHashSet};
 use serde::{Deserialize, Serialize};
@@ -530,7 +530,7 @@ pub struct Recorded {
     /// Of the link alone, which names the positions by their check.
     named: u64,
     link: Link,
-    sources: Mutex<(Vec<u8>, Option<Vec<u8>>)>,
+    sources: Mutex<(Bytes, Option<Bytes>)>,
     points: OnceLock<Option<Points>>,
 }
 impl std::fmt::Debug for Recorded {
@@ -671,7 +671,7 @@ pub(crate) fn keyframes(recorded: &Recorded) -> AttrSpec {
         ];
         let bytes = token.map(u32::to_le_bytes).as_flattened().to_vec();
         spec.keyframes
-            .insert(t, Keyframe::hold(Value::Bytes(bytes)));
+            .insert(t, Keyframe::hold(Value::Bytes(bytes.into())));
     }
     spec
 }

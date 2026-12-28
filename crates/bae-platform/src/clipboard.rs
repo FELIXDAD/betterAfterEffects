@@ -185,6 +185,7 @@ pub struct Saved {
 const SAVED: &[u8; 8] = b"BAECLIP1";
 
 /// Whether a kind is worth saving beside the others.
+#[cfg(any(target_os = "macos", windows, test))]
 fn worth(kind: &str, all: &[String]) -> bool {
     let own = |k: &str| {
         k.starts_with("com.adobe.illustrator.pgf") || k.starts_with("Adobe Illustrator PGF")
@@ -873,7 +874,7 @@ mod imp {
 fn may_change() -> bool {
     // (A new one forgets what is put on it until somebody looks at it.)
     let _ = sequence();
-    cfg!(target_os = "macos") || std::env::var_os("CI").is_some()
+    cfg!(target_os = "macos") || cfg!(windows) && std::env::var_os("CI").is_some()
 }
 
 /// The tests that use the clipboard take turns.

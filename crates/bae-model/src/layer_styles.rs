@@ -823,7 +823,7 @@ impl<'a> Pattern<'a> {
     pub fn to_value(&self) -> Value {
         let [w, h] = self.size.map(u32::to_le_bytes);
         let head = [w, h, self.angle.to_le_bytes()].concat();
-        Value::Bytes([&head, self.pixels].concat())
+        Value::Bytes([&head, self.pixels].concat().into())
     }
 
     pub fn from_value(value: &'a Value) -> Option<Self> {

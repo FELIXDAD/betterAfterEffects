@@ -191,11 +191,25 @@ pub(super) unsafe extern "C" fn blur(
     flags: i32,
     world: *mut ae::PF_EffectWorld,
 ) -> ae::PF_Err {
-    // SAFETY: the plug-in's world, or null.
+    // SAFETY: as the plug-in says.
+    unsafe { through(&kernel(radius), flags, true, world) }
+}
+
+/// The world's picture through `kernel`. `weighted`: its colours count as much as their
+/// alpha.
+///
+/// # Safety
+/// `world` is null or a live world.
+unsafe fn through(
+    kernel: &[f32],
+    flags: i32,
+    weighted: bool,
+    world: *mut ae::PF_EffectWorld,
+) -> ae::PF_Err {
+    // SAFETY: as the caller accepts.
     let Some(w) = (unsafe { world.as_ref() }).filter(|w| !w.data.is_null()) else {
         return crate::gaps::refused(ae::PF_Err_BAD_CALLBACK_PARAM as ae::PF_Err);
     };
-    let kernel = kernel(radius);
     let channels: [bool; 4] = std::array::from_fn(|i| flags & (1 << i) != 0);
     if w.width <= 0 || w.height <= 0 || kernel.len() == 1 || flags & (ACROSS | DOWN) == 0 {
         return ae::PF_Err_NONE as ae::PF_Err;
@@ -215,13 +229,14 @@ pub(super) unsafe extern "C" fn blur(
         for x in 0..size[0] {
             // SAFETY: inside the plug-in's world.
             let [a, r, g, b] = unsafe { rows.read(x, y) };
-            picture.pixels.push([a, r * a, g * a, b * a]);
+            let by = if weighted { a } else { 1.0 };
+            picture.pixels.push([a, r * by, g * by, b * by]);
         }
     }
     let repeat = flags & REPEAT_EDGES != 0;
     for (flag, down) in [(ACROSS, false), (DOWN, true)] {
         if flags & flag != 0 {
-            picture = picture.along(&kernel, down, repeat);
+            picture = picture.along(kernel, down, repeat);
         }
     }
     share(size[1], |mine| {
@@ -236,6 +251,7 @@ pub(super) unsafe extern "C" fn blur(
                     let new = std::array::from_fn(|i| match (channels[i], i) {
                         (false, _) => was[i],
                         (true, 0) => v[0],
+                        (true, _) if !weighted => v[i],
                         (true, _) if alpha > 0.0 => v[i] / alpha,
                         _ => 0.0,
                     });
@@ -247,9 +263,126 @@ pub(super) unsafe extern "C" fn blur(
     ae::PF_Err_NONE as ae::PF_Err
 }
 
+/// The kernel of a draft layer: one box, wide enough to blur as much.
+fn draft_kernel(radius: f64) -> Vec<f32> {
+    let reach = radius.max(0.0) * BOX * 1.4;
+    if reach < 1.0 {
+        return kernel(radius);
+    }
+    let mut half = vec![1.0; reach.floor() as usize + 1];
+    half.push(reach.fract());
+    let sum = 1.0 + 2.0 * reach;
+    half.iter().map(|w| (w / sum) as f32).collect()
+}
+
+/// AEGP_FastBlur: [`blur`] of every channel both ways; beyond the edges is nothing.
+///
+/// # Safety
+/// `world` is null or a live world.
+pub(crate) unsafe fn blur_all(
+    radius: f64,
+    straight: bool,
+    draft: bool,
+    world: *mut ae::PF_EffectWorld,
+) -> ae::PF_Err {
+    let kernel = if draft {
+        draft_kernel(radius)
+    } else {
+        kernel(radius)
+    };
+    // (AE 26.2.1: the colours of a straight picture are not weighted.)
+    // SAFETY: as the caller accepts.
+    unsafe { through(&kernel, 0xf | DOWN | ACROSS, !straight, world) }
+}
+
+/// What a kernel is `distance` pixels off its middle, of `wide`: a bell that ends there at
+/// nothing.
+fn bell(distance: f64, wide: f64) -> f64 {
+    const STEEP: f64 = 2.377;
+    let end = (-STEEP).exp();
+    let at = distance / wide;
+    ((-STEEP * at * at).exp() - end).max(0.0) / (1.0 - end)
+}
+
+/// The kernel of `radius`, 255 in the middle times `times`: a row of it (`one`), or all of
+/// a square. (`even`: a value is 255 in the middle of all of them.)
+fn bells(radius: f64, times: f64, one: bool, even: bool) -> (usize, Vec<i32>) {
+    let reach = radius.max(0.0).ceil();
+    let across = -reach as i64..=reach as i64;
+    let down = if one { 0..=0 } else { across.clone() };
+    let at = |x: i64, y: i64| bell((x as f64).hypot(y as f64), radius.max(0.0) + 1.0);
+    let all: Vec<f64> = down
+        .flat_map(|y| across.clone().map(move |x| (x, y)))
+        .map(|(x, y)| at(x, y) * 255.0 * times)
+        .collect();
+    let scale = 255.0 * all.len() as f64 / all.iter().sum::<f64>();
+    let whole = |v: &f64| {
+        // (AE cuts them at 255, whatever the flags say.)
+        let v = (v + 0.5).floor().clamp(0.0, 255.0);
+        (if even { v * scale + 1e-9 } else { v }) as i32
+    };
+    (across.count(), all.iter().map(whole).collect())
+}
+
+/// `gaussian_kernel` of the utility callbacks: numbers of 32 bits, whatever kind the flags
+/// say (AE 26.2.1).
+pub(super) unsafe extern "C" fn gaussian_kernel(
+    _: ae::PF_ProgPtr,
+    radius: f64,
+    flags: ae::PF_KernelFlags,
+    times: f64,
+    diameter: *mut ae::A_long,
+    kernel: *mut c_void,
+) -> ae::PF_Err {
+    let is = |flag: u32| flags as u32 & flag != 0;
+    if diameter.is_null() || !radius.is_finite() || radius > 10_000.0 {
+        return crate::gaps::refused(ae::PF_Err_BAD_CALLBACK_PARAM as ae::PF_Err);
+    }
+    let (one, even) = (
+        is(ae::PF_KernelFlag_1D as u32),
+        is(ae::PF_KernelFlag_NORMALIZED as u32),
+    );
+    let (wide, values) = bells(radius, times, one, even);
+    // SAFETY: the plug-in's out value, and its room for a kernel of that radius.
+    unsafe {
+        diameter.write(wide as ae::A_long);
+        if !kernel.is_null() {
+            std::ptr::copy_nonoverlapping(values.as_ptr(), kernel.cast(), values.len());
+        }
+    }
+    ae::PF_Err_NONE as ae::PF_Err
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// AE 26.2.1's: rows, and the first row of squares.
+    #[test]
+    fn kernels_are_aes() {
+        let ae: [(f64, f64, bool, bool, &[i32]); 9] = [
+            (0.0, 1.0, false, false, &[255]),
+            (0.0, 2.0, false, true, &[127]),
+            (0.3, 2.0, false, true, &[0, 231, 0]),
+            (1.0, 1.0, true, false, &[129, 255, 129]),
+            (1.0, 1.0, false, true, &[136, 293, 136]),
+            (1.0, 2.0, false, true, &[135, 289, 135]),
+            (2.5, 1.0, true, false, &[23, 103, 205, 255, 205, 103, 23]),
+            (2.5, 1.0, false, true, &[0, 0, 55, 91, 55, 0, 0]),
+            (
+                5.0,
+                2.0,
+                false,
+                true,
+                &[0, 0, 11, 52, 82, 94, 82, 52, 11, 0, 0],
+            ),
+        ];
+        for (radius, times, one, even, want) in ae {
+            let (wide, all) = bells(radius, times, one, even);
+            assert_eq!((wide, &all[..wide]), (want.len(), want), "{radius} {times}");
+            assert_eq!(all.len(), if one { wide } else { wide * wide });
+        }
+    }
 
     /// AE 26.2.1's weights, the middle first.
     #[test]
@@ -280,6 +413,18 @@ mod tests {
             }
         }
         assert_eq!(kernel(0.0), [1.0]);
+        // A draft layer's, along a row.
+        for (radius, want) in [
+            (1.0, vec![0.49707, 0.251465]),
+            (2.0, vec![0.326113, 0.326113, 0.010824]),
+            (5.0, vec![0.162173, 0.162173, 0.162173, 0.094529]),
+        ] {
+            let ours = draft_kernel(radius);
+            assert_eq!(ours.len(), want.len());
+            for (ours, want) in ours.iter().zip(&want) {
+                assert!((ours - want).abs() < 3e-5, "{radius}: {ours} {want}");
+            }
+        }
     }
 
     /// Rows of 97 pixels, 8 bits, radius 5: an opaque part beside nothing, and a

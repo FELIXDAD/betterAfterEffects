@@ -5,7 +5,9 @@
 
 use std::sync::Arc;
 
+use bae_gpu::BufferInit as _;
 use bae_gpu::wgpu;
+use bae_gpu::wgpu::util::DeviceExt;
 use bae_model::Time;
 use parking_lot::Mutex;
 
@@ -148,12 +150,15 @@ const MOST: f64 = 8192.0 * 4320.0;
 /// The longest side the bars cover.
 const FARTHEST: u32 = 1 << 24;
 
-/// Colour bars as a layer source (a still): uploaded once, on first use.
+/// Colour bars as a layer source (a still). The GPU works them out for what is asked of them:
+/// a texture of each missing item, as large as the item, took 6 GB in a project of 60 layers
+/// of Photoshop files, and a quarter of a second each to fill.
 pub struct ColorBars {
     size: [u32; 2],
     label: Option<Label>,
     hash: u64,
-    image: Mutex<Option<GpuImage>>,
+    /// The size of the bars, their colours and the name.
+    bound: Mutex<Option<(std::sync::Weak<bae_gpu::GpuContext>, wgpu::BindGroup)>>,
 }
 
 impl std::fmt::Debug for ColorBars {
@@ -178,13 +183,83 @@ impl ColorBars {
             size,
             label,
             hash: hasher.finish(),
-            image: Mutex::new(None),
+            bound: Mutex::new(None),
         }
     }
 
     /// The bars of `placeholder` without its name.
     pub fn unlabeled(placeholder: &PlaceholderRef) -> Arc<dyn LayerSource> {
         Arc::new(Self::new(placeholder.size, None))
+    }
+
+    /// How many pixels, across and down, each texel of them covers. Larger ones (a damaged
+    /// project can say four billion pixels) are a smaller picture shown larger, without the
+    /// name.
+    fn step(&self) -> u32 {
+        let [width, height] = self.size.map(f64::from);
+        let step = (width.max(height) / LONGEST).max((width * height / MOST).sqrt());
+        (step.ceil() as u32).max(1)
+    }
+
+    /// What `pipelines` draw them with.
+    fn bind(&self, gpu: &bae_gpu::GpuContext, layout: &wgpu::BindGroupLayout) -> wgpu::BindGroup {
+        let step = self.step();
+        let label = self.label.as_ref().filter(|label| {
+            step == 1 && label.coverage.len() >= (label.size[0] * label.size[1]) as usize
+        });
+        let [w, h] = self.size.map(|v| v.div_ceil(step));
+        let [lw, lh] = label.map_or([0; 2], |label| label.size);
+        // As a texture of half floats would have it, whatever the project works in.
+        let level = |v: u8| half::f16::from_f32(f32::from(v) / 255.0).to_f32();
+        let color = |[r, g, b]: [u8; 3]| [level(r), level(g), level(b), 1.0];
+        let levels: Vec<f32> = (0..=255).map(level).collect();
+        let mut uniform: Vec<u8> = Vec::new();
+        uniform.extend(bytemuck::cast_slice(&[w, h, lw, lh]));
+        for [r, g, b] in BARS.into_iter().chain(STRIP) {
+            uniform.extend(bytemuck::cast_slice(&color([r, g, b])));
+        }
+        uniform.extend(bytemuck::cast_slice(&levels));
+        let device = gpu.device();
+        let uniform = device.buffer_init(&wgpu::util::BufferInitDescriptor {
+            label: Some("bae-render.color-bars"),
+            contents: &uniform,
+            usage: wgpu::BufferUsages::UNIFORM,
+        });
+        let name = device.create_texture_with_data(
+            gpu.queue(),
+            &wgpu::TextureDescriptor {
+                label: Some("bae-render.color-bars"),
+                size: wgpu::Extent3d {
+                    width: lw.max(1),
+                    height: lh.max(1),
+                    depth_or_array_layers: 1,
+                },
+                mip_level_count: 1,
+                sample_count: 1,
+                dimension: wgpu::TextureDimension::D2,
+                format: wgpu::TextureFormat::R8Unorm,
+                usage: wgpu::TextureUsages::TEXTURE_BINDING,
+                view_formats: &[],
+            },
+            wgpu::util::TextureDataOrder::LayerMajor,
+            label.map_or(&[0], |label| &label.coverage),
+        );
+        device.create_bind_group(&wgpu::BindGroupDescriptor {
+            label: Some("bae-render.color-bars"),
+            layout,
+            entries: &[
+                wgpu::BindGroupEntry {
+                    binding: 0,
+                    resource: uniform.as_entire_binding(),
+                },
+                wgpu::BindGroupEntry {
+                    binding: 1,
+                    resource: wgpu::BindingResource::TextureView(
+                        &name.create_view(&Default::default()),
+                    ),
+                },
+            ],
+        })
     }
 }
 
@@ -197,54 +272,213 @@ impl LayerSource for ColorBars {
         self.hash
     }
 
+    fn takes_texture(&self) -> bool {
+        true
+    }
+
     fn render(
         &self,
         ctx: &mut EncodeContext<'_>,
-        _request: &SourceRequest,
+        request: &SourceRequest,
     ) -> Result<GpuImage, RenderError> {
-        let mut image = self.image.lock();
-        if let Some(image) = image.as_ref() {
-            return Ok(image.clone());
-        }
-        // Larger ones (a damaged project can say four billion pixels) are a
-        // smaller picture shown larger, without the name.
-        let [width, height] = self.size.map(f64::from);
-        let step = (width.max(height) / LONGEST)
-            .max((width * height / MOST).sqrt())
-            .ceil() as u32;
-        let [w, h] = self.size.map(|v| v.div_ceil(step.max(1)));
-        let label = self.label.as_ref().filter(|_| step <= 1);
-        let data: Vec<u8> = color_bars([w, h], label)
-            .iter()
-            .flat_map(|p| p.map(|v| half::f16::from_f32(f32::from(v) / 255.0).to_bits()))
-            .flat_map(u16::to_le_bytes)
-            .collect();
-        let texture = bae_gpu::transfer::create_texture_with_data(
-            ctx.gpu,
-            &wgpu::TextureDescriptor {
-                label: Some("bae-render.color_bars"),
-                size: wgpu::Extent3d {
-                    width: w,
-                    height: h,
-                    depth_or_array_layers: 1,
+        let passes = crate::gpu::Shared::get(ctx.gpu).bars.clone();
+        let compiled = passes.compiled(ctx.gpu.device(), ctx.format);
+        let group = {
+            let mut bound = self.bound.lock();
+            let here = Arc::downgrade(ctx.gpu);
+            let known = bound.as_ref().filter(|(gpu, _)| gpu.ptr_eq(&here));
+            match known {
+                Some((_, group)) => group.clone(),
+                None => {
+                    let group = self.bind(ctx.gpu, &compiled.layout);
+                    *bound = Some((here, group.clone()));
+                    group
+                }
+            }
+        };
+        // Whole texels of what is asked for.
+        let step = self.step();
+        let [w, h] = self.size.map(|v| v.min(FARTHEST) as i32);
+        let roi = request.roi.intersect(&IRect::new(0, 0, w, h));
+        let across = step as i32;
+        let from = [roi.x0, roi.y0].map(|v| v.max(0) / across);
+        let to = [(roi.x1, w), (roi.y1, h)].map(|(v, most)| {
+            ((v.max(1) - 1) / across + 1)
+                .saturating_mul(across)
+                .min(most)
+        });
+        let [x0, y0] = from.map(|v| v * across);
+        let rect = IRect::new(x0, y0, to[0].max(x0 + 1), to[1].max(y0 + 1));
+        let mut image = ctx.allocate(rect, f64::from(step))?;
+        image.alpha = ImageAlpha::Opaque;
+        let [width, height] = image.texel_size();
+        let mut pass = (ctx.encoder()).begin_render_pass(&wgpu::RenderPassDescriptor {
+            label: Some("bae-render.color-bars"),
+            color_attachments: &[Some(wgpu::RenderPassColorAttachment {
+                view: &image.view,
+                depth_slice: None,
+                resolve_target: None,
+                ops: wgpu::Operations {
+                    load: wgpu::LoadOp::Clear(wgpu::Color::TRANSPARENT),
+                    store: wgpu::StoreOp::Store,
                 },
-                mip_level_count: 1,
-                sample_count: 1,
-                dimension: wgpu::TextureDimension::D2,
-                format: wgpu::TextureFormat::Rgba16Float,
-                usage: crate::pool::POOL_USAGE,
-                view_formats: &[],
-            },
-            &data,
-        )?;
-        let mut bars = GpuImage::from_texture(texture, ImageAlpha::Opaque);
-        if step > 1 {
-            let [w, h] = self.size.map(|v| v.min(FARTHEST));
-            bars.rect = IRect::from_size(w, h);
-            bars.pixel_scale = f64::from(step);
+            })],
+            depth_stencil_attachment: None,
+            timestamp_writes: None,
+            occlusion_query_set: None,
+            multiview_mask: None,
+        });
+        pass.set_viewport(0.0, 0.0, width as f32, height as f32, 0.0, 1.0);
+        pass.set_scissor_rect(0, 0, width, height);
+        pass.set_pipeline(&compiled.pipeline);
+        pass.set_bind_group(0, &group, &[]);
+        // Where in the bars, 15 bits an axis.
+        let at = from[0] as u32 | (from[1] as u32) << 15;
+        pass.draw(0..3, at..at + 1);
+        drop(pass);
+        Ok(image)
+    }
+}
+
+/// [`bar_color`], and the name over it.
+const SHADER: &str = "
+struct Bars {
+    size: vec2<u32>,
+    name: vec2<u32>,
+    colors: array<vec4<f32>, 14>,
+    levels: array<vec4<f32>, 64>,
+}
+@group(0) @binding(0) var<uniform> bars: Bars;
+@group(0) @binding(1) var t_name: texture_2d<f32>;
+struct Place {
+    @builtin(position) pos: vec4<f32>,
+    @location(0) @interpolate(flat) at: u32,
+}
+@vertex
+fn vs_full(@builtin(vertex_index) vi: u32, @builtin(instance_index) at: u32) -> Place {
+    let uv = vec2<f32>(f32((vi << 1u) & 2u), f32(vi & 2u));
+    return Place(vec4<f32>(uv * 2.0 - 1.0, 0.0, 1.0), at);
+}
+fn grey(v: u32) -> vec4<f32> {
+    let level = bars.levels[(v >> 2u) & 63u][v & 3u];
+    return vec4<f32>(level, level, level, 1.0);
+}
+@fragment
+fn fs_main(in: Place) -> @location(0) vec4<f32> {
+    let p = vec2<u32>(floor(in.pos.xy)) + vec2<u32>(in.at & 0x7fffu, (in.at >> 15u) & 0x7fffu);
+    if p.x < bars.name.x && p.y < bars.name.y {
+        return grey(u32(round(textureLoad(t_name, vec2<i32>(p), 0).r * 255.0)));
+    }
+    let w = bars.size.x;
+    let h = bars.size.y;
+    let column = min((p.x + 1u) * 7u / w, 6u);
+    if p.y < 2u * h / 3u {
+        return bars.colors[column];
+    }
+    if p.y < 3u * h / 4u {
+        return bars.colors[7u + column];
+    }
+    if p.y < 7u * h / 8u {
+        let split = 3u * w / 5u;
+        if p.x < split {
+            return grey(255u - 255u * p.x / max(split, 1u));
         }
-        *image = Some(bars.clone());
-        Ok(bars)
+        return grey(255u - 255u * (p.x - split) / max(w - split, 1u));
+    }
+    let step = (p.x + 1u) * 21u / w;
+    if step >= 1u && step <= 11u {
+        return grey(255u * step / 11u);
+    }
+    return grey(0u);
+}
+";
+
+struct Compiled {
+    layout: wgpu::BindGroupLayout,
+    pipeline: wgpu::RenderPipeline,
+}
+
+/// What draws bars on a device, by the format of the image.
+#[derive(Default)]
+pub(crate) struct BarPasses {
+    compiled: Mutex<rustc_hash::FxHashMap<wgpu::TextureFormat, Arc<Compiled>>>,
+}
+
+impl BarPasses {
+    /// Compiled where it is not yet (a short one).
+    fn compiled(&self, device: &wgpu::Device, format: wgpu::TextureFormat) -> Arc<Compiled> {
+        let mut all = self.compiled.lock();
+        let compiled = all.entry(format).or_insert_with(|| {
+            let visibility = wgpu::ShaderStages::FRAGMENT;
+            let layout = device.create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor {
+                label: Some("bae-render.color-bars"),
+                entries: &[
+                    wgpu::BindGroupLayoutEntry {
+                        binding: 0,
+                        visibility,
+                        ty: wgpu::BindingType::Buffer {
+                            ty: wgpu::BufferBindingType::Uniform,
+                            has_dynamic_offset: false,
+                            min_binding_size: None,
+                        },
+                        count: None,
+                    },
+                    wgpu::BindGroupLayoutEntry {
+                        binding: 1,
+                        visibility,
+                        ty: wgpu::BindingType::Texture {
+                            sample_type: wgpu::TextureSampleType::Float { filterable: false },
+                            view_dimension: wgpu::TextureViewDimension::D2,
+                            multisampled: false,
+                        },
+                        count: None,
+                    },
+                ],
+            });
+            let module = device.create_shader_module(wgpu::ShaderModuleDescriptor {
+                label: Some("bae-render.color-bars"),
+                source: wgpu::ShaderSource::Wgsl(SHADER.into()),
+            });
+            let pipeline_layout = device.create_pipeline_layout(&wgpu::PipelineLayoutDescriptor {
+                label: Some("bae-render.color-bars"),
+                bind_group_layouts: &[Some(&layout)],
+                immediate_size: 0,
+            });
+            let pipeline = device.create_render_pipeline(&wgpu::RenderPipelineDescriptor {
+                label: Some("bae-render.color-bars"),
+                layout: Some(&pipeline_layout),
+                vertex: wgpu::VertexState {
+                    module: &module,
+                    entry_point: Some("vs_full"),
+                    compilation_options: Default::default(),
+                    buffers: &[],
+                },
+                primitive: wgpu::PrimitiveState::default(),
+                depth_stencil: None,
+                multisample: wgpu::MultisampleState::default(),
+                fragment: Some(wgpu::FragmentState {
+                    module: &module,
+                    entry_point: Some("fs_main"),
+                    compilation_options: Default::default(),
+                    targets: &[Some(wgpu::ColorTargetState {
+                        format,
+                        blend: None,
+                        write_mask: wgpu::ColorWrites::ALL,
+                    })],
+                }),
+                multiview_mask: None,
+                cache: None,
+            });
+            Arc::new(Compiled { layout, pipeline })
+        });
+        compiled.clone()
+    }
+
+    /// The warm-up.
+    pub(crate) fn warm(&self, device: &wgpu::Device, formats: &[wgpu::TextureFormat]) {
+        for &format in formats {
+            self.compiled(device, format);
+        }
     }
 }
 

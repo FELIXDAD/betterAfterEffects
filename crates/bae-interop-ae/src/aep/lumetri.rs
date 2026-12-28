@@ -300,7 +300,7 @@ impl Wheel {
 /// `lost`: a parameter with something BAE does not draw.
 pub(super) fn read(spec: &mut PrimSpec, lost: &mut dyn FnMut(&str)) {
     let bytes = |v: &Value| match v {
-        Value::Bytes(b) => Some(b.clone()),
+        Value::Bytes(b) => Some(b.to_vec()),
         _ => None,
     };
     for (id, _, channels) in CURVES {
@@ -519,7 +519,7 @@ fn wheels_data(spec: &PrimSpec, data: u32) -> Wheels {
     // What BAE has no value for stays as it was.
     let kept = attr(spec, data).filter(|a| is_static(a));
     let kept = match kept.and_then(|a| a.value.as_ref()) {
-        Some(Value::Bytes(b)) if b.len() == new_wheels(data).len() => b.clone(),
+        Some(Value::Bytes(b)) if b.len() == new_wheels(data).len() => b.to_vec(),
         _ => new_wheels(data),
     };
     let build = |value: &dyn Fn(u32) -> Option<Value>| {
@@ -534,7 +534,7 @@ fn wheels_data(spec: &PrimSpec, data: u32) -> Wheels {
                 w.write_light(&mut out, value(id).and_then(|v| v.as_f64()).unwrap_or(0.));
             }
         }
-        Value::Bytes(out)
+        Value::Bytes(out.into())
     };
     let at_rest = |id: u32| {
         let a = attr(spec, id)?;
@@ -543,7 +543,7 @@ fn wheels_data(spec: &PrimSpec, data: u32) -> Wheels {
     };
     let Some(first) = keyed.first() else {
         let value = build(&at_rest);
-        return match value == Value::Bytes(new_wheels(data)) {
+        return match value == Value::Bytes(new_wheels(data).into()) {
             true => Wheels::New,
             false => Wheels::Data(AttrSpec::with_value(value)),
         };
@@ -589,7 +589,11 @@ pub(super) fn as_ae_keeps<'a>(effect: &'a PrimTree, def: Option<&EffectDef>) -> 
     }
     let widths = WIDTHS.map(|w| w.0);
     if let Some(data) = key_data(spec) {
-        replace(&widths, KEY, Some(AttrSpec::with_value(Value::Bytes(data))));
+        replace(
+            &widths,
+            KEY,
+            Some(AttrSpec::with_value(Value::Bytes(data.into()))),
+        );
         replace(&[FALLOFF.0, ACTIVE], KEY, None);
     } else if widths
         .iter()
@@ -640,7 +644,7 @@ pub(super) fn as_ae_keeps<'a>(effect: &'a PrimTree, def: Option<&EffectDef>) -> 
         }
     }
     if let Some(id) = choice(&[SPACE]).and_then(|i| SPACES.get(i.checked_sub(1)?)) {
-        let id = AttrSpec::with_value(Value::Bytes(id.to_be_bytes().to_vec()));
+        let id = AttrSpec::with_value(Value::Bytes(id.to_be_bytes().to_vec().into()));
         replace(&[SPACE], SPACE_ID, Some(id));
     }
     Cow::Owned(out)
@@ -658,7 +662,7 @@ fn text(b: &[u8]) -> Option<String> {
 
 fn as_text(s: &str) -> Value {
     let text = s.encode_utf16().chain([0]).flat_map(u16::to_le_bytes);
-    Value::Bytes(text.collect())
+    Value::Bytes(text.collect::<Vec<u8>>().into())
 }
 
 fn bytes(attrs: &Attrs, id: u32) -> Option<&[u8]> {
@@ -714,7 +718,7 @@ pub(crate) fn choose_luts(attrs: &mut Attrs, def: &EffectDef, project: &Path) ->
         });
         match own {
             Some(own) => {
-                let own = AttrSpec::with_value(Value::Bytes(own));
+                let own = AttrSpec::with_value(Value::Bytes(own.into()));
                 attrs.insert(param_attr(file).into(), own);
             }
             None => luts.push(lut),

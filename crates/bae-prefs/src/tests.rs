@@ -25,6 +25,7 @@ fn pages_in_ae_order() {
             "Scripting & Expressions",
             "Plug-in & Script Folders",
             "Updates",
+            "About",
         ]
     );
 }

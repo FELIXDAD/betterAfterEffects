@@ -1172,8 +1172,10 @@ impl RunState<'_, '_, '_> {
             )?;
         }
         self.plugin_hears(&path, &attr, t)?;
-        let index = self.keys(&path, &attr).iter().position(|k| *k == kt);
-        Ok(json!(index.map_or(0, |i| i + 1)))
+        let index = query::attr_spec(self.stage(), &path, &attr)
+            .filter(|s| s.keyframes.contains_key(&kt))
+            .map_or(0, |s| s.keyframes.range(..=kt).count());
+        Ok(json!(index))
     }
 
     fn key_at(&self, args: &Json) -> Result<(PrimPath, String, Time), String> {
@@ -2182,6 +2184,27 @@ fn answer(s: &mut RunState<'_, '_, '_>, method: &str, args: &Json) -> R {
             let spec = query::attr_spec(s.stage(), &path, &attr);
             Ok(s.keyframes(&path, &attr, spec, &asked(args)))
         }
+        // How much of its layer a layer parameter reads: the menu beside it.
+        "layerSource" => {
+            use bae_model::effect::{LAYER_STAGES, layer_stage_id, param_attr};
+            let (p, attr) = (path(args, "path")?, string(args, "attr")?);
+            let is_layer = |p: &bae_model::EffectParamDef| {
+                matches!(p.kind, bae_model::ParamKind::Layer).then_some(p.id)
+            };
+            let Some(id) = s.effect_param(&p, &attr, is_layer).flatten() else {
+                return Ok(Json::Null);
+            };
+            let menu = param_attr(layer_stage_id(id));
+            if let Some(value) = args.get("value") {
+                let n = value.as_i64().filter(|n| (1..=LAYER_STAGES.len() as i64).contains(n));
+                let n = n.ok_or("layerSource is 1 (source), 2 (masks) or 3 (effects and masks)")?;
+                s.invoke("attr.set", json!({"path": p, "attr": menu, "value": Value::Int(n)}))?;
+            }
+            let set = s.stage().prim(&p).and_then(|v| v.value(&menu).cloned());
+            let first = || s.effect_param(&p, &menu, |p| p.default.clone()).flatten();
+            let set = set.or_else(first).and_then(|v| v.as_f64());
+            Ok(json!(set.map_or(1, |n| n.round() as i64)))
+        }
         "selectProp" => {
             let (p, attr) = (path(args, "path")?, string(args, "attr")?);
             s.generation += 1;
@@ -2577,35 +2600,24 @@ fn answer(s: &mut RunState<'_, '_, '_>, method: &str, args: &Json) -> R {
                         .ok_or_else(|| format!("{layer} is not in a composition"))?
                 }
             };
-            let mut layers: Vec<PrimPath> = s
+            let layers: Vec<PrimPath> = s
                 .selected
                 .iter()
                 .filter(|l| query::owning_comp(s.stage(), l).as_ref() == Some(&comp))
                 .cloned()
                 .collect();
-            if layers.is_empty() {
-                let shapes = preset.contents.iter().any(|c| c.container == query::CONTENTS);
-                let kind = if shapes { "shape" } else { "solid" };
-                let out = s.invoke("layer.create", json!({ "comp": comp, "kind": kind }))?;
-                let new = out["path"]
-                    .as_str()
-                    .and_then(|p| PrimPath::new(p).ok())
-                    .ok_or("no layer was made")?;
-                s.select_only(new.clone());
-                layers.push(new);
-            }
             let time = s.comp_time(&comp);
-            s.invoke(
-                "effect.apply_preset",
-                json!({
-                    "layers": layers,
-                    "effects": preset.effects,
-                    "properties": preset.properties,
-                    "styles": preset.styles,
-                    "contents": preset.contents,
-                    "time": time,
-                }),
-            )?;
+            let mut params = serde_json::to_value(&preset).map_err(|e| e.to_string())?;
+            params["layers"] = json!(layers);
+            params["time"] = json!(time);
+            if layers.is_empty() {
+                params["new_layer"] = json!({ "comp": comp });
+            }
+            let out = s.invoke("effect.apply_preset", params)?;
+            // The layer it made is the selected one.
+            if let Some(new) = out["layers"][0].as_str().filter(|_| layers.is_empty()) {
+                s.select_only(PrimPath::new(new).map_err(|e| e.to_string())?);
+            }
             Ok(Json::Null)
         }
         "removeEffect" => s.invoke("effect.remove", json!({ "effects": [path(args, "path")?] })),

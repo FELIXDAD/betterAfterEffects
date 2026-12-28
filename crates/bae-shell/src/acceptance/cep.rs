@@ -102,6 +102,27 @@ fn extensions_are_window_extensions_panels() {
     let button = h.root().get_by_label(&panel_menu).rect().center();
     click_at(&mut h, button);
     assert!(h.query_by_label("First").is_some());
+    // The menu lies over a part of the page, which leaves out just that part.
+    let drawn = frame.take();
+    let under = drawn.placements.iter().rfind(|p| p.key == key).unwrap();
+    let menu = h.root().get_by_label("First").rect().center();
+    assert!(
+        !under.inert && under.over.iter().any(|r| r.contains(menu)),
+        "{under:?}"
+    );
+    let size = [under.rect.width(), under.rect.height()].map(f64::from);
+    let holes: Vec<_> = (under.over.iter())
+        .map(|r| {
+            [
+                r.min.x - under.rect.min.x,
+                r.min.y - under.rect.min.y,
+                r.width(),
+                r.height(),
+            ]
+        })
+        .map(|r| r.map(f64::from))
+        .collect();
+    assert!(!crate::cep::without(size, &holes).is_empty(), "{under:?}");
     let second = h.root().get_by_label("     Second").rect().center();
     click_at(&mut h, second);
     settle(&mut h);
@@ -111,6 +132,28 @@ fn extensions_are_window_extensions_panels() {
         drawn.chosen,
         [(panel.clone(), "two".into(), "Second".into())]
     );
+
+    let key_of_panel = key.clone();
+    // Under a modal dialog the page stays in sight, without what the dialog lies over,
+    // and takes nothing.
+    super::key(&mut h, Modifiers::COMMAND, Key::N);
+    assert!(dialog_open(&h));
+    let under = frame.take().placements;
+    let under = under.iter().rfind(|p| p.key == key_of_panel).unwrap();
+    assert!(under.inert, "{under:?}");
+    let window = egui::vec2(SIZE[0], SIZE[1]);
+    assert!(
+        under
+            .over
+            .iter()
+            .all(|r| r.size() != under.rect.size() && r.size() != window),
+        "{under:?}"
+    );
+    super::key(&mut h, Modifiers::NONE, Key::Escape);
+    settle(&mut h);
+    let after = frame.take().placements;
+    let after = after.iter().rfind(|p| p.key == key_of_panel).unwrap();
+    assert!(!after.inert && after.over.is_empty(), "{after:?}");
 
     // setWindowTitle names the tab.
     frame.set_title(&panel, "改过的标题".into());
@@ -239,7 +282,7 @@ fn modal_dialog_extensions_open_as_modal_dialogs() {
         .find(|p| p.key == key)
         .expect("placed");
     assert_eq!(placed.rect.size(), egui::vec2(320.0, 200.0));
-    assert!(!placed.covered);
+    assert!(placed.over.is_empty() && !placed.inert, "{placed:?}");
     assert_eq!(frame.modal_panel(), Some(placed.panel.clone()));
 
     // The title bar's close button closes it.

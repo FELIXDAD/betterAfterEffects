@@ -242,11 +242,14 @@ impl egui::Plugin for PressActsLikeClick {
 }
 
 /// Whether an accessibility press landed in `rect` in this pass, as a click
-/// would have: the dock makes the panel there the active one.
-pub fn pressed_in(ctx: &egui::Context, rect: egui::Rect) -> bool {
-    ctx.data(|d| {
-        d.get_temp::<Vec<egui::Rect>>(egui::Id::new(PRESSED))
-            .is_some_and(|r| r.iter().any(|p| rect.contains(p.center())))
+/// would have: the dock makes the panel there the active one. Not a press in a
+/// menu or a dialog that lies over `ui` there.
+pub fn pressed_in(ui: &egui::Ui, rect: egui::Rect) -> bool {
+    let ctx = ui.ctx();
+    let pressed = ctx.data(|d| d.get_temp::<Vec<egui::Rect>>(egui::Id::new(PRESSED)));
+    pressed.unwrap_or_default().iter().any(|p| {
+        let at = p.center();
+        rect.contains(at) && ctx.layer_id_at(at) == Some(ui.layer_id())
     })
 }
 

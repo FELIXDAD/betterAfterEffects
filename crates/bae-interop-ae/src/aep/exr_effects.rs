@@ -234,6 +234,9 @@ mod tests {
         assert_eq!((new.len(), &new[96..104]), (114, &texts[..]));
         routing.channels[2] = Route::Channel("x".repeat(200));
         assert_eq!(encode("EXtractoR-0013", &exr::value(&routing)), None);
-        assert_eq!(encode("Cryptomatte-0001", &Value::Bytes(vec![1, 2])), None);
+        assert_eq!(
+            encode("Cryptomatte-0001", &Value::Bytes(vec![1, 2].into())),
+            None
+        );
     }
 }

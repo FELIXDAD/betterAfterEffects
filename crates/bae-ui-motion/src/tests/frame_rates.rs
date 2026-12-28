@@ -56,6 +56,8 @@ pub(super) struct Scene {
     pub(super) gpu: Arc<bae_gpu::GpuContext>,
     /// The grey each footage frame comes out as.
     greys: Vec<i64>,
+    /// No other test has them shown in other colors.
+    _colors: crate::display_color::testing::Stay,
 }
 
 impl Scene {
@@ -95,6 +97,7 @@ impl Scene {
         file: &Path,
         info: &bae_media::MediaInfo,
     ) -> Self {
+        let colors = crate::display_color::testing::stay();
         let mut h = Harness::new();
         let attrs: serde_json::Map<String, serde_json::Value> = info
             .asset_attributes()
@@ -115,6 +118,7 @@ impl Scene {
             registry,
             gpu,
             greys: Vec::new(),
+            _colors: colors,
         }
     }
 

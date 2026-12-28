@@ -73,7 +73,8 @@ pub(crate) const NOT_REPLACED: &str = "Select a layer, and in the Project panel 
 pub(crate) const NOT_TRACKED: &str = "This property cannot be tracked.";
 pub(crate) const NO_VIDEO: &str = "Select a video layer first.";
 pub(crate) const NO_PICTURE: &str = "The selected layers have no picture for this.";
-pub(crate) const NO_EFFECTS: &str = "Select effects first.";
+pub(crate) const NO_PROPERTIES: &str =
+    "Select properties or effects of one layer first, in the Timeline or in Effect Controls.";
 pub(crate) const NO_DATA: &str = "Select a data layer first.";
 pub(crate) const NO_VECTOR: &str = "Select a vector artwork layer first.";
 pub(crate) const NO_PS_TEXT: &str = "Select a Photoshop text layer first.";
@@ -441,7 +442,10 @@ pub(crate) const ZH: &[(&str, &str)] = &[
     (NOT_TRACKED, "这个属性不能跟踪。"),
     (NO_VIDEO, "请先选中视频图层。"),
     (NO_PICTURE, "选中的图层没有可以用的画面。"),
-    (NO_EFFECTS, "请先选中效果。"),
+    (
+        NO_PROPERTIES,
+        "请先在时间轴或效果控件里选中一个图层的属性或效果。",
+    ),
     (NO_DATA, "请先选中数据图层。"),
     (NO_VECTOR, "请先选中矢量图层。"),
     (NO_PS_TEXT, "请先选中 Photoshop 文字图层。"),

@@ -14,6 +14,7 @@
 use std::sync::Arc;
 
 use bae_color::{ColorTransform, GpuSnippet, LutDimension};
+use bae_gpu::BufferInit as _;
 use bae_gpu::wgpu;
 use bae_gpu::wgpu::util::DeviceExt;
 use parking_lot::Mutex;
@@ -159,7 +160,7 @@ impl DisplayColorPipelines {
                 }
             }
         };
-        let uniform = device.create_buffer_init(&wgpu::util::BufferInitDescriptor {
+        let uniform = device.buffer_init(&wgpu::util::BufferInitDescriptor {
             label: Some("bae-render.display-color"),
             contents: &snippet.params_bytes(),
             usage: wgpu::BufferUsages::UNIFORM,

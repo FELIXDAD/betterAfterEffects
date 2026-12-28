@@ -291,6 +291,62 @@ pub fn out_of_memory_errors() -> u64 {
     OUT_OF_MEMORY.load(Ordering::Relaxed)
 }
 
+thread_local! {
+    /// What wgpu refused this thread for want of memory, and all errors it had here.
+    static HERE: std::cell::Cell<[u64; 2]> = const { std::cell::Cell::new([0; 2]) };
+}
+
+/// Whether what a thread makes and gives to the GPU is what it should be. What finds no
+/// memory is made all the same, and nothing is drawn with it: that is an error of its own,
+/// but not one for want of memory, and the picture is black, or an older one.
+#[derive(Clone, Copy, Debug)]
+pub struct Faults([u64; 2]);
+
+impl Faults {
+    /// From now on, on this thread. (wgpu tells on the thread that asked.)
+    #[must_use]
+    pub fn begin() -> Self {
+        Faults(HERE.get())
+    }
+
+    /// Something found no memory since; or there was any error, once anything ever did: it
+    /// may have been kept.
+    pub fn any(self) -> bool {
+        let [refused, errors] = HERE.get();
+        refused != self.0[0] || errors != self.0[1] && out_of_memory_errors() > 0
+    }
+
+    /// How many errors there were since, for the thread that waits for what this one did
+    /// ([`Self::add`]).
+    pub fn count(self) -> u64 {
+        HERE.get()[1] - self.0[1]
+    }
+
+    /// Errors of work that other threads did for this one count as its own.
+    pub fn add(errors: u64) {
+        let [refused, all] = HERE.get();
+        HERE.set([refused, all + errors]);
+    }
+}
+
+/// Counts one as refused on this thread, for tests (which leave out what is to be missing).
+pub fn simulate_out_of_memory() {
+    note_error(true);
+}
+
+/// Counts an error of wgpu's that is no want of memory, for tests.
+pub fn simulate_error() {
+    note_error(false);
+}
+
+fn note_error(memory: bool) {
+    let [refused, errors] = HERE.get();
+    HERE.set([refused + u64::from(memory), errors + 1]);
+    if memory {
+        OUT_OF_MEMORY.fetch_add(1, Ordering::Relaxed);
+    }
+}
+
 /// Handle returned by [`GpuContext::on_device_lost`]; pass it to
 /// [`GpuContext::remove_device_lost_callback`] to unsubscribe.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
@@ -580,10 +636,10 @@ impl GpuContext {
                     return;
                 }
                 counter.fetch_add(1, Ordering::Relaxed);
+                note_error(matches!(error, wgpu::Error::OutOfMemory { .. }));
                 if matches!(error, wgpu::Error::OutOfMemory { .. }) {
                     // Not a bug: caches give memory back and BAE goes on
                     // (bae_media::memory watches the count).
-                    OUT_OF_MEMORY.fetch_add(1, Ordering::Relaxed);
                     tracing::error!("GPU out of memory: {error}");
                     return;
                 }

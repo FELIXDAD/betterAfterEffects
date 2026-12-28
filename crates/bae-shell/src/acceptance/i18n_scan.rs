@@ -63,6 +63,13 @@ pub(super) const ALLOWED: &[&str] = &[
     "MCP",
     // About: the license (SPDX id) and the platform the build is for.
     "Apache",
+    // And where it is on the web.
+    "GitHub",
+    "FELIXDAD",
+    "betterAfterEffects",
+    "video",
+    "BV1cbSGz1EgS",
+    "QQ",
     "aarch64",
     "macos",
     "windows",
@@ -262,6 +269,7 @@ fn chinese_ui_has_no_english_words() {
     key(&mut h, Modifiers::NONE, Key::Escape);
     h.state_mut().invoke(Invocation::new(ids::ABOUT));
     scan(&mut h, "about", &mut problems);
+    key(&mut h, Modifiers::NONE, Key::Escape);
     for ws in ["review", "agent"] {
         h.state_mut().invoke(Invocation::with_params(
             ids::SWITCH_WORKSPACE,

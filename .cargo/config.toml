@@ -8,5 +8,15 @@ xtask = "run --quiet --package xtask --"
 # Windows release builds keep their PDB: rustc's `strip` links with /DEBUG:NONE
 # (no PDB), and an MSVC executable never holds symbols, so it saves nothing.
 # Crash reports are symbolized from the PDB (Cargo.toml, tools/crash/).
+#
+# Microsoft's C runtime (VCRUNTIME140.dll) does not come with Windows: it is linked into every
+# program. The C library itself (ucrtbase.dll) does, and stays the system's: the same functions
+# with the same results, and nothing of it to update. tools/ci/system_libraries.py checks the
+# packages. (A build that sets RUSTFLAGS has to repeat these.)
 [target.'cfg(all(windows, target_env = "msvc"))']
-rustflags = ["-C", "strip=none"]
+rustflags = [
+    "-C", "strip=none",
+    "-C", "target-feature=+crt-static",
+    "-C", "link-arg=/NODEFAULTLIB:libucrt.lib",
+    "-C", "link-arg=/DEFAULTLIB:ucrt.lib",
+]

@@ -64,7 +64,7 @@ pub(super) fn read(
     report: &mut Vec<ReportItem>,
 ) -> Vec<PrimTree> {
     if let Some(outlines) = group.child(b"fpol").filter(|o| o.data.len() > 4) {
-        set(spec, OUTLINES, Value::Bytes(outlines.data.to_vec()));
+        set(spec, OUTLINES, Value::Bytes(outlines.data.to_vec().into()));
     }
     let legacy = legacy(spec);
     let mut pins = Vec::new();
@@ -123,7 +123,7 @@ pub(super) fn read(
         set(spec, EXPANSION, Value::Float(expansion));
         let made = [density, expansion].map(f64::to_be_bytes).concat();
         keep(&mut meshes, b"made", &made);
-        set(spec, MESHES, Value::Bytes(meshes));
+        set(spec, MESHES, Value::Bytes(meshes.into()));
     }
     pins
 }

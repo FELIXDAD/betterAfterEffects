@@ -58,6 +58,8 @@ thread_local! {
     /// How the scripts of the running idle hooks, or of a command that is not of a
     /// frame, reach BAE.
     static SCRIPT: RefCell<Option<*mut Script<'static>>> = const { RefCell::new(None) };
+    /// The project's timestamp after the last script of the command that runs.
+    static AFTER: std::cell::Cell<Option<u64>> = const { std::cell::Cell::new(None) };
 }
 
 /// Whether the plug-in asked for idle time.
@@ -118,14 +120,19 @@ pub fn with_scripts<R>(script: &mut Script<'_>, f: impl FnOnce() -> R) -> R {
     // SAFETY: only the lifetime is erased; the pointer is taken away below, before
     // `script` goes.
     let erased: *mut Script<'static> = unsafe { std::mem::transmute(script as *mut Script<'_>) };
-    let outer = SCRIPT.replace(Some(erased));
+    let outer = (SCRIPT.replace(Some(erased)), AFTER.replace(None));
     let r = f();
-    SCRIPT.set(outer);
+    SCRIPT.set(outer.0);
+    AFTER.set(outer.1);
     r
 }
 
-/// The project's timestamp now (after a script the hooks ran changed it).
+/// The project's timestamp now (after a script changed it; 0: no script ran).
 pub fn set_idle_stamp(stamp: u64) {
+    if stamp == 0 {
+        return;
+    }
+    AFTER.set(Some(stamp));
     if let Some(idle) = IDLE.lock().unwrap_or_else(|e| e.into_inner()).as_mut() {
         idle.stamp = stamp;
     }
@@ -191,6 +198,15 @@ unsafe fn block<'a>(handle: ae::AEGP_MemHandle) -> Option<&'a mut Block> {
     let there = blocks().contains(&(handle as usize));
     // SAFETY: a block of `new_block`, as the caller accepts.
     there.then(|| unsafe { &mut *handle.cast::<Block>() })
+}
+
+/// A copy of what is in `handle`; `None`: it is no handle.
+///
+/// # Safety
+/// As [`block`].
+pub(super) unsafe fn bytes_of(handle: ae::AEGP_MemHandle) -> Option<Vec<u8>> {
+    // SAFETY: as the caller accepts.
+    unsafe { block(handle) }.map(|b| b.bytes.clone())
 }
 
 /// The bytes of `handle`, which is freed.
@@ -408,15 +424,29 @@ pub(super) fn idle_comp() -> Option<CompInfo> {
         .and_then(|i| i.active_comp.clone())
 }
 
-/// The project's timestamps, in idle time.
+/// The project's timestamps, in idle time and while the user works with the plug-in.
 pub(super) fn idle_stamp() -> Option<Stamps> {
-    IDLE.lock()
-        .unwrap_or_else(|e| e.into_inner())
-        .as_ref()
-        .map(|i| Stamps {
-            given: i.given,
-            now: i.stamp,
+    let idle = IDLE.lock().unwrap_or_else(|e| e.into_inner());
+    let idle = idle.as_ref().map(|i| Stamps {
+        given: i.given,
+        now: i.stamp,
+    });
+    idle.or_else(|| {
+        SCRIPT.with(|s| *s.borrow())?;
+        // SAFETY: called while the plug-in runs a command.
+        let frame = unsafe { running() }.and_then(|call| call.frame.as_ref());
+        let given = frame.map_or(0, |frame| frame.document());
+        Some(Stamps {
+            given,
+            now: AFTER.get().unwrap_or(given),
         })
+    })
+}
+
+/// Whether the project is another than the one of the frame that is open: what the plug-in
+/// had changed while the user works with it is there for it at once, as in AE.
+pub(super) fn moved_on() -> bool {
+    SCRIPT.with(|s| s.borrow().is_some()) && idle_stamp().is_some_and(|s| s.given != s.now)
 }
 
 /// The handle of item `id`, with what BAE said of it when it is a layer's

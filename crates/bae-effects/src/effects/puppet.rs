@@ -21,12 +21,12 @@
 use std::collections::HashMap;
 use std::hash::{Hash, Hasher};
 use std::sync::atomic::{AtomicU8, Ordering};
-use std::sync::{Arc, LazyLock, Mutex};
+use std::sync::{Arc, LazyLock, Mutex, Weak};
 use std::time::{Duration, Instant};
 
 pub use bae_anim::puppet::{Mask, grid, mesh_of, reach, traced};
 use bae_anim::puppet::{Rig, TRACE_CELLS, legacy_mesh_of_ae, made_for, rig_of_ae};
-use bae_gpu::wgpu::{self, util::DeviceExt};
+use bae_gpu::{BufferInit as _, wgpu};
 use bae_model::{EffectDef, ParamKind, PrimPath, Value};
 use bae_render::puppet::{self, Pin, PinKind};
 use bae_render::{Effect, EffectParams, EncodeContext, GpuImage, IRect, RenderError};
@@ -128,7 +128,7 @@ pub(crate) fn puppet_effect() -> Builtin {
         "Mesh",
         "网格",
         ParamKind::ArbitraryData,
-        Some(Value::Bytes(Vec::new())),
+        Some(Value::Bytes(Vec::new().into())),
     );
     let mut def = def.ae_match_name("ADBE FreePin3 Mesh").static_param();
     def.hide_last();
@@ -137,7 +137,8 @@ pub(crate) fn puppet_effect() -> Builtin {
         (
             Arc::new(Puppet {
                 def,
-                last: Mutex::default(),
+                posed: Mutex::default(),
+                meshes: Mutex::default(),
             }),
             names,
         ),
@@ -270,11 +271,19 @@ pub fn take_trace(effect: &PrimPath) -> Option<Value> {
     }
 }
 
-/// Rigs made lately, by what they were made of: it takes milliseconds, and
-/// the renderer and the viewer's Show Mesh want the same ones.
+/// Rigs made lately, the last used one last: one takes milliseconds, and the
+/// renderer and the viewer's Show Mesh want the same ones. (As many as a scene
+/// of several characters has, or it would make them all again every frame.)
 static RIGS: LazyLock<Mutex<Vec<KeptRig>>> = LazyLock::new(Mutex::default);
-type KeptRig = (u64, Arc<Rig>);
-const RIGS_KEPT: usize = 16;
+const RIGS_KEPT: usize = 128;
+
+struct KeptRig {
+    /// What it was made of, but for the two values below.
+    of: u64,
+    outlines: Option<Value>,
+    meshes: Option<Value>,
+    rig: Arc<Rig>,
+}
 
 /// [`ENGINE`]'s first choice.
 const LEGACY: f64 = 1.0;
@@ -303,21 +312,12 @@ pub fn rig<'a>(
                 .hash(&mut h);
         }
     }
-    for v in [outlines, meshes].into_iter().flatten() {
-        match v {
-            Value::FloatList(f) => f.iter().for_each(|v| v.to_bits().hash(&mut h)),
-            Value::Bytes(b) => b.hash(&mut h),
-            _ => {}
-        }
+    let of = h.finish();
+    let same =
+        |k: &KeptRig| k.of == of && k.outlines.as_ref() == outlines && k.meshes.as_ref() == meshes;
+    if let Some(kept) = last_used(&mut RIGS.lock().unwrap(), same) {
+        return kept.rig.clone();
     }
-    let key = h.finish();
-    let mut rigs = RIGS.lock().unwrap();
-    if let Some(i) = rigs.iter().position(|(k, _)| *k == key) {
-        let kept = rigs.remove(i);
-        rigs.push(kept);
-        return rigs[rigs.len() - 1].1.clone();
-    }
-    drop(rigs);
     // AE's, unless Density or Expansion are not what it made them for.
     let ae = match meshes {
         Some(Value::Bytes(m)) if made_for(m).is_none_or(|made| made == [density, expansion]) => {
@@ -333,12 +333,29 @@ pub fn rig<'a>(
         ae.and_then(|(m, side)| rig_of_ae(m, pins, side))
             .unwrap_or_else(|| Rig::new(new(), pins))
     });
-    let mut rigs = RIGS.lock().unwrap();
-    if rigs.len() == RIGS_KEPT {
-        rigs.remove(0);
-    }
-    rigs.push((key, rig.clone()));
+    let kept = KeptRig {
+        of,
+        outlines: outlines.cloned(),
+        meshes: meshes.cloned(),
+        rig: rig.clone(),
+    };
+    keep(&mut RIGS.lock().unwrap(), kept, RIGS_KEPT);
     rig
+}
+
+/// The one of `kept` that `is` it, now the last.
+fn last_used<T>(kept: &mut [T], is: impl Fn(&T) -> bool) -> Option<&T> {
+    let at = kept.iter().rposition(is)?;
+    kept[at..].rotate_left(1);
+    kept.last()
+}
+
+/// Puts `new` last, at most `most` of them.
+fn keep<T>(kept: &mut Vec<T>, new: T, most: usize) {
+    if kept.len() >= most {
+        kept.remove(0);
+    }
+    kept.push(new);
 }
 
 fn corners(bounds: IRect) -> [DVec2; 2] {
@@ -348,24 +365,42 @@ fn corners(bounds: IRect) -> [DVec2; 2] {
 /// The mesh at one frame.
 struct Posed {
     rig: Arc<Rig>,
+    pins: Vec<Pin>,
+    refinement: f64,
     /// Where its vertices are.
     to: Vec<DVec2>,
     /// The triangles from the back to the front.
-    order: Vec<u32>,
+    order: Arc<[u32]>,
+    /// The corners of what it covers at rest and now.
+    rests: [DVec2; 2],
+    covers: [DVec2; 2],
+}
+
+/// A posed mesh on the GPU, for one region of one grid.
+struct Uploaded {
+    posed: Arc<Posed>,
+    /// [`gpu::runtime`]'s.
+    on: Weak<gpu::Runtime>,
+    roi: IRect,
+    grid: f64,
+    tris: wgpu::Buffer,
+    bins: wgpu::Buffer,
 }
 
 struct Puppet {
     def: EffectDef,
-    /// The last frame, reused while nothing changes.
-    last: Mutex<Option<(Posing, Arc<Posed>)>>,
+    /// Meshes posed lately, the last used one last. A frame asks for each several times (its
+    /// bounds, the region it reads, its picture, all again for a track matte), the effects of
+    /// a comp in turn.
+    posed: Mutex<Vec<Arc<Posed>>>,
+    /// Those drawn lately, in the same order.
+    meshes: Mutex<Vec<Uploaded>>,
 }
 
-/// What a [`Posed`] mesh was made from.
-struct Posing {
-    rig: Arc<Rig>,
-    pins: Vec<Pin>,
-    refinement: f64,
-}
+/// So many stay: the effects of the frames being prepared at the same time, some 10 KB each.
+const POSED_KEPT: usize = 256;
+/// And of these, about 100 KB each.
+const UPLOADED_KEPT: usize = 32;
 
 impl Puppet {
     /// The mesh and where its vertices go at this frame; `None` without pins.
@@ -375,40 +410,165 @@ impl Puppet {
             return None;
         }
         let v = Params::new(&self.def, p);
-        let posing = Posing {
-            rig: rig(
-                &pins,
-                p.layer_bounds,
-                |id| v.value(id),
-                v.f(DENSITY),
-                v.f(EXPANSION).max(0.0),
-            ),
-            pins,
-            refinement: v.f(REFINEMENT),
+        let rig = rig(
+            &pins,
+            p.layer_bounds,
+            |id| v.value(id),
+            v.f(DENSITY),
+            v.f(EXPANSION).max(0.0),
+        );
+        let refinement = v.f(REFINEMENT);
+        let same = |k: &Arc<Posed>| {
+            Arc::ptr_eq(&k.rig, &rig) && (&k.pins, k.refinement) == (&pins, refinement)
         };
-        let mut last = self.last.lock().unwrap();
-        if let Some((of, posed)) = &*last
-            && Arc::ptr_eq(&of.rig, &posing.rig)
-            && (&of.pins, of.refinement) == (&posing.pins, posing.refinement)
-        {
+        let mut kept = self.posed.lock().unwrap();
+        if let Some(posed) = last_used(&mut kept, same) {
             return Some(posed.clone());
         }
+        // Overlap pins stand still for the most part, and only they change the order.
+        fn lifts(pins: &[Pin]) -> impl Iterator<Item = &Pin> {
+            pins.iter().filter(|p| p.lifts())
+        }
+        let order = (kept.iter().rev())
+            .find(|k| Arc::ptr_eq(&k.rig, &rig) && lifts(&k.pins).eq(lifts(&pins)))
+            .map(|k| k.order.clone());
+        // (Others are looked for meanwhile: frames are prepared several at a time.)
+        drop(kept);
+        let to = rig.pose(&pins, refinement);
         let posed = Arc::new(Posed {
-            to: posing.rig.pose(&posing.pins, posing.refinement),
-            order: posing.rig.drawing_order(&posing.pins),
-            rig: posing.rig.clone(),
+            order: order.unwrap_or_else(|| rig.drawing_order(&pins)),
+            rests: corners_of(&rig.mesh.rest),
+            covers: corners_of(&to),
+            to,
+            pins,
+            refinement,
+            rig,
         });
-        *last = Some((posing, posed.clone()));
+        keep(&mut self.posed.lock().unwrap(), posed.clone(), POSED_KEPT);
         Some(posed)
+    }
+
+    /// `posed` for the shader: its triangles (render-grid pixels) from the front to the back,
+    /// and for each tile of `roi` the ones over it.
+    fn upload(
+        &self,
+        rt: &Arc<gpu::Runtime>,
+        posed: &Arc<Posed>,
+        roi: IRect,
+        grid: f64,
+    ) -> Result<[wgpu::Buffer; 2], RenderError> {
+        let mut kept = self.meshes.lock().unwrap();
+        let same = |k: &Uploaded| {
+            Arc::ptr_eq(&k.posed, posed)
+                && std::ptr::eq(k.on.as_ptr(), Arc::as_ptr(rt))
+                && (k.roi, k.grid) == (roi, grid)
+        };
+        if let Some(k) = last_used(&mut kept, same) {
+            return Ok([k.tris.clone(), k.bins.clone()]);
+        }
+        let [tris, bins] = tiled(posed, roi, grid);
+        let buffer = |data: &[u8]| -> Result<_, RenderError> {
+            if data.len() as u64 > rt.device.limits().max_storage_buffer_binding_size {
+                return Err(RenderError::Other(
+                    "puppet mesh exceeds the GPU buffer limit".into(),
+                ));
+            }
+            Ok(rt.device.buffer_init(&wgpu::util::BufferInitDescriptor {
+                label: Some(LABEL),
+                contents: data,
+                usage: wgpu::BufferUsages::STORAGE,
+            }))
+        };
+        let new = Uploaded {
+            posed: posed.clone(),
+            on: Arc::downgrade(rt),
+            roi,
+            grid,
+            tris: buffer(&tris)?,
+            bins: buffer(&bins)?,
+        };
+        let buffers = [new.tris.clone(), new.bins.clone()];
+        kept.retain(|k| k.on.strong_count() > 0);
+        keep(&mut kept, new, UPLOADED_KEPT);
+        Ok(buffers)
     }
 }
 
-/// `points`' bounds at `scale`, rounded out.
-fn bounds(points: &[DVec2], scale: f64) -> IRect {
-    let (lo, hi) = points.iter().fold(
-        (DVec2::splat(f64::INFINITY), DVec2::splat(f64::NEG_INFINITY)),
-        |(lo, hi), p| (lo.min(*p), hi.max(*p)),
-    );
+/// The two buffers of the shader (`tris`, `bins`).
+fn tiled(posed: &Posed, roi: IRect, grid: f64) -> [Vec<u8>; 2] {
+    let mesh = &posed.rig.mesh;
+    let [columns, rows] = tiles(roi);
+    let origin = DVec2::new(f64::from(roi.x0), f64::from(roi.y0));
+    let mut data: Vec<u8> = Vec::with_capacity(mesh.tris.len() * 48);
+    let mut over = Vec::with_capacity(mesh.tris.len());
+    // First each tile's start and count, then the triangles over them.
+    let mut bins = vec![0u32; (columns * rows) as usize * 2];
+    let at_tile = |x: i32, y: i32| (y as u32 * columns + x as u32) as usize;
+    // From the front to the back: a tile's first triangle over a pixel is
+    // the one to see.
+    for t in posed.order.iter().rev() {
+        let t = mesh.tris[*t as usize];
+        let at = t.map(|v| posed.to[v as usize] / grid);
+        let from = t.map(|v| mesh.rest[v as usize] / grid);
+        for k in 0..3 {
+            for v in [at[k].x, at[k].y, from[k].x, from[k].y] {
+                data.extend((v as f32).to_le_bytes());
+            }
+        }
+        let [lo, hi] = corners_of(&at);
+        let tile = f64::from(TILE);
+        let lo = ((lo - origin - 1.0) / tile)
+            .floor()
+            .as_ivec2()
+            .max(glam::IVec2::ZERO);
+        let hi = ((hi - origin + 1.0) / tile)
+            .floor()
+            .as_ivec2()
+            .min(glam::IVec2::new(columns as i32 - 1, rows as i32 - 1));
+        for y in lo.y..=hi.y {
+            for x in lo.x..=hi.x {
+                bins[2 * at_tile(x, y) + 1] += 1;
+            }
+        }
+        over.push([lo, hi]);
+    }
+    let mut end = bins.len() as u32;
+    for tile in bins.as_chunks_mut::<2>().0 {
+        // (Its start moves along as it is filled, below.)
+        tile[0] = end;
+        end += tile[1];
+    }
+    bins.resize(end as usize, 0);
+    for (index, [lo, hi]) in over.into_iter().enumerate() {
+        for y in lo.y..=hi.y {
+            for x in lo.x..=hi.x {
+                let start = &mut bins[2 * at_tile(x, y)];
+                let next = *start as usize;
+                *start += 1;
+                bins[next] = index as u32;
+            }
+        }
+    }
+    let heads = (columns * rows) as usize * 2;
+    for tile in bins[..heads].as_chunks_mut::<2>().0 {
+        tile[0] -= tile[1];
+    }
+    [data, bins.into_iter().flat_map(u32::to_le_bytes).collect()]
+}
+
+/// How many tiles `roi` has across and down.
+fn tiles(roi: IRect) -> [u32; 2] {
+    roi.size().map(|v| v.div_ceil(TILE))
+}
+
+/// The smallest and the largest coordinates of `points`.
+fn corners_of(points: &[DVec2]) -> [DVec2; 2] {
+    let none = [DVec2::INFINITY, DVec2::NEG_INFINITY];
+    (points.iter()).fold(none, |[lo, hi], p| [lo.min(*p), hi.max(*p)])
+}
+
+/// What lies between two `corners` at `scale`, rounded out.
+fn bounds([lo, hi]: [DVec2; 2], scale: f64) -> IRect {
     if !lo.is_finite() {
         return IRect::default();
     }
@@ -429,14 +589,14 @@ impl Effect for Puppet {
 
     fn output_bounds(&self, p: &EffectParams<'_>, input: IRect) -> IRect {
         match self.solve(p) {
-            Some(posed) => bounds(&posed.to, p.scale),
+            Some(posed) => bounds(posed.covers, p.scale),
             None => input,
         }
     }
 
     fn input_roi(&self, p: &EffectParams<'_>, roi: IRect) -> IRect {
         match self.solve(p) {
-            Some(posed) => bounds(&posed.rig.mesh.rest, p.scale),
+            Some(posed) => bounds(posed.rests, p.scale),
             None => roi,
         }
     }
@@ -472,76 +632,16 @@ impl TargetEffect for Puppet {
         } else {
             trace(target, p, input)?;
         }
-        let mesh = &posed.rig.mesh;
         let grid = image_grid::grid_scale(p, input);
-        let [columns, rows] = roi.size().map(|v| v.div_ceil(TILE));
-        let mut tiles = vec![Vec::new(); (columns * rows) as usize];
-        let origin = DVec2::new(f64::from(roi.x0), f64::from(roi.y0));
-        let mut data: Vec<u8> = Vec::with_capacity(mesh.tris.len() * 64);
-        // From the front to the back: a tile's first triangle over a pixel is
-        // the one to see.
-        for (index, t) in posed.order.iter().rev().enumerate() {
-            let t = mesh.tris[*t as usize];
-            let at = t.map(|v| posed.to[v as usize] / grid);
-            let from = t.map(|v| mesh.rest[v as usize] / grid);
-            for k in 0..3 {
-                data.extend(
-                    [at[k].x, at[k].y, from[k].x, from[k].y]
-                        .map(|v| v as f32)
-                        .into_iter()
-                        .flat_map(f32::to_le_bytes),
-                );
-            }
-            let (lo, hi) = at.iter().fold(
-                (DVec2::splat(f64::INFINITY), DVec2::splat(f64::NEG_INFINITY)),
-                |(lo, hi), q| (lo.min(*q), hi.max(*q)),
-            );
-            let tile = f64::from(TILE);
-            let lo = ((lo - origin - 1.0) / tile)
-                .floor()
-                .as_ivec2()
-                .max(glam::IVec2::ZERO);
-            let hi = ((hi - origin + 1.0) / tile)
-                .floor()
-                .as_ivec2()
-                .min(glam::IVec2::new(columns as i32 - 1, rows as i32 - 1));
-            for y in lo.y..=hi.y {
-                for x in lo.x..=hi.x {
-                    tiles[(y as u32 * columns + x as u32) as usize].push(index as u32);
-                }
-            }
-        }
-        let mut bins = vec![0u32; tiles.len() * 2];
-        for (i, tile) in tiles.into_iter().enumerate() {
-            bins[2 * i] = bins.len() as u32;
-            bins[2 * i + 1] = tile.len() as u32;
-            bins.extend(tile);
-        }
-        let bins: Vec<u8> = bins.into_iter().flat_map(u32::to_le_bytes).collect();
         let rt = gpu::runtime(target.gpu());
         let pipeline = kernel(&rt, target.format())?;
-        let buffer = |data: &[u8]| -> Result<_, RenderError> {
-            if data.len() as u64 > rt.device.limits().max_storage_buffer_binding_size {
-                return Err(RenderError::Other(
-                    "puppet mesh exceeds the GPU buffer limit".into(),
-                ));
-            }
-            Ok(rt
-                .device
-                .create_buffer_init(&wgpu::util::BufferInitDescriptor {
-                    label: Some(LABEL),
-                    contents: data,
-                    usage: wgpu::BufferUsages::STORAGE,
-                }))
-        };
-        let tris = buffer(&data)?;
-        let bins = buffer(&bins)?;
+        let [tris, bins] = self.upload(&rt, &posed, roi, grid)?;
         let out = target.allocate(image_grid::pixel_rect(roi, grid), grid)?;
         let mut u = UniformWriter::with_size(UNIFORM_SIZE as usize);
         image_grid::image_coords(&mut u, 0, input, grid);
         u.i32s(32, &image_grid::rect4(roi))
-            .u32(48, columns)
-            .u32(52, mesh.tris.len() as u32)
+            .u32(48, tiles(roi)[0])
+            .u32(52, posed.rig.mesh.tris.len() as u32)
             .u32(56, p.store() as u32);
         let offset = gpu::push_uniform(&rt, &u);
         let group = rt.bind_group(
@@ -554,13 +654,8 @@ impl TargetEffect for Puppet {
                 Resource::Buffer(&bins),
             ],
         );
-        let mut pass = target
-            .encoder()
-            .begin_compute_pass(&wgpu::ComputePassDescriptor {
-                label: Some(LABEL),
-                timestamp_writes: None,
-            });
-        gpu::dispatch(&mut pass, &pipeline, &group, &[offset], roi.size());
+        let pass = target.compute_pass();
+        gpu::dispatch(pass, &pipeline, &group, &[offset], roi.size());
         Ok(out)
     }
 }
@@ -752,6 +847,7 @@ fn kernel(rt: &gpu::Runtime, format: wgpu::TextureFormat) -> Result<Arc<Kernel>,
 mod tests {
     use super::*;
     use bae_anim::puppet::Mesh;
+    use bae_render::RenderEffect;
 
     fn pin(kind: PinKind, rest: DVec2, position: DVec2) -> Pin {
         Pin {
@@ -878,5 +974,102 @@ mod tests {
             "middle near the turned axis: {m}"
         );
         assert!(m.y > 35.0 && m.y < 85.0, "middle between the pins: {m}");
+    }
+
+    fn instance(name: &str, pins: &[Pin]) -> RenderEffect {
+        RenderEffect {
+            path: PrimPath::new(&format!("/comps/a/layers/{name}/effects/Puppet")).unwrap(),
+            enabled: true,
+            effect: MATCH_NAME.into(),
+            params: vec![(puppet::PINS_PARAM, puppet::pack(pins))],
+        }
+    }
+
+    fn puppet() -> Puppet {
+        Puppet {
+            def: puppet_effect().effect().def().clone(),
+            posed: Mutex::default(),
+            meshes: Mutex::default(),
+        }
+    }
+
+    fn layer_of(width: i32, instance: &RenderEffect) -> EffectParams<'_> {
+        EffectParams {
+            layer_bounds: IRect::new(0, 0, width, 40),
+            ..EffectParams::new(instance)
+        }
+    }
+
+    /// The effects of a frame are asked in turn, each several times: every one is posed once,
+    /// and again only where its pins moved. What Overlap pins do is worked out once, too.
+    #[test]
+    fn effects_in_turn_are_posed_once_each() {
+        let puppet = puppet();
+        let at = |x: f64, y: f64| DVec2::new(x, y);
+        let mut over = pin(PinKind::Overlap, at(50.0, 20.0), at(50.0, 20.0));
+        over.in_front = 10.0;
+        let pins = |to: f64| {
+            [
+                pin(PinKind::Position, at(20.0, 20.0), at(20.0, to)),
+                pin(PinKind::Position, at(80.0, 20.0), at(80.0, 20.0)),
+                over,
+            ]
+        };
+        let frame = |to: f64| -> Vec<Arc<Posed>> {
+            let effects: Vec<_> = (0..20)
+                .map(|i| instance(&format!("l{i}"), &pins(to)))
+                .collect();
+            let ask = || {
+                let layers = effects.iter().enumerate();
+                let asked = layers.map(|(i, e)| puppet.solve(&layer_of(100 + i as i32, e)));
+                asked.collect::<Option<Vec<_>>>().unwrap()
+            };
+            let first = ask();
+            for (a, b) in first.iter().zip(ask()) {
+                assert!(Arc::ptr_eq(a, &b), "posed again in the same frame");
+            }
+            first
+        };
+        let (still, moved) = (frame(20.0), frame(35.0));
+        for (a, b) in still.iter().zip(&moved) {
+            assert!(!Arc::ptr_eq(a, b) && Arc::ptr_eq(&a.rig, &b.rig));
+            assert!(Arc::ptr_eq(&a.order, &b.order), "sorted again");
+        }
+        assert!(puppet.posed.lock().unwrap().len() <= POSED_KEPT);
+    }
+
+    /// Each tile has the triangles over it, from the front to the back.
+    #[test]
+    fn tiles_hold_the_triangles_over_them() {
+        let puppet = puppet();
+        let at = |x: f64, y: f64| DVec2::new(x, y);
+        let pins = [
+            pin(PinKind::Position, at(20.0, 20.0), at(15.0, 45.0)),
+            pin(PinKind::Position, at(80.0, 20.0), at(110.0, 10.0)),
+        ];
+        let instance = instance("one", &pins);
+        let posed = puppet.solve(&layer_of(100, &instance)).unwrap();
+        // Part of it, from inside a tile, at half resolution.
+        let (roi, grid) = (IRect::new(3, -5, 45, 30), 2.0);
+        let [data, bins] = tiled(&posed, roi, grid);
+        let number = |b: &[u8], i: usize| u32::from_le_bytes(b[4 * i..][..4].try_into().unwrap());
+        let place = |i: usize| f64::from(f32::from_bits(number(&data, i)));
+        let count = posed.order.len();
+        assert_eq!(data.len(), count * 48);
+        let mut total = 0;
+        for tile in 0..3 * 3 {
+            let from = at((tile % 3) as f64, (tile / 3) as f64) * 16.0 + at(3.0, -5.0);
+            let over = |t: &usize| {
+                let c = [0, 4, 8].map(|k| at(place(12 * t + k), place(12 * t + k + 1)));
+                let [lo, hi] = corners_of(&c);
+                (hi + 1.0).cmpge(from).all() && (lo - 1.0).cmplt(from + 16.0).all()
+            };
+            let want: Vec<u32> = (0..count).filter(over).map(|t| t as u32).collect();
+            let [start, n] = [0, 1].map(|k| number(&bins, 2 * tile + k) as usize);
+            let has: Vec<u32> = (start..start + n).map(|i| number(&bins, i)).collect();
+            assert_eq!(has, want, "tile {tile}");
+            total += n;
+        }
+        assert_eq!(bins.len(), (3 * 3 * 2 + total) * 4);
     }
 }

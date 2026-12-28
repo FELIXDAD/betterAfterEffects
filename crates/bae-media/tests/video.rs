@@ -203,9 +203,9 @@ enum Shows {
     /// [`frame_of`] bars in the top rows (generated movies).
     Bars,
     /// The multi-GOP fixtures: top row level `24 + 41 i mod 208`, bottom row
-    /// its complement, for picture `i` shown from frame `i + offset` (the
-    /// H.264 one starts after an empty edit, black until then).
-    Levels(i64),
+    /// its complement. (The H.264 one's picture starts half a second after its
+    /// sound: the source starts with it, as in After Effects 26.2.1.)
+    Levels,
     /// The open-GOP fixtures: gray `24 + 7 i` below the top 40 rows.
     Ramp,
     /// The color-tagged 10-bit fixtures: gray `24 + 7 i` in the top 16 rows.
@@ -230,14 +230,8 @@ fn assert_shows(frame: &bae_media::CpuFrame, shows: Shows, index: i64, name: &st
                 "{name}"
             );
         }
-        Shows::Levels(offset) if index < offset => {
-            assert!(
-                level(2, 0) < 2.0,
-                "{name} frame {index}: black before the edit"
-            );
-        }
-        Shows::Levels(offset) => {
-            let top = (24 + (index - offset) * 41 % 208) as f32;
+        Shows::Levels => {
+            let top = (24 + index * 41 % 208) as f32;
             let (bottom, y) = (255.0 - top, frame.height - 1);
             assert!((level(2, 0) - top).abs() < 6.0, "{name} frame {index}: top");
             assert!(
@@ -283,9 +277,9 @@ fn max_difference(a: &bae_media::CpuFrame, b: &bae_media::CpuFrame) -> f32 {
 fn comparison_movies(dir: &std::path::Path) -> Vec<(std::path::PathBuf, Shows)> {
     let fixtures = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures");
     let mut movies: Vec<(std::path::PathBuf, Shows)> = [
-        ("h264-192x128.mp4", Shows::Levels(15)),
-        ("hevc-192x128.mp4", Shows::Levels(0)),
-        ("hevc10-192x128.mp4", Shows::Levels(0)),
+        ("h264-192x128.mp4", Shows::Levels),
+        ("hevc-192x128.mp4", Shows::Levels),
+        ("hevc10-192x128.mp4", Shows::Levels),
         ("hevc-open-gop.mp4", Shows::Ramp),
         ("hevc10-open-gop.mp4", Shows::Ramp),
         ("hevc10-bt709-full.mp4", Shows::Stripe),
@@ -583,11 +577,7 @@ fn direct_playback_matches_readers() {
                         let worst = max_difference(&a, &b);
                         assert!(worst == 0.0, "{name} frame {index}: {worst}");
                     }
-                    // The H.264 fixture's first frames lie before its edit and
-                    // need a reader; everything after plays without one.
-                    if !name.starts_with("h264-192x128") || play[0] >= 15 {
-                        assert!(!direct.reader_running(), "{name}: a reader played");
-                    }
+                    assert!(!direct.reader_running(), "{name}: a reader played");
                     assert!(direct.seeks_decode_directly(), "{name}");
                 }
             });

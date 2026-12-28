@@ -547,7 +547,7 @@ impl ParamValue {
             }
             // Empty: the plug-in's own default (it was not flattened).
             (ParamKind::ArbitraryData { .. }, Value::Bytes(flat)) if !flat.is_empty() => {
-                ParamValue::Arbitrary(flat.clone())
+                ParamValue::Arbitrary(flat.to_vec())
             }
             _ => return None,
         })

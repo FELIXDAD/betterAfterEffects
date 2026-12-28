@@ -62,9 +62,27 @@ pub fn receive_keys(layers: &mut [CompLayer]) {
             store.sets.insert(set.id, Arc::new(Keyed::new(streams)));
         }
     });
-    for id in store.held.name(layers) {
-        store.sets.remove(&id);
+    store.name(layers);
+}
+
+impl Store {
+    /// A message about `layers`: the sets BAE has let go of go.
+    fn name(&mut self, layers: &[CompLayer]) {
+        for id in self.held.name(layers) {
+            self.sets.remove(&id);
+        }
     }
+}
+
+/// [`receive_keys`] of layers that were sent before.
+pub(super) fn name(layers: &[CompLayer]) {
+    let mut store = STORE.lock().unwrap_or_else(PoisonError::into_inner);
+    store.get_or_insert_default().name(layers);
+}
+
+/// As if none had been sent.
+pub(super) fn forget_all() {
+    *STORE.lock().unwrap_or_else(PoisonError::into_inner) = None;
 }
 
 /// What `set` stands for.

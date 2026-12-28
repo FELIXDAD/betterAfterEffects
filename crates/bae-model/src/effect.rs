@@ -32,8 +32,13 @@ pub fn param_id(attr: &str) -> Option<u32> {
     attr.strip_prefix("param:")?.parse().ok()
 }
 
-/// The id of the source menu (Source, Masks, Effects & Masks: 1, 2, 3) of
-/// layer parameter `layer_id`. AE keeps it with the layer, not as a parameter.
+/// How much of its layer a layer parameter reads, as AE's menu beside it says
+/// ([`layer_stage_id`]): its source, with its masks, with its masks and effects.
+pub const LAYER_STAGES: [&str; 3] = ["Source", "Masks", "Effects & Masks"];
+
+/// The id of the source menu ([`LAYER_STAGES`]: 1, 2, 3; unset: Source) of
+/// layer parameter `layer_id`. AE keeps it with the layer, not as a parameter:
+/// definitions need not have it.
 pub const fn layer_stage_id(layer_id: u32) -> u32 {
     layer_id.wrapping_add(0x10000)
 }
@@ -231,6 +236,10 @@ pub struct ParamFlags {
     /// `effect.renumber_params` has moved it.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub former_id: Option<u32>,
+    /// A checkbox that AE has no name for: what is called its name is the text beside
+    /// its box, and the name column is empty.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub nameless: bool,
 }
 
 /// [`ParamFlags::default_ref`] of a layer parameter that starts on the
@@ -605,7 +614,7 @@ mod tests {
         let mut reg = EffectRegistry::new();
         reg.register(def);
         let m = "ADBE Easy Levels2";
-        reg.check_param(m, "param:0002", &Value::Bytes(vec![0; 8]))
+        reg.check_param(m, "param:0002", &Value::Bytes(vec![0; 8].into()))
             .unwrap();
         reg.check_param(m, "param:0002", &Value::FloatList(vec![0.0; 25]))
             .unwrap();

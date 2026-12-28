@@ -5,6 +5,7 @@
 use std::ops::Range;
 
 use bae_anim::EvaluatedLayer;
+#[cfg(feature = "render")]
 use bae_vector::variable_stroke::smallest_contour;
 use kurbo::{Affine, BezPath, Diagonal2, Join};
 
@@ -57,6 +58,7 @@ pub fn glyph_outlines(run: &GlyphRun) -> Vec<Option<BezPath>> {
 }
 
 /// `run` with one glyph only.
+#[cfg(feature = "render")]
 pub(crate) fn run_of(run: &GlyphRun, glyph: crate::layout::PositionedGlyph) -> GlyphRun {
     GlyphRun {
         font: run.font.clone(),
@@ -69,6 +71,7 @@ pub(crate) fn run_of(run: &GlyphRun, glyph: crate::layout::PositionedGlyph) -> G
 /// Whether a stroke of `width` is wider than one of the glyph's contours is
 /// long (a dot, the hole of an o), give or take: animated text asks for every
 /// glyph of every frame, so each one is worked out once.
+#[cfg(feature = "render")]
 pub(crate) fn wider_than_a_contour(run: &GlyphRun, glyph: u32, width: f64) -> bool {
     /// By font, face and variation, the glyphs' smallest contours in ems.
     type Smallest = rustc_hash::FxHashMap<(u64, u32, Vec<i16>), rustc_hash::FxHashMap<u32, f64>>;

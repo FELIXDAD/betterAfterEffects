@@ -3,7 +3,7 @@
 //! reveal filters.
 
 use bae_model::schema;
-use bae_model::{PrimPath, PrimType, Stage};
+use bae_model::{PrimPath, PrimType, Stage, Value};
 use bae_motion::query;
 use bae_ui::tr;
 
@@ -926,6 +926,8 @@ pub(crate) fn effect_nodes(stage: &Stage, layer: &PrimPath) -> Vec<Node> {
                     let data = ("param:0004"..="param:0007").contains(n);
                     !(match_name_of == bae_motion::puppet::PUPPET && data)
                 })
+                // Nor is how much of a layer parameter's layer is read.
+                .filter(|n| !crate::effects::is_layer_stage(stage, &e, n))
                 .collect();
             params.sort_unstable();
             let match_name = query::static_value(&v, "match_name")
@@ -947,6 +949,7 @@ pub(crate) fn effect_nodes(stage: &Stage, layer: &PrimPath) -> Vec<Node> {
                         .and_then(|id| {
                             control(id)
                                 .map(|u| u.name.clone())
+                                .filter(|name| !name.trim().is_empty())
                                 .or_else(|| crate::effects::param_label_of(&match_name, id))
                         })
                         .unwrap_or_else(|| {
@@ -1250,7 +1253,6 @@ fn flatten_props(nodes: &[Node], out: &mut Vec<Node>) {
     }
 }
 
-/// The properties a reveal filter shows directly under the layer.
 /// The masks of `layer`, in order.
 pub(crate) fn masks_of(stage: &Stage, layer: &PrimPath) -> Vec<PrimPath> {
     layer.child("masks").map_or_else(
@@ -1278,7 +1280,16 @@ pub(crate) fn revealed_mask_attrs(list: &[String]) -> Vec<&'static str> {
         .collect()
 }
 
+/// The properties `reveal` shows of `layer`, one after the other.
 pub(crate) fn revealed(stage: &Stage, layer: &PrimPath, reveal: &Reveal) -> Vec<Node> {
+    let mut all = Vec::new();
+    flatten_props(&revealed_tree(stage, layer, reveal), &mut all);
+    all
+}
+
+/// What `reveal` shows of `layer`: UU keeps every group on the way to a
+/// property, the others only those AE names there ([`named_when_revealed`]).
+pub(crate) fn revealed_tree(stage: &Stage, layer: &PrimPath, reveal: &Reveal) -> Vec<Node> {
     // Groups the timeline opens itself (E, M, MM, F, LL): no layer property.
     if let Reveal::Attrs(list) = reveal
         && list.iter().all(|a| {
@@ -1310,26 +1321,135 @@ pub(crate) fn revealed(stage: &Stage, layer: &PrimPath, reveal: &Reveal) -> Vec<
         "transform:anchor_point" if aims => attr == "transform:point_of_interest",
         _ => false,
     };
-    let mut all = Vec::new();
-    flatten_props(&layer_tree(stage, layer), &mut all);
-    all.into_iter()
-        .filter(|n| {
-            let Node::Prop { path, attr, .. } = n else {
-                return false;
-            };
-            let spec = || query::attr_spec(stage, path, attr);
-            match reveal {
-                Reveal::Animated => {
-                    spec().is_some_and(|s| s.is_animated() || s.expression.is_some())
-                }
-                Reveal::Modified => spec().is_some_and(|s| !s.is_empty()),
-                Reveal::Props(list) => list.iter().any(|(p, a)| p == path && a == attr),
-                Reveal::Attrs(list) => {
-                    path == layer && list.iter().any(|a| a == attr || shown_by(a, attr))
+    let shows = |path: &PrimPath, attr: &str| {
+        let spec = || query::attr_spec(stage, path, attr);
+        match reveal {
+            Reveal::Keyframed => spec().is_some_and(|s| s.is_animated()),
+            Reveal::Animated => spec().is_some_and(|s| s.is_animated() || s.expression.is_some()),
+            Reveal::Modified => is_modified(stage, layer, path, attr),
+            Reveal::Props(list) => list.iter().any(|(p, a)| p == path && a == attr),
+            Reveal::Attrs(list) => {
+                path == layer && list.iter().any(|a| a == attr || shown_by(a, attr))
+            }
+        }
+    };
+    let mut out = Vec::new();
+    keep_shown(
+        layer_tree(stage, layer),
+        &shows,
+        &|id| *reveal == Reveal::Modified || named_when_revealed(layer, id),
+        &mut out,
+    );
+    out
+}
+
+/// UU: keyframes, an expression, or another value than it starts with (AE).
+fn is_modified(stage: &Stage, layer: &PrimPath, path: &PrimPath, attr: &str) -> bool {
+    let Some(spec) = query::attr_spec(stage, path, attr) else {
+        return false;
+    };
+    if spec.is_animated() || spec.expression.is_some() {
+        return true;
+    }
+    spec.value.as_ref().is_some_and(|value| {
+        starting_value(stage, layer, path, attr).is_none_or(|start| !same_value(value, &start))
+    })
+}
+
+/// What a new layer, mask, shape or effect has there.
+fn starting_value(stage: &Stage, layer: &PrimPath, path: &PrimPath, attr: &str) -> Option<Value> {
+    let view = stage.prim(path)?;
+    if let Some(id) = bae_model::effect::param_id(attr) {
+        let name = query::static_value(&view, "match_name")?;
+        let def = crate::effects::definition(name.as_str()?)?;
+        return bae_motion::effect::instance_default(stage, layer, def.param(id)?);
+    }
+    let kind = query::layer_kind(stage, layer).unwrap_or_default();
+    // (Where a camera or a light starts depends on more than its comp.)
+    if path == layer && !matches!(kind.as_str(), "camera" | "light") {
+        let middle = |[w, h]: [f64; 2]| Value::Vec3([w / 2.0, h / 2.0, 0.0]);
+        match attr {
+            "transform:position" => {
+                let comp = query::comp_info(stage, &query::owning_comp(stage, layer)?)?;
+                return Some(middle([f64::from(comp.width), f64::from(comp.height)]));
+            }
+            "transform:anchor_point" if !matches!(kind.as_str(), "null" | "shape" | "text") => {
+                let source = view.value("source")?.as_prim_ref()?.clone();
+                let (size, _) = bae_motion::layer::source_size_and_duration(stage, &source)?;
+                return Some(middle(size));
+            }
+            "transform:opacity" if kind == "null" => return Some(Value::Float(0.0)),
+            _ => {}
+        }
+    }
+    schema::attr_def(view.prim_type()?, attr)?
+        .default
+        .to_value()
+}
+
+/// The same but for what is lost in calculating.
+fn same_value(a: &Value, b: &Value) -> bool {
+    let near = |a: &[f64], b: &[f64]| a.iter().zip(b).all(|(a, b)| (a - b).abs() < 1e-6);
+    match (a, b) {
+        (Value::Float(a), Value::Float(b)) => near(&[*a], &[*b]),
+        (Value::Vec2(a), Value::Vec2(b)) => near(a, b),
+        (Value::Vec3(a), Value::Vec3(b)) => near(a, b),
+        (Value::Color(a), Value::Color(b)) => near(a, b),
+        _ => a == b,
+    }
+}
+
+/// `nodes` without the properties not in `shows` and the groups left empty;
+/// what is in a group not `named` takes its place.
+fn keep_shown(
+    nodes: Vec<Node>,
+    shows: &dyn Fn(&PrimPath, &str) -> bool,
+    named: &dyn Fn(&str) -> bool,
+    out: &mut Vec<Node>,
+) {
+    for node in nodes {
+        match node {
+            Node::Group {
+                id,
+                label,
+                children,
+            } if named(&id) => {
+                let mut kept = Vec::new();
+                keep_shown(children, shows, named, &mut kept);
+                if !kept.is_empty() {
+                    out.push(Node::Group {
+                        id,
+                        label,
+                        children: kept,
+                    });
                 }
             }
-        })
-        .collect()
+            Node::Group { children, .. } => keep_shown(children, shows, named, out),
+            Node::Prop {
+                ref path, ref attr, ..
+            } if shows(path, attr) => out.push(node),
+            Node::Prop { .. } => {}
+        }
+    }
+}
+
+/// The groups that keep their row above the properties U lists (AE 26.2): each
+/// mask and effect, a text selector, the transform of a shape group, a light's
+/// options. Masks, Effects, Transform, a shape or an animator have none: what
+/// they hold is listed under the layer itself.
+fn named_when_revealed(layer: &PrimPath, id: &str) -> bool {
+    let Some((owner, rest)) = id.split_once('#') else {
+        // A motion tracker and its points.
+        return true;
+    };
+    if owner != layer.as_str() {
+        return rest != "animator";
+    }
+    let inside = |folder: &str| rest.starts_with(&format!("{layer}/{folder}/"));
+    rest == "light_options"
+        || inside("masks")
+        || inside("effects")
+        || rest.starts_with('/') && rest.ends_with("#transform")
 }
 
 /// A data layer's Data group: Number of Rows (CSV / TSV), then Outline with

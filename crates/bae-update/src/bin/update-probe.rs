@@ -79,7 +79,7 @@ fn main() -> ExitCode {
         // new version to its end.
         "update" => {
             let product = product(&exe, &text(1), &text(2));
-            let done = bae_update::newest(&product).and_then(|found| {
+            let done = bae_update::newest(&product, &exe).and_then(|found| {
                 let Some(version) = found else {
                     println!("newest");
                     return Ok(());

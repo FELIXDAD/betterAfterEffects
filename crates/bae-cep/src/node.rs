@@ -1,5 +1,5 @@
 //! What the Node stand-ins (`node.js`, for pages with `--enable-nodejs`) ask
-//! BAE: digests for `require("crypto")` and the environment for
+//! BAE: the arithmetic of `require("crypto")` and the environment for
 //! `process.env`.
 
 use serde_json::{Value, json};
@@ -24,6 +24,191 @@ pub fn hash(args: &Value) -> Value {
         _ => return json!({"err": 2}),
     };
     json!({"err": 0, "data": base64_encode(&digest)})
+}
+
+/// `args[name]`: base64.
+fn bytes(args: &Value, name: &str) -> Option<Vec<u8>> {
+    args[name].as_str().and_then(base64_decode)
+}
+
+/// `pbkdf2Sync`: `{alg, password, salt, rounds, length}`.
+pub fn pbkdf2(args: &Value) -> Value {
+    let derived = (|| {
+        let (password, salt) = (bytes(args, "password")?, bytes(args, "salt")?);
+        let rounds = args["rounds"].as_u64().filter(|n| *n > 0)?;
+        let length = usize::try_from(args["length"].as_u64()?).ok()?;
+        let derive = match args["alg"].as_str()? {
+            "sha1" => stretch::<sha1::Sha1>,
+            "sha224" => stretch::<sha2::Sha224>,
+            "sha256" => stretch::<sha2::Sha256>,
+            "sha384" => stretch::<sha2::Sha384>,
+            "sha512" => stretch::<sha2::Sha512>,
+            _ => return None,
+        };
+        let block = match args["alg"].as_str()? {
+            "sha384" | "sha512" => 128,
+            _ => 64,
+        };
+        Some(derive(&password, &salt, rounds, block, length))
+    })();
+    match derived {
+        Some(key) => json!({"err": 0, "data": base64_encode(&key)}),
+        None => json!({"err": 2}),
+    }
+}
+
+/// RFC 8018, 5.2, with the HMAC of a hash that takes `block` bytes at a time.
+fn stretch<D: sha1::Digest + Clone>(
+    password: &[u8],
+    salt: &[u8],
+    rounds: u64,
+    block: usize,
+    length: usize,
+) -> Vec<u8> {
+    let mut key = match password.len() > block {
+        true => D::digest(password).to_vec(),
+        false => password.to_vec(),
+    };
+    key.resize(block, 0);
+    let keyed = |with: u8| {
+        let mut hash = D::new();
+        hash.update(key.iter().map(|b| b ^ with).collect::<Vec<_>>());
+        hash
+    };
+    let (inner, outer) = (keyed(0x36), keyed(0x5c));
+    let mac = |parts: [&[u8]; 2]| {
+        let mut hash = inner.clone();
+        parts.iter().for_each(|part| hash.update(part));
+        let mut outer = outer.clone();
+        outer.update(hash.finalize());
+        outer.finalize()
+    };
+    let mut out = Vec::with_capacity(length);
+    for part in 1u32.. {
+        if out.len() >= length {
+            break;
+        }
+        let mut last = mac([salt, &part.to_be_bytes()]);
+        let mut sum = last.to_vec();
+        for _ in 1..rounds {
+            last = mac([&last, &[]]);
+            sum.iter_mut().zip(last.iter()).for_each(|(a, b)| *a ^= b);
+        }
+        out.extend(sum);
+    }
+    out.truncate(length);
+    out
+}
+
+/// `scryptSync` (RFC 7914): `{password, salt, cost, size, lanes, length}`.
+pub fn scrypt(args: &Value) -> Value {
+    let derived = (|| {
+        let (password, salt) = (bytes(args, "password")?, bytes(args, "salt")?);
+        let number = |name: &str| usize::try_from(args[name].as_u64()?).ok();
+        let (cost, size) = (number("cost")?, number("size")?);
+        let (lanes, length) = (number("lanes")?, number("length")?);
+        let room = size.checked_mul(128)?.checked_mul(cost)?;
+        if cost < 2 || !cost.is_power_of_two() || size == 0 || lanes == 0 || room > 1 << 30 {
+            return None;
+        }
+        let mut blocks = stretch::<sha2::Sha256>(&password, &salt, 1, 64, size * 128 * lanes);
+        for lane in blocks.chunks_exact_mut(size * 128) {
+            fill_and_mix(lane, cost);
+        }
+        Some(stretch::<sha2::Sha256>(&password, &blocks, 1, 64, length))
+    })();
+    match derived {
+        Some(key) => json!({"err": 0, "data": base64_encode(&key)}),
+        None => json!({"err": 2}),
+    }
+}
+
+/// `scryptROMix`.
+fn fill_and_mix(lane: &mut [u8], cost: usize) {
+    let mut x: Vec<u32> = lane
+        .as_chunks::<4>()
+        .0
+        .iter()
+        .map(|b| u32::from_le_bytes(*b))
+        .collect();
+    let mut kept = Vec::with_capacity(x.len() * cost);
+    for _ in 0..cost {
+        kept.extend_from_slice(&x);
+        mix(&mut x);
+    }
+    let last = x.len() - 16;
+    for _ in 0..cost {
+        let at = (x[last] as usize & (cost - 1)) * x.len();
+        let picked = &kept[at..at + x.len()];
+        x.iter_mut().zip(picked).for_each(|(a, b)| *a ^= b);
+        mix(&mut x);
+    }
+    for (bytes, word) in lane.as_chunks_mut::<4>().0.iter_mut().zip(&x) {
+        *bytes = word.to_le_bytes();
+    }
+}
+
+/// `scryptBlockMix`, with Salsa20/8.
+fn mix(x: &mut Vec<u32>) {
+    let mut last = [0u32; 16];
+    last.copy_from_slice(&x[x.len() - 16..]);
+    let (mut even, mut odd) = (Vec::with_capacity(x.len()), Vec::new());
+    for (i, block) in x.as_chunks::<16>().0.iter().enumerate() {
+        last.iter_mut().zip(block).for_each(|(a, b)| *a ^= b);
+        let before = last;
+        for _ in 0..4 {
+            // The columns, then the rows.
+            for (across, down) in [(1, 4), (4, 1)] {
+                for i in 0..4 {
+                    let at = |n: usize| (i * across + (i + n) % 4 * down) % 16;
+                    for (to, a, b, turn) in
+                        [(1, 0, 3, 7), (2, 1, 0, 9), (3, 2, 1, 13), (0, 3, 2, 18)]
+                    {
+                        let sum = last[at(a)].wrapping_add(last[at(b)]);
+                        last[at(to)] ^= sum.rotate_left(turn);
+                    }
+                }
+            }
+        }
+        last.iter_mut()
+            .zip(before)
+            .for_each(|(a, b)| *a = a.wrapping_add(b));
+        if i % 2 == 0 { &mut even } else { &mut odd }.extend_from_slice(&last);
+    }
+    even.append(&mut odd);
+    *x = even;
+}
+
+/// A piece of a cipher: `{key, mode, decrypt, iv, data}`, and for `gcm` `{key, iv, also,
+/// data}` ([`crate::aes`]).
+pub fn aes(args: &Value) -> Value {
+    let done = (|| {
+        let aes = crate::aes::Aes::new(&bytes(args, "key")?)?;
+        let (iv, data) = (bytes(args, "iv")?, bytes(args, "data")?);
+        let mode = args["mode"].as_str()?;
+        if mode == "gcm" {
+            let (start, tag) = aes.gcm(&iv, &bytes(args, "also")?, &data);
+            return Some(json!({"start": base64_encode(&start), "tag": base64_encode(&tag)}));
+        }
+        let ran = aes.run(mode, args["decrypt"] == true, &iv, &data)?;
+        Some(json!({"out": base64_encode(&ran.out), "iv": base64_encode(&ran.iv)}))
+    })();
+    match done {
+        Some(data) => json!({"err": 0, "data": data}),
+        None => json!({"err": 2}),
+    }
+}
+
+/// RSA's one operation: `base ^ exponent mod modulus`.
+pub fn power(args: &Value) -> Value {
+    let done = (|| {
+        let (base, modulus) = (bytes(args, "base")?, bytes(args, "modulus")?);
+        crate::rsa::pow_mod(&base, &bytes(args, "exponent")?, &modulus)
+    })();
+    match done {
+        Some(data) => json!({"err": 0, "data": base64_encode(&data)}),
+        None => json!({"err": 2}),
+    }
 }
 
 /// `process.env`: BAE's environment, as AE's pages see AE's.
@@ -54,6 +239,56 @@ mod tests {
         );
         assert_eq!(out_err(hash(&json!({"alg": "whirlpool", "data": abc}))), 2);
         assert_eq!(out_err(env()), 0);
+    }
+
+    /// RFC 6070 and RFC 7914, 11.
+    #[test]
+    fn passwords_are_stretched() {
+        let key = |alg, password: &[u8], salt: &[u8], rounds, length| {
+            let args = json!({"alg": alg, "password": base64_encode(password),
+                "salt": base64_encode(salt), "rounds": rounds, "length": length});
+            let hex = |b: Vec<u8>| b.iter().map(|x| format!("{x:02x}")).collect::<String>();
+            hex(base64_decode(pbkdf2(&args)["data"].as_str().unwrap()).unwrap())
+        };
+        assert_eq!(
+            key(
+                "sha1",
+                b"passwordPASSWORDpassword",
+                b"saltSALTsaltSALTsaltSALTsaltSALTsalt",
+                4096,
+                25
+            ),
+            "3d2eec4fe41c849b80c8d83662c0e44a8b291a964cf2f07038"
+        );
+        assert_eq!(
+            key("sha256", b"passwd", b"salt", 1, 64),
+            concat!(
+                "55ac046e56e3089fec1691c22544b605f94185216dde0465e68b9d57c20dacbc",
+                "49ca9cccf179b645991664b39d77ef317c71b845b1e30bd509112041d3a19783",
+            )
+        );
+        assert_eq!(out_err(pbkdf2(&json!({"alg": "sha256"}))), 2);
+    }
+
+    /// RFC 7914, 12.
+    #[test]
+    fn scrypts_vectors() {
+        let key = |password: &[u8], salt: &[u8], cost, size, lanes| {
+            let args = json!({"password": base64_encode(password), "salt": base64_encode(salt),
+                "cost": cost, "size": size, "lanes": lanes, "length": 16});
+            let key = base64_decode(scrypt(&args)["data"].as_str()?)?;
+            Some(key.iter().map(|x| format!("{x:02x}")).collect::<String>())
+        };
+        let some = |text: &str| Some(text.to_owned());
+        assert_eq!(
+            key(b"", b"", 16, 1, 1),
+            some("77d6576238657b203b19ca42c18a0497")
+        );
+        assert_eq!(
+            key(b"password", b"NaCl", 1024, 8, 16),
+            some("fdbabe1c9d3472007856e7190d01e9fe")
+        );
+        assert_eq!(key(b"", b"", 15, 1, 1), None);
     }
 
     fn out_err(v: Value) -> i64 {

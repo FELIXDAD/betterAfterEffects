@@ -647,6 +647,9 @@ pub struct DocumentTab {
 pub enum DocumentTabAction {
     Select,
     Close,
+    /// Dragged along its row: it goes before the document that is at this place now
+    /// (behind the last one: their number).
+    Move(usize),
 }
 
 /// One entry in the visible strip. All documents of a panel share its frame index.
@@ -747,6 +750,9 @@ struct TabDrag {
     what: Dragged,
     from: FrameId,
     title: String,
+    /// The document whose tab was taken hold of, with others of its panel beside it: along
+    /// its row it changes its place among them, elsewhere its panel goes.
+    document: Option<String>,
     /// The floating window that moves with the pointer: what is dragged is
     /// all it holds.
     window: Option<WindowDrag>,
@@ -780,6 +786,9 @@ enum Landing {
     Edge(Tree, DropZone),
     /// Into a new floating window with its corner here.
     Float(Pos2),
+    /// A document of a panel to another place among those of the panel
+    /// ([`DocumentTabAction::Move`]).
+    Document(PanelId, String, usize),
 }
 
 /// A panel group drawn this frame, as a drop target.
@@ -1435,6 +1444,8 @@ impl Dock {
             (what, Landing::Edge(tree, side)) => self.dock_at_edge(&what, tree, side),
             (Dragged::Panel(p), Landing::Float(pos)) => self.undock(&[p], Some(pos)),
             (Dragged::Group(g), Landing::Float(pos)) => self.undock_frame(g, Some(pos)),
+            // (The panel does that: [`Self::apply`].)
+            (_, Landing::Document(..)) => {}
         }
     }
 
@@ -1600,15 +1611,15 @@ impl Dock {
         let p = ui.painter();
         p.rect_filled(rect, 0.0, color::PANEL);
 
-        let pressed_inside = ui.input(|i| {
-            i.pointer.any_pressed() && i.pointer.interact_pos().is_some_and(|p| rect.contains(p))
-        }) || crate::a11y::pressed_in(ui.ctx(), rect);
+        // Not what lies over the panel: a menu opened in the Timeline reaches up over the
+        // Project panel, and what is chosen in it is still for the Timeline.
+        let here = ui.rect_contains_pointer(rect);
+        let pressed_inside =
+            here && ui.input(|i| i.pointer.any_pressed()) || crate::a11y::pressed_in(ui, rect);
         // Where something is dropped is where one goes on.
-        let dropped = egui::DragAndDrop::has_any_payload(ui.ctx())
-            && ui.input(|i| {
-                i.pointer.any_released()
-                    && i.pointer.interact_pos().is_some_and(|p| rect.contains(p))
-            });
+        let dropped = here
+            && egui::DragAndDrop::has_any_payload(ui.ctx())
+            && ui.input(|i| i.pointer.any_released());
         if (pressed_inside || dropped) && self.focused != Some(frame.id) {
             self.actions.push(Action::Focus(frame.id));
         }
@@ -1681,6 +1692,8 @@ impl Dock {
         let font = theme::body();
         let baseline = bar.top() + geom::BASELINE - compact * 0.5;
         let mut tab_rects = Vec::new();
+        // Those of documents: the panel's and their own index.
+        let mut document_rects: Vec<(usize, usize, Rect)> = Vec::new();
 
         let active_index = tabs
             .iter()
@@ -1774,6 +1787,12 @@ impl Dock {
                 pos2((x + w + geom::TAB_PAD / 2.0).min(tabs_right), bar.bottom()),
             );
             tab_rects.push((tab.panel_index, tab_rect));
+            if tab.document.is_some() {
+                let before = tabs[..i]
+                    .iter()
+                    .filter(|t| t.panel_index == tab.panel_index);
+                document_rects.push((tab.panel_index, before.count(), tab_rect));
+            }
             let panel_id = self.id.with(("tab", panel));
             let tab_id = tab
                 .document
@@ -1810,11 +1829,14 @@ impl Dock {
                 ui.ctx().data_mut(|d| d.remove::<f64>(spring));
             }
             if resp.drag_started() {
+                let others = tabs.iter().filter(|t| t.panel_index == tab.panel_index);
+                let document = tab.document.clone().filter(|_| others.count() > 1);
                 self.start_drag(
                     ui,
                     Dragged::Panel(panel.clone()),
                     frame.id,
                     info.title.clone(),
+                    document,
                 );
             }
             self.panel_menu(&resp, frame, tab.panel_index, host, true);
@@ -1967,6 +1989,7 @@ impl Dock {
                     Dragged::Group(frame.id),
                     frame.id,
                     tab.info.title.clone(),
+                    None,
                 );
             } else if crate::clicks::double_clicked(&resp) {
                 self.actions.push(Action::ToggleMaximize(frame.id));
@@ -1976,6 +1999,7 @@ impl Dock {
             self.overflow_menu(ui, bar, frame, tabs, active_index, host);
         }
         self.store_tab_rects(ui, frame.id, tab_rects);
+        ui.data_mut(|d| d.insert_temp(self.id.with(("documentrects", frame.id)), document_rects));
 
         Rect::from_min_max(pos2(rect.left(), bar.bottom()), rect.max)
     }
@@ -2295,6 +2319,7 @@ impl Dock {
                 Dragged::Panel(panel.clone()),
                 frame.id,
                 info.title.clone(),
+                None,
             );
         }
         self.panel_menu(&resp, frame, i, host, true);
@@ -2350,11 +2375,18 @@ impl Dock {
 
     /// Starts dragging a panel or a group of `from`. When that is all its
     /// floating window holds, the window itself moves with the pointer.
-    fn start_drag(&mut self, ui: &Ui, what: Dragged, from: FrameId, title: String) {
+    fn start_drag(
+        &mut self,
+        ui: &Ui,
+        what: Dragged,
+        from: FrameId,
+        title: String,
+        document: Option<String>,
+    ) {
         let ctx = ui.ctx();
         let embedded = ctx.embed_viewports();
         let window = match self.tree_of(from) {
-            Some(Tree::Floating(w)) => {
+            Some(Tree::Floating(w)) if document.is_none() => {
                 let fl = self.layout.floating.iter().find(|f| f.window == w);
                 let whole = fl.is_some_and(|fl| match (&fl.root, &what) {
                     (Node::Frame(f), Dragged::Group(_)) => f.id == from,
@@ -2387,6 +2419,7 @@ impl Dock {
             what,
             from,
             title,
+            document,
             window,
             source: ctx.viewport_id(),
         });
@@ -2585,6 +2618,11 @@ impl Dock {
         pos: Pos2,
     ) -> Option<(Landing, Paint)> {
         let frame = self.frame(target.frame)?;
+        if hit == Hit::Tabs
+            && let Some(drop) = self.document_drop(ctx, drag, target, pos)
+        {
+            return Some(drop);
+        }
         // Nothing would change: a group onto itself, the only panel of a
         // group onto that group.
         match &drag.what {
@@ -2609,6 +2647,45 @@ impl Dock {
                 Paint::Zones(target.zones, hit, None, target.tree),
             )),
         }
+    }
+
+    /// The place among the documents of its panel for a document's tab held over its own row:
+    /// before the one under the pointer, last on the tab that follows them or on the free
+    /// part. Farther on are the tabs of other panels.
+    fn document_drop(
+        &self,
+        ctx: &egui::Context,
+        drag: &TabDrag,
+        target: Target,
+        pos: Pos2,
+    ) -> Option<(Landing, Paint)> {
+        let (Some(key), Dragged::Panel(panel)) = (&drag.document, &drag.what) else {
+            return None;
+        };
+        let frame = self.frame(target.frame)?;
+        if drag.from != target.frame {
+            return None;
+        }
+        let own = frame.tabs.iter().position(|p| p == panel)?;
+        let all: Vec<(usize, usize, Rect)> = ctx
+            .data(|d| d.get_temp(self.id.with(("documentrects", target.frame))))
+            .unwrap_or_default();
+        let rects: Vec<(usize, Rect)> = all
+            .into_iter()
+            .filter(|(panel, ..)| *panel == own)
+            .map(|(_, document, rect)| (document, rect))
+            .collect();
+        let (first, last) = (rects.first()?, rects.last()?);
+        let next = self.tab_rects(ctx, target.frame);
+        let next = next.iter().find(|(panel, _)| *panel == own + 1);
+        if own > 0 && pos.x < first.1.left() || next.is_some_and(|(_, r)| pos.x > r.right()) {
+            return None;
+        }
+        let (to, marker) = zones::insertion(&rects, pos.x, last.0 + 1, true);
+        Some((
+            Landing::Document(panel.clone(), key.clone(), to),
+            Paint::Zones(target.zones, Hit::Tabs, marker, target.tree),
+        ))
     }
 
     /// Turns the drag into one of a new floating window holding what is
@@ -2952,6 +3029,9 @@ impl Dock {
                     if let Some(fr) = self.frame_mut(f) {
                         fr.stack_height = Some(h);
                     }
+                }
+                Action::Drop(_, Landing::Document(panel, key, to)) => {
+                    host.document_tab_action(&panel, &key, DocumentTabAction::Move(to));
                 }
                 Action::Drop(what, drop) => self.drop_dragged(what, drop),
                 Action::CloseWindow(w) => {

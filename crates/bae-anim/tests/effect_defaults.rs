@@ -200,7 +200,7 @@ fn a_plugin_gets_what_it_keeps_besides_the_parameters() {
             let name = AttrSpec::with_value(Value::String(SCENE.into()));
             apply(tx, theirs, "match_name", name);
             for fx in [own, theirs] {
-                let state = AttrSpec::with_value(Value::Bytes(vec![1, 2]));
+                let state = AttrSpec::with_value(Value::Bytes(vec![1, 2].into()));
                 apply(tx, fx, bae_model::effect::STATE_ATTR, state);
             }
             Ok::<_, bae_model::ModelError>(())
@@ -212,7 +212,7 @@ fn a_plugin_gets_what_it_keeps_besides_the_parameters() {
         let fx = all.find(|e| e.match_name == match_name).unwrap();
         fx.param(bae_model::effect::STATE_PARAM).cloned()
     };
-    assert_eq!(kept(SCENE), Some(Value::Bytes(vec![1, 2])));
+    assert_eq!(kept(SCENE), Some(Value::Bytes(vec![1, 2].into())));
     assert_eq!(kept(SLIDER), None);
 }
 

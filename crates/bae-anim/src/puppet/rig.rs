@@ -9,6 +9,7 @@
 //! are found for given rotations and the best rotations for those.
 
 use std::ops::Range;
+use std::sync::{Arc, OnceLock};
 
 use glam::{DMat2, DVec2};
 
@@ -18,7 +19,7 @@ use super::{Mesh, Pin, cross, rounds};
 const PER_PIN: usize = 3;
 
 /// A mesh and its pins' hold on it: all that stays the same while they move.
-#[derive(Clone, Debug, Default, PartialEq)]
+#[derive(Clone, Debug, Default)]
 pub struct Rig {
     pub mesh: Mesh,
     parts: Vec<Part>,
@@ -26,6 +27,8 @@ pub struct Rig {
     pub(super) legacy: Vec<super::legacy::Part>,
     /// Each part's first triangle.
     starts: Vec<usize>,
+    /// The order they are drawn in without Overlap pins, once it was asked for.
+    plain: OnceLock<Arc<[u32]>>,
 }
 
 /// Vertices that hang together, and the pins on them. A part without pins
@@ -63,6 +66,7 @@ impl Rig {
     /// Puts a part's mesh after the others.
     pub(super) fn join(&mut self, mesh: &Mesh) {
         let from = self.mesh.rest.len() as u32;
+        self.plain = OnceLock::new();
         self.starts.push(self.mesh.tris.len());
         let tris = mesh.tris.iter().map(|t| t.map(|v| v + from));
         self.mesh.tris.extend(tris);
@@ -114,29 +118,36 @@ impl Rig {
     /// covers the ones before it. In a part AE goes by where they rest: what is
     /// further right covers what is further left. An Overlap pin brings the
     /// triangles within its Extent, along the mesh's edges, before or behind all
-    /// others by its In Front; how much matters only between pins.
-    pub fn drawing_order(&self, pins: &[Pin]) -> Vec<u32> {
+    /// others by its In Front; how much matters only between pins. The other
+    /// pins change nothing.
+    pub fn drawing_order(&self, pins: &[Pin]) -> Arc<[u32]> {
         let mesh = &self.mesh;
+        let plain = self.plain.get_or_init(|| {
+            let right = |t: &[u32; 3]| t.iter().map(|v| mesh.rest[*v as usize].x).sum();
+            let right: Vec<f64> = mesh.tris.iter().map(right).collect();
+            self.sorted((0..mesh.tris.len() as u32).collect(), &right)
+        });
+        let mut over = pins.iter().filter(|p| p.lifts()).peekable();
+        if over.peek().is_none() {
+            return plain.clone();
+        }
         let mut front = vec![0.0; mesh.tris.len()];
-        for pin in pins
-            .iter()
-            .filter(|p| !p.kind.deforms() && p.in_front != 0.0)
-        {
+        for pin in over {
             for t in mesh.reached(pin.position, pin.extent) {
                 front[t] += pin.in_front;
             }
         }
-        let right = |t: &[u32; 3]| t.iter().map(|v| mesh.rest[*v as usize].x).sum::<f64>();
-        let mut order: Vec<u32> = (0..mesh.tris.len() as u32).collect();
-        order.sort_by(|a, b| {
-            let [a, b] = [a, b].map(|t| *t as usize);
-            let part = |t: usize| self.starts.partition_point(|from| *from <= t);
-            part(a)
-                .cmp(&part(b))
-                .then(front[a].total_cmp(&front[b]))
-                .then(right(&mesh.tris[a]).total_cmp(&right(&mesh.tris[b])))
-        });
-        order
+        self.sorted(plain.to_vec(), &front)
+    }
+
+    /// `order` with each part's triangles by what they have in `by`; those with
+    /// the same stay as they are.
+    fn sorted(&self, mut order: Vec<u32>, by: &[f64]) -> Arc<[u32]> {
+        let ends = self.starts.iter().skip(1).copied().chain([order.len()]);
+        for (from, to) in self.starts.iter().zip(ends) {
+            order[*from..to].sort_by(|a, b| by[*a as usize].total_cmp(&by[*b as usize]));
+        }
+        order.into()
     }
 
     /// Where the vertices go with `pins`, the effect's in the same order as

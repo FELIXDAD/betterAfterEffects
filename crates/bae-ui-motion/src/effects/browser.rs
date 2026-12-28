@@ -42,7 +42,8 @@ struct Source {
     /// Of the effects' definitions: effects loaded or unloaded later show at once.
     effects: u64,
     presets: Arc<[IndexedPreset]>,
-    ae: Option<AePresets>,
+    /// Those that come with every After Effects installed here.
+    ae: Arc<[AePresets]>,
 }
 
 impl Source {
@@ -51,10 +52,7 @@ impl Source {
         let list = |a: &Arc<[IndexedPreset]>, b: &Arc<[IndexedPreset]>| {
             Arc::ptr_eq(a, b) || a.is_empty() && b.is_empty()
         };
-        let ae = match (&self.ae, &other.ae) {
-            (Some(a), Some(b)) => list(&a.entries, &b.entries),
-            (a, b) => a.is_none() && b.is_none(),
-        };
+        let ae = Arc::ptr_eq(&self.ae, &other.ae) || self.ae.is_empty() && other.ae.is_empty();
         self.options == other.options
             && self.depth == other.depth
             && self.language == other.language
@@ -228,9 +226,10 @@ impl MotionEffects {
         };
         tree.folder(stays(folder(PRESETS, tr(PRESETS))), |tree| {
             // The presets that come with the After Effects installed here, in its folders.
-            if let Some(ae) = of.ae.as_ref().filter(|ae| !ae.entries.is_empty()) {
-                tree.folder(folder("presets/ae", &ae.app), |tree| {
-                    preset_files(tree, "presets/ae", &ae.entries, "");
+            for ae in of.ae.iter().filter(|ae| !ae.entries.is_empty()) {
+                let id = format!("presets/ae/{}", ae.app);
+                tree.folder(folder(&id, &ae.app), |tree| {
+                    preset_files(tree, &id, &ae.entries, "");
                 });
             }
             builtin_folders(tree, builtins::LIBRARY, "");
@@ -357,7 +356,7 @@ impl CatalogSide for MotionEffects {
             language: bae_ui::i18n::lang(),
             effects: super::registries(cx.resources).map_or(0, |r| r.defs.generation()),
             presets: index.map(|i| i.entries()).unwrap_or_default(),
-            ae: index.and_then(|i| i.ae()),
+            ae: index.map(|i| i.ae()).unwrap_or_default(),
         };
         if let Some((made, tree)) = &self.made
             && made.same(&of)
@@ -387,20 +386,23 @@ impl CatalogSide for MotionEffects {
             What::Preset(source) => (source, source.parts()),
             What::Transition(_) => return,
         };
-        let audio = !parts.effects.is_empty()
-            && parts
-                .effects
-                .iter()
-                .all(|e| super::is_audio(cx, &e.match_name));
-        let (layers, refused) = super::applicable(cx, &selected, audio);
-        if selected.is_empty() {
-            crate::presets::apply_to_new_layer(cx, source, &parts);
-        } else if layers.is_empty() {
-            if refused {
-                super::refuse_lights_and_cameras(cx);
+        crate::presets::apply_to_selection(cx, &selected, source, &parts);
+    }
+
+    /// Properties, items and effects dragged onto the list are saved in a preset (AE: not on
+    /// the search field).
+    fn over(&mut self, ui: &mut Ui, cx: &mut PanelContext<'_>, area: egui::Rect) {
+        if ui.rect_contains_pointer(area)
+            && let Some(parts) = crate::presets::save::dragged(ui.ctx())
+        {
+            crate::drag_feedback::accept(ui.ctx());
+            if crate::drag_feedback::released(ui.ctx()) {
+                egui::DragAndDrop::clear_payload(ui.ctx());
+                let session = common::session(cx.resources);
+                let what = crate::presets::save::dropped(cx.stage, &session, &parts);
+                session.lock().preset_to_save = what;
+                cx.invoke(actions::ids::SAVE_PRESET);
             }
-        } else {
-            crate::presets::apply_to_layers(cx, &layers, source, &parts);
         }
     }
 
@@ -415,13 +417,13 @@ impl CatalogSide for MotionEffects {
 
     fn menu(&mut self, ui: &mut Ui, cx: &mut PanelContext<'_>, picked: Option<On<'_>>) {
         let session = common::session(cx.resources);
-        let can_save = !crate::presets::effects_to_save(&session).is_empty();
+        let can_save = crate::presets::save::can_save(cx.stage, &session);
         if ui
             .add_enabled(can_save, egui::Button::new(save_preset_title()))
             .clicked()
         {
             ui.close();
-            crate::presets::save(cx, &session);
+            cx.invoke(actions::ids::SAVE_PRESET);
         }
         if ui.button(tr("Browse Presets...")).clicked() {
             ui.close();
