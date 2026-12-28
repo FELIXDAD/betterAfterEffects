@@ -17,8 +17,8 @@ use crate::timeline::{
     SourceKind, Timeline, Track, Transition, TransitionKind, Value,
 };
 
-pub(crate) use write::{transitions, url_of};
 pub use write::{MODES, write};
+pub(crate) use write::{transitions, url_of};
 
 pub fn is_xmeml(bytes: &[u8]) -> bool {
     let head = &bytes[..bytes.len().min(1024)];
