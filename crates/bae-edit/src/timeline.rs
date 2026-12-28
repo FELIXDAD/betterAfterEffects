@@ -368,8 +368,7 @@ impl Timeline {
             && before.source == after.source
             && (a.speed, a.reverse) == (b.speed, b.reverse)
             && a.clip_time(a.end()) == b.clip_time(b.start())
-            && !before.remapped
-            && !after.remapped
+            && (before.remapped, &before.course) == (after.remapped, &after.course)
             // (Of one that holds its first or its last frame each half has another.)
             && before.hold == after.hold
             && !matches!(before.hold, Some(Hold::In | Hold::Out))

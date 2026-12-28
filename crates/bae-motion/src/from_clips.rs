@@ -315,6 +315,12 @@ fn as_layer(stage: &Stage, clip: &Clip, kind: LayerKind, start: Time, path: &Pri
     if stretch != 100.0 {
         put(&mut out, "stretch", Value::Float(stretch));
     }
+    // (The times of its keyframes are the clip's own there too.)
+    let remap = own.spec.attrs.get("time:remap");
+    if let Some(remap) = remap.filter(|_| clip.remapped).cloned() {
+        put(&mut out, "time_remap_enabled", Value::Bool(true));
+        out.spec.attrs.insert("time_remap".into(), remap);
+    }
     out
 }
 

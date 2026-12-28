@@ -9,7 +9,7 @@ use serde::{Deserialize, Serialize};
 
 use crate::draft::{Draft, Edge, Piece, Refused, refuse};
 use crate::place::Place;
-use crate::query::{self, TrackKind};
+use crate::query::{self, Clip, TrackKind};
 use crate::timeline::Timeline;
 
 /// What happens to what is in the way.
@@ -563,7 +563,6 @@ impl Draft<'_> {
         let rate = timeline.sequence.frame_rate;
         // What is linked gets longer together (of two on one track each for
         // itself): where it was, how it is now, and where it ended.
-        type Change = ((usize, usize), Place, Time);
         let mut groups: BTreeMap<(Option<&str>, usize), Vec<Change>> = BTreeMap::new();
         for (n, at) in chosen.into_iter().enumerate() {
             let clip = timeline.clip_at(at);
@@ -591,39 +590,64 @@ impl Draft<'_> {
         // (From the end on, so that the ones before stay where they are.)
         groups.sort_by_key(|g| std::cmp::Reverse(g.iter().map(|c| c.1.start()).min()));
         for group in groups {
-            let (first, was) = (group[0].1, group[0].2);
-            let by = first.end() - was;
-            let own: BTreeMap<usize, (Time, Time)> = group
-                .iter()
-                .map(|(at, new, was)| (at.0, (new.end(), *was)))
-                .collect();
-            let along = if ripple {
-                let tracks: Vec<usize> = own.keys().copied().collect();
-                self.in_sync(&tracks, sync_lock)
-            } else {
-                Vec::new()
-            };
-            let ends = |t: &usize| own.get(t).copied().unwrap_or((first.end(), was));
-            if by > Time::ZERO {
-                if !along.is_empty() {
-                    self.rippled(was, by);
-                }
-                for t in &along {
-                    self.shift(*t, ends(t).1, by);
-                }
-            }
-            for (at, new, was) in &group {
-                let (track, i) = self.find(*at).expect("a clip that was there");
-                let next = self.pieces(track).iter().map(|p| p.place.start());
-                let next = next.filter(|s| s >= was).min().unwrap_or(Time::MAX);
-                self.pieces(track)[i].place = new.until(new.end().min(next));
-            }
-            if by < Time::ZERO {
-                let gaps: Vec<_> = along.iter().map(|t| (*t, ends(t).0, ends(t).1)).collect();
-                self.close(&gaps);
-            }
+            self.settle(&group, ripple, sync_lock);
         }
         Ok(())
+    }
+
+    /// Another place for a clip that begins where it did: one that is longer moves what follows
+    /// along (`ripple`), or ends where the next one begins.
+    pub(crate) fn replace_place(
+        &mut self,
+        clip: &PrimPath,
+        new: Place,
+        ripple: bool,
+        sync_lock: bool,
+    ) -> Result<(), Refused> {
+        let chosen = self.chosen(std::slice::from_ref(clip), false)?;
+        let timeline = self.timeline();
+        let all = chosen.into_iter();
+        let all: Vec<_> = all
+            .map(|at| (at, new, timeline.clip_at(at).place.end()))
+            .collect();
+        self.settle(&all, ripple, sync_lock);
+        Ok(())
+    }
+
+    /// Clips that get longer or shorter together: where each was, how it is now, and where it
+    /// ended.
+    fn settle(&mut self, group: &[Change], ripple: bool, sync_lock: bool) {
+        let (first, was) = (group[0].1, group[0].2);
+        let by = first.end() - was;
+        let own: BTreeMap<usize, (Time, Time)> = group
+            .iter()
+            .map(|(at, new, was)| (at.0, (new.end(), *was)))
+            .collect();
+        let along = if ripple {
+            let tracks: Vec<usize> = own.keys().copied().collect();
+            self.in_sync(&tracks, sync_lock)
+        } else {
+            Vec::new()
+        };
+        let ends = |t: &usize| own.get(t).copied().unwrap_or((first.end(), was));
+        if by > Time::ZERO {
+            if !along.is_empty() {
+                self.rippled(was, by);
+            }
+            for t in &along {
+                self.shift(*t, ends(t).1, by);
+            }
+        }
+        for (at, new, was) in group {
+            let (track, i) = self.find(*at).expect("a clip that was there");
+            let next = self.pieces(track).iter().map(|p| p.place.start());
+            let next = next.filter(|s| s >= was).min().unwrap_or(Time::MAX);
+            self.pieces(track)[i].place = new.until(new.end().min(next));
+        }
+        if by < Time::ZERO {
+            let gaps: Vec<_> = along.iter().map(|t| (*t, ends(t).0, ends(t).1)).collect();
+            self.close(&gaps);
+        }
     }
 
     /// Cuts the clips on some tracks (`None`: all that are not locked) at a
@@ -682,8 +706,9 @@ impl Draft<'_> {
         if own.is_empty() {
             return refuse("There is no picture at the playhead to hold");
         }
-        if own.iter().any(|c| timeline.clip_at(*c).remapped) {
-            return refuse("A clip whose time is remapped cannot hold a frame yet");
+        let unknown = |c: &Clip| c.remapped && c.course.is_none();
+        if own.iter().any(|c| unknown(timeline.clip_at(*c))) {
+            return refuse("Which frame a clip shows whose time is remapped so cannot be told");
         }
         let long = insert.map(|long| self.snap(long).max(frame));
         if let Some(long) = long {
@@ -980,6 +1005,9 @@ pub enum Fit {
 
 /// An in and an out point.
 type Ends = (Option<Time>, Option<Time>);
+
+/// Where a clip was, how it is now, and where it ended.
+type Change = ((usize, usize), Place, Time);
 
 /// The in and out points of a source for [`three_points`], and where it ends: a part of footage
 /// without any begins where it begins.

@@ -10,6 +10,7 @@ mod heads;
 mod lines;
 mod paint;
 mod scale;
+pub(crate) mod speeds;
 mod thumbs;
 mod waves;
 
@@ -353,6 +354,7 @@ impl TimelinePanel {
                     session.bent = None;
                     session.transport.take_back();
                 }
+                session.speeds.drop_now();
             } else {
                 if let Some(now) = ui.input(|i| i.pointer.interact_pos()) {
                     let of = (&scale, &rows);
@@ -421,6 +423,12 @@ impl TimelinePanel {
             shown,
             (&scale, drawn),
         );
+        speeds::draw(
+            &ui.painter_at(tracks),
+            (cx.stage, session),
+            shown,
+            (&scale, drawn),
+        );
         look.ruler(&ui.painter_at(ruler), ruler, shown);
         if let Some(points) = &session.points {
             look.points(&ui.painter_at(tracks), shown, drawn, points);
@@ -437,6 +445,7 @@ impl TimelinePanel {
         look.playhead(ui, ruler, tracks, playhead);
         let said = self.grip.as_ref().and_then(|grip| match &grip.drag {
             Drag::Line(line) => Some(line.now.as_ref()?.2.clone()),
+            Drag::Ramp(bend) => Some(bend.now.as_ref()?.1.clone()),
             _ => Some(paint::said(t.sequence.frame_rate, grip.said(&t)?)),
         });
         if let Some(said) = said
@@ -500,6 +509,14 @@ impl TimelinePanel {
                     }
                     None => session.bent = None,
                 }
+            }
+            if let Drag::Ramp(bend) = &grip.drag
+                && let Some((ramp, _)) = &bend.now
+                && let Some((_, clip)) = t.clip(&bend.on.clip)
+            {
+                let done = speeds::set(clip, ramp);
+                session.speeds.sent(revision);
+                cx.invoke_with(&done.id, done.params);
             }
             if let Drag::Zoom { out } = grip.drag
                 && let Some(now) = ui.input(|i| i.pointer.interact_pos())
@@ -637,6 +654,12 @@ impl TimelinePanel {
             }
             return (None, None);
         }
+        if let Drag::Ramp(bend) = &mut grip.drag {
+            if bend.moved(now) {
+                bend.to(session, t, scale, now, keys);
+            }
+            return (None, None);
+        }
         match &grip.drag {
             Drag::Playhead => {
                 session.go_to(scale.time(now.x));
@@ -683,7 +706,7 @@ impl TimelinePanel {
                 session.selected.extend(before.iter().cloned());
                 return (None, None);
             }
-            Drag::Zoom { .. } | Drag::Line(_) => return (None, None),
+            Drag::Zoom { .. } | Drag::Line(_) | Drag::Ramp(_) => return (None, None),
             _ => {}
         }
         // (A click that trembles is no drag.)
@@ -804,9 +827,15 @@ impl TimelinePanel {
             let mut source = source.lock();
             source.show(item);
             let frame = t.sequence.frame_rate.frame_duration();
-            let (from, to) = clip.place.source_range(frame);
+            let (from, to) = match &clip.course {
+                Some(_) => (
+                    clip.source_at(clip.place.start()),
+                    clip.source_at(clip.place.end()),
+                ),
+                None => clip.place.source_range(frame),
+            };
             source.mark((Some(from), Some(to)));
-            source.look_at(clip.place.clip_time(session.playhead()).clamp(from, to));
+            source.look_at(clip.source_at(session.playhead()).clamp(from, to));
         }
         if twice
             && !on_cut
@@ -826,6 +855,11 @@ impl TimelinePanel {
             .then(|| lines::at((stage, session), t, (scale, rows), at))
             .flatten();
         let line = line.filter(|l| tool == Tool::Pen || l.key.is_some() || !l.keyed);
+        let bend = own_line
+            .then(|| speeds::at((stage, session), t, (scale, rows), at))
+            .flatten();
+        let splits = tool == Tool::Pen || Hold::Command.on(keys);
+        let bends = bend.as_ref().map(|b| b.part);
         let cut = (tool == Tool::Razor && self.grip.is_none())
             .then(|| razor((&*session, t), (scale, rows), hit.as_ref(), at, keys))
             .flatten();
@@ -844,6 +878,9 @@ impl TimelinePanel {
             _ if self.grip.is_some() => return,
             _ if fade_end.is_some() => CursorIcon::ResizeHorizontal,
             _ if line.as_ref().is_some_and(|l| l.key.is_some()) => CursorIcon::PointingHand,
+            _ if matches!(bends, Some(speeds::Part::Line(_))) && splits => CursorIcon::Crosshair,
+            _ if matches!(bends, Some(speeds::Part::Line(_))) => CursorIcon::ResizeVertical,
+            _ if bends.is_some() => CursorIcon::ResizeHorizontal,
             (_, Tool::Pen) if line.is_some() => CursorIcon::Crosshair,
             _ if line.is_some() => CursorIcon::ResizeVertical,
             (_, Tool::Hand) => CursorIcon::Grab,
@@ -922,6 +959,25 @@ impl TimelinePanel {
             let of = fade.zip(fade_end);
             let drag = of.map(|(transition, before)| Drag::Fade { transition, before });
             self.grip = drag.map(|d| Grip::new(d, at, t));
+            return;
+        }
+        if let Some(on) = bend {
+            session.select(&on.clip, false, own.alone.on(keys));
+            match on.part {
+                speeds::Part::Line(_) if splits => {
+                    let clip = t.clip(&on.clip);
+                    if let Some((point, done)) = clip.and_then(|(_, clip)| on.split(clip)) {
+                        session.speeds.point = Some((on.clip, point));
+                        actions::later(ui.ctx(), &done.id, done.params);
+                    }
+                    return;
+                }
+                speeds::Part::Line(_) => {}
+                speeds::Part::Left(i) | speeds::Part::Right(i) => {
+                    session.speeds.point = Some((on.clip.clone(), i));
+                }
+            }
+            self.grip = Some(Grip::new(Drag::Ramp(speeds::Bend::new(on, at)), at, t));
             return;
         }
         if let Some(on) = line {
@@ -1090,6 +1146,21 @@ impl TimelinePanel {
                     let points = session.points.as_ref();
                     let mut draft = bae_edit::Draft::new(stage, t);
                     state.off = points.is_none_or(|p| draft.join(&p.ends).is_err());
+                }
+                actions::CLIP_LINE => {
+                    let speed = word("of") == "speed";
+                    let is = |c: &&Clip| speeds::ramp_of(stage, c).is_some();
+                    let picture = |c: &&&Clip| {
+                        let track = t.clip(&c.path).map(|(i, _)| t.tracks[i].info.kind);
+                        track == Some(TrackKind::Video)
+                    };
+                    let mut pictures = own.iter().filter(picture).peekable();
+                    state.off = match speed {
+                        true => !own.iter().filter(picture).any(is),
+                        false => pictures.peek().is_none(),
+                    };
+                    let shown = |c: &&Clip| session.speeds.shown.contains(&c.path);
+                    state.on = !state.off && pictures.all(|c| shown(c) == speed);
                 }
                 "edit.link" => {
                     state.off = match what["on"].as_bool() {

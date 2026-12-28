@@ -17,6 +17,10 @@ pub(crate) const ZH: &[(&str, &str)] = &[
         "没有打开序列。打开一个工程，或者新建序列。",
     ),
     ("No clip is selected.", "没有选中片段。"),
+    (
+        "The speed of this clip is set with Speed/Duration only.",
+        "这段的速度只能用“速度/持续时间”设置。",
+    ),
     ("No sound is selected.", "没有选中声音片段。"),
     ("No effect is selected.", "没有选中效果。"),
     (

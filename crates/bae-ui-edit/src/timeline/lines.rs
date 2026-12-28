@@ -136,6 +136,10 @@ impl Lies {
         rect: Rect,
     ) -> Option<Self> {
         let line = Line::of(kind, session.shows).filter(|_| rect.height() >= LEAST)?;
+        // (It shows how fast it goes instead.)
+        if kind == TrackKind::Video && session.speeds.shown.contains(&clip.path) {
+            return None;
+        }
         let bent = session.bent.as_ref();
         let bent = bent.filter(|b| b.prim == clip.path && b.attr == line.attr());
         let spec = match bent {

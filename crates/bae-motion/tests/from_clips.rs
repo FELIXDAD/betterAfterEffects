@@ -217,6 +217,25 @@ fn a_comp_shows_what_the_clips_did() {
     );
 }
 
+/// One that goes at several speeds does so in the comp.
+#[test]
+fn a_comp_keeps_the_speeds() {
+    let mut film = Film::new();
+    let ramp = json!({
+        "clip": "/cut/v1/c", "speeds": [100.0, 300.0],
+        "points": [{"from": s(0.5), "to": s(1.5)}],
+    });
+    film.run("clip.set_ramp", ramp).unwrap();
+    let times = [5.0, 5.48, 5.76, 6.0];
+    let before = times.map(|t| film.seen(t));
+    assert_ne!(before[2], before[1]);
+    let made = json!({"clips": ["/cut/v1/c"], "name": "Fast"});
+    film.run("comp.from_clips", made).unwrap();
+    for (seconds, before) in times.into_iter().zip(before) {
+        assert_eq!(film.seen(seconds), before, "{seconds}");
+    }
+}
+
 /// Only some of them; and what cannot be done says why.
 #[test]
 fn only_what_was_chosen() {

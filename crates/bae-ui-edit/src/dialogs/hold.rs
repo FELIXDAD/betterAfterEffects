@@ -98,7 +98,7 @@ pub(super) fn changed(stage: &Stage, session: &EditSession, values: &mut Values)
         _ => now,
     };
     if let Some((rate, zero)) = count(stage, first) {
-        let text = timecode(rate, first.place.clip_time(at) + zero);
+        let text = timecode(rate, first.source_at(at) + zero);
         values.insert("frame", Value::Text(text));
     }
 }
@@ -110,8 +110,9 @@ pub(super) fn edits(stage: &Stage, session: &EditSession, said: &Said<'_>) -> Op
     let now = session.playhead();
     let mut edits = Vec::new();
     for clip in own {
-        // (Where the time runs unevenly nobody has worked out yet which frame that is.)
-        let at = |t: Time| (!clip.remapped).then(|| clip.place.clip_time(t));
+        // (Unless its time runs in a way nobody can tell.)
+        let knows = clip.remapped == clip.course.is_some();
+        let at = |t: Time| knows.then(|| clip.source_at(t));
         let (kind, time) = match said.text("where") {
             _ if !said.on("on") => ("none", None),
             "in" => ("in", None),

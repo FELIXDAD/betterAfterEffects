@@ -152,6 +152,7 @@ impl AppModule for EditUiModule {
                 // Covers in part: `pr:PR-TL-030`: no attributes alone
                 // Covers in part: `pr:PR-TL-031`: several of which only some are on were not measured
                 // Covers in part: `pr:PR-TL-032`: from the source monitor and the clipboard, not from a bin
+                // Covers in part: `pr:PR-TL-039`: pictures only as there; not backwards or standing still for a part, the line looks as we think
                 // Covers in part: `pr:PR-TL-037`, `pr:PR-TL-040`, `pr:PR-TL-045`: not tried beside Premiere yet
                 // Covers in part: `pr:PR-PRJ-026`, `pr:PR-FX-012`: not tried beside Premiere yet
                 // Covers in part: `pr:PR-TL-035`: a group in a group is not one of its own

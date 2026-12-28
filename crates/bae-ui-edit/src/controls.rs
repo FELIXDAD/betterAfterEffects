@@ -11,6 +11,7 @@ use std::time::{Duration, Instant};
 use bae_anim::Evaluator;
 use bae_edit::Timeline;
 use bae_edit::query::{Clip, TrackKind};
+use bae_edit::ramp::Ramp;
 use bae_model::effect::{ParamFlags, ParamKind};
 use bae_model::{EffectDef, EffectParamDef, PrimPath, Stage, Time, TimeRange, Value};
 use bae_motion::KeyRef;
@@ -31,6 +32,7 @@ use crate::effects::{Lists, put_effect, put_preset};
 use crate::monitor::masks;
 use crate::session::{EditSession, SharedEdit, Tool};
 use crate::timecode;
+use crate::timeline::speeds;
 use crate::took::{self, Took};
 use crate::windows::{self, State};
 
@@ -47,6 +49,8 @@ const SCALE: &str = "transform:scale";
 const UNIFORM: &str = "transform:uniform_scale";
 const BLEND: &str = "blend_mode";
 const LEVEL: &str = "audio:level";
+/// How fast it goes at the playhead, also where that changes on the way (Time Remapping).
+const SPEED: &str = "speed";
 /// Of what is fixed: the numbers of its parameters are of all of it together.
 const HEIGHT: u32 = 2;
 const WIDTH: u32 = 3;
@@ -211,17 +215,14 @@ fn of_picture(session: &EditSession, middle: [[f64; 2]; 2], uniform: bool) -> Ve
             blend
         },
     ];
-    let speed = param(
-        31,
-        "Speed",
-        "speed",
-        slider((0.0, 10_000.0), 2, "percent"),
-        None,
-    );
+    let kind = slider(bae_edit::ramp::SPEEDS, 2, "percent");
+    let mut speed = param(31, "Speed", SPEED, kind, float(100.0));
+    // (Where it changes is made on the line of the clip.)
+    speed.flags.cannot_animate = true;
     vec![
         fixed("motion", "Motion", motion),
         fixed("opacity", "Opacity", opacity),
-        fixed("time", "Time Remapping", vec![later(speed)]),
+        fixed("time", "Time Remapping", vec![speed]),
     ]
 }
 
@@ -317,6 +318,13 @@ impl Side<'_> {
 
     /// `attr` as the project has it. `own`: in the clip's own time.
     fn stored(&mut self, stage: &Stage, prim: &PrimPath, attr: &str, own: Time) -> Option<Value> {
+        if attr == SPEED
+            && let Some((_, clip)) = self.timeline.clip(prim)
+        {
+            let course = clip.course.as_ref();
+            let way = course.map_or(1.0, |c| c.speed_at(own));
+            return Some(Value::Float(way * clip.place.speed));
+        }
         let value = self.eval.evaluate_attribute(stage, prim, attr, own).ok();
         match (attr, value) {
             (BLEND, value) => {
@@ -335,6 +343,21 @@ impl Side<'_> {
             }
             (_, value) => value,
         }
+    }
+
+    /// The part of a clip that is at the playhead goes at `percent`.
+    fn goes(&mut self, cx: &mut PanelContext<'_>, prim: &PrimPath, percent: f64) {
+        let now = self.session.playhead();
+        let clip = self.timeline.clip(prim).map(|(_, clip)| clip);
+        let Some(clip) = clip else { return };
+        let Some((mut ramp, _)) = speeds::ramp_of(cx.stage, clip) else {
+            return cx.notice("The speed of this clip is set with Speed/Duration only.");
+        };
+        let now = now.clamp(clip.place.start(), clip.place.end());
+        let part = ramp.part_at(clip.source_at(now));
+        ramp.speeds[part] = percent / clip.place.speed;
+        let done = speeds::set(clip, &ramp);
+        cx.invoke_with(&done.id, done.params);
     }
 
     /// What is written for what a control says.
@@ -412,8 +435,14 @@ impl ControlsSide for Side<'_> {
                 if self.is_heard(prim, attr, &value) {
                     self.session.transport.let_go();
                 }
-                let params = json!({"path": prim, "attr": attr, "time": own, "value": value});
-                cx.invoke_with("attr.set_at", params);
+                match value.as_f64() {
+                    Some(percent) if attr == SPEED => self.goes(cx, prim, percent),
+                    _ => {
+                        let params =
+                            json!({"path": prim, "attr": attr, "time": own, "value": value});
+                        cx.invoke_with("attr.set_at", params);
+                    }
+                }
                 (value, Some((cx.stage.revision(), Instant::now())))
             }
         };
@@ -467,6 +496,18 @@ impl ControlsSide for Side<'_> {
                 }
             }
             Do::Enable { of, .. } if is_fixed(of) => return cx.notice(tr("Not made yet")),
+            // (All of it as fast as it was shot; how it changed on the way is gone.)
+            Do::Reset { of, .. } if of.match_name == "time" => {
+                if let Some((_, clip)) = self.timeline.clip(&of.prim) {
+                    let ramp = Ramp::even(100.0 / clip.place.speed);
+                    let done = speeds::set(clip, &ramp);
+                    cx.invoke_with(&done.id, done.params);
+                }
+                return;
+            }
+            Do::ResetValue { at, .. } if at.attr == SPEED => {
+                return self.goes(cx, at.prim, 100.0);
+            }
             Do::Reset { of, now } if is_fixed(of) => {
                 let own = self.key_time(cx.stage, &of.prim, now);
                 let params = of.def.iter().flat_map(|def| &def.params);

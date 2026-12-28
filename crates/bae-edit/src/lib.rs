@@ -6,6 +6,7 @@
 //! - [`Timeline`]: a sequence laid out, for what shows and sounds at a time.
 //! - [`Draft`]: an edit worked out without writing it, and [`Plan`], what has to
 //!   be written for it.
+//! - [`ramp`]: a clip that goes at several speeds.
 //! - [`captions`]: what is said on the picture, and [`srt`], the files it comes from and goes to.
 //! - [`commands`]: what the interface, scripts and agents run; [`EditModule`]
 //!   gives them to a program.
@@ -28,6 +29,7 @@ mod parts;
 mod paste;
 pub mod place;
 pub mod query;
+pub mod ramp;
 mod replace;
 pub mod srt;
 mod timeline;

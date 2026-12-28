@@ -21,6 +21,7 @@ mod lumetri;
 mod measured;
 mod picture;
 mod properties;
+mod speeds;
 mod steps;
 mod took;
 

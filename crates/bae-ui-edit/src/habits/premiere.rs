@@ -174,6 +174,7 @@ pub static PREMIERE: Habits = Habits {
         ("edit.preferences", "Preferences"),
         ("edit.use_template", "Install Motion Graphics Template..."),
         ("edit.save_preset", "Save Preset..."),
+        ("edit.clip_line", "Show Clip Keyframes"),
         ("edit.set_preferences", "Preferences"),
         ("edit.modified", "Modify Clip"),
         ("edit.extract_audio", "Extract Audio"),
@@ -874,6 +875,8 @@ pub static PREMIERE: Habits = Habits {
             "show_video_names",
             ("timeline.show", r#"{"what":"video_names"}"#),
         ),
+        ("keys_time", ("edit.clip_line", r#"{"of":"speed"}"#)),
+        ("keys_opacity", ("edit.clip_line", r#"{"of":"opacity"}"#)),
         ("show_waves", ("timeline.show", r#"{"what":"waves"}"#)),
         (
             "show_video_keys",

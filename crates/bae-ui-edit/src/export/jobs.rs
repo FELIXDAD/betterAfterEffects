@@ -430,7 +430,7 @@ fn render(exports: &Exports, shared: &SharedEdit, cx: &mut PanelContext<'_>, par
         };
         let rate = own.frame_rate;
         let frame = rate.frame_duration();
-        let ends = [clip.place.start(), clip.place.end()].map(|t| clip.place.clip_time(t));
+        let ends = [clip.place.start(), clip.place.end()].map(|t| clip.source_at(t));
         let more = Time(frame.0 * handles);
         let first = rate.time_to_frame((ends[0].min(ends[1]) - more).max(Time::ZERO));
         let from = rate.frame_to_time(first);

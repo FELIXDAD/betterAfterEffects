@@ -19,6 +19,7 @@ use crate::play::Transport;
 use crate::prefs::Prefs;
 use crate::subclips::Asked;
 use crate::templates::Awaited;
+use crate::timeline::speeds::Speeds;
 
 /// The session, as a resource of the app.
 #[derive(Clone, Debug, Default)]
@@ -372,6 +373,8 @@ pub struct EditSession {
     pub(crate) follows_cut: bool,
     /// The keyframe on such a line that is selected: its clip, attribute and time there.
     pub(crate) key: Option<(PrimPath, &'static str, Time)>,
+    /// The lines that say how fast clips go.
+    pub(crate) speeds: Speeds,
     /// Clips that were cut or copied.
     pub(crate) copied: Vec<bae_edit::Copied>,
     /// Keyframes or effects that were, after those.
@@ -460,6 +463,7 @@ impl Default for EditSession {
             follows_cut: false,
             bent_sent: None,
             key: None,
+            speeds: Speeds::default(),
             copied: Vec::new(),
             took: None,
             pasted: None,
@@ -824,6 +828,7 @@ impl EditSession {
         if self.bent_sent.is_some_and(sent) {
             (self.bent, self.bent_sent) = (None, None);
         }
+        self.speeds.sync(sent);
         self.sync(stage);
         self.prefs.follow(resources);
         self.held = ctx.input(|i| self.habits.shuttle_keys.map(|key| i.key_down(key)));
@@ -1011,6 +1016,7 @@ impl EditSession {
     pub(crate) fn pick_fade(&mut self, transition: Option<PrimPath>) {
         self.gap = None;
         self.key = None;
+        self.speeds.point = None;
         self.selected.clear();
         self.points = None;
         self.fade = transition;
@@ -1067,6 +1073,7 @@ impl EditSession {
         if !all.is_empty() {
             self.pick_fade(None);
             (self.key, self.points, self.selected) = (None, None, all);
+            self.speeds.point = None;
         }
     }
 
@@ -1075,6 +1082,7 @@ impl EditSession {
     pub fn select(&mut self, clip: &PrimPath, more: bool, alone: bool) {
         let group = self.with_all(clip, alone);
         self.key = None;
+        self.speeds.point = None;
         self.points = None;
         let on = self.selected.contains(clip);
         match (more, on) {

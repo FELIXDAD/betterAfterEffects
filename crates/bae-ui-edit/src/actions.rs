@@ -29,6 +29,7 @@ use crate::steps;
 use crate::subclips;
 use crate::sync;
 use crate::templates;
+use crate::timeline::speeds::without_point;
 use crate::timeline::{HIGH, LARGE, LOW, ROW, fit, look_at};
 use crate::took::Took;
 
@@ -72,6 +73,8 @@ const TRIM: &str = "edit.trim";
 const TRIM_BY: &str = "edit.trim_by";
 const TRIM_TYPE: &str = "edit.trim_type";
 const SHOW: &str = "timeline.show";
+/// Which line a clip shows: `{"of": "speed" | "opacity"}`.
+pub(crate) const CLIP_LINE: &str = "edit.clip_line";
 const JOIN: &str = "edit.join";
 const LIFT: &str = "edit.lift";
 const TO_PLAYHEAD: &str = "edit.trim_to_playhead";
@@ -460,6 +463,20 @@ pub(crate) fn run(shared: &SharedEdit, action: &Invocation, cx: &mut PanelContex
             let what = word("what").unwrap_or_default();
             if let Some(on) = crate::timeline::shown(&mut session.shows, what) {
                 *on = !*on;
+            }
+        }
+        CLIP_LINE => {
+            let speed = word("of") == Some("speed");
+            for clip in chosen {
+                match speed {
+                    true => session.speeds.shown.insert(clip),
+                    false => session.speeds.shown.remove(&clip),
+                };
+            }
+        }
+        CLEAR if session.speeds.point.is_some() => {
+            if let Some(done) = without_point(cx.stage, &mut session) {
+                cx.invoke_with(&done.id, done.params);
             }
         }
         SELECT_ALL => {
@@ -1096,7 +1113,7 @@ pub(crate) fn run(shared: &SharedEdit, action: &Invocation, cx: &mut PanelContex
                 .place
                 .contains(now)
                 .then(|| clip.shows(now, frame.unwrap_or_default()));
-            let at = at.unwrap_or_else(|| clip.place.clip_time(clip.place.start()));
+            let at = at.unwrap_or_else(|| clip.source_at(clip.place.start()));
             cx.invoke_with(ids::SHOW, json!({"path": comp, "time": at}));
         }
         RESTORE => {

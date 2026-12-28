@@ -51,9 +51,9 @@ fn meant(
     });
     if let Some(clip) = clip {
         let place = &clip.place;
-        let ends = [place.start(), place.end()].map(|t| place.clip_time(t));
-        // (What is remapped or holds a frame shows no part that has two ends.)
-        let marks = match clip.remapped || clip.hold.is_some() {
+        let ends = [place.start(), place.end()].map(|t| clip.source_at(t));
+        // (What holds a frame shows no part that has two ends.)
+        let marks = match clip.remapped != clip.course.is_some() || clip.hold.is_some() {
             true => (None, None),
             false => (Some(ends[0].min(ends[1])), Some(ends[0].max(ends[1]))),
         };

@@ -259,7 +259,7 @@ fn synchronize(session: &EditSession, cx: &mut PanelContext<'_>, params: &Json) 
             }
             links.push(clip.link.clone());
         }
-        let ends = [clip.place.start(), clip.place.end()].map(|t| clip.place.clip_time(t));
+        let ends = [clip.place.start(), clip.place.end()].map(|t| clip.source_at(t));
         let take = Take {
             source: source.clone(),
             ends: (ends[0].min(ends[1]), ends[0].max(ends[1])),

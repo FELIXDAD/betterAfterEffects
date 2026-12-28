@@ -68,8 +68,10 @@ pub struct Laid {
 /// sequence.
 fn spare(stage: &Stage, clip: &Clip) -> (Time, Time) {
     let source = clip.source.as_ref().and_then(|s| query::source(stage, s));
-    let runs = !clip.remapped && clip.hold.is_none();
-    let Some((first, last)) = source.and_then(|s| s.reach()).filter(|_| runs) else {
+    let runs = clip.remapped == clip.course.is_some() && clip.hold.is_none();
+    let own = clip.course.as_ref().map(|c| c.reach());
+    let reach = own.or_else(|| source?.reach());
+    let Some((first, last)) = reach.filter(|_| runs) else {
         return (Time::MAX, Time::MAX);
     };
     let place: &Place = &clip.place;

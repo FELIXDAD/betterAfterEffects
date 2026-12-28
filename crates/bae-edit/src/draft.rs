@@ -261,10 +261,12 @@ impl<'t> Draft<'t> {
         let Some((first, last)) = source.and_then(|s| s.reach()) else {
             return (None, None);
         };
-        // (What is remapped has no end that this says, and one frame has none.)
-        if clip.remapped || matches!(clip.hold, Some(Hold::At(_))) {
+        // (One frame has no end, and what is remapped where its keyframes are.)
+        if matches!(clip.hold, Some(Hold::At(_))) || clip.remapped && clip.course.is_none() {
             return (None, None);
         }
+        let own = clip.course.as_ref().map(|c| c.reach());
+        let (first, last) = own.unwrap_or((first, last));
         let place = &clip.place;
         // (Backwards the first moment it shows is a frame of the sequence before
         // the last one there is.)

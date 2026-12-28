@@ -11,6 +11,7 @@ use egui::Pos2;
 use serde_json::{Value, json};
 
 use super::lines::Bending;
+use super::speeds::Bend;
 use crate::monitor::Pair;
 
 /// Something held.
@@ -47,6 +48,8 @@ pub(crate) enum Drag {
     },
     /// The line of a clip, or a keyframe on it.
     Line(Bending),
+    /// How fast a part of a clip goes, or where that changes.
+    Ramp(Bend),
     /// A rectangle that is looked at closer, a click on it, or with `out` farther away.
     Zoom {
         out: bool,
@@ -387,6 +390,7 @@ impl Drag {
             | Drag::Frame { .. }
             | Drag::Zoom { .. }
             | Drag::Line(_)
+            | Drag::Ramp(_)
             | Drag::Playhead
             | Drag::Pan { .. } => return None,
         };
@@ -460,6 +464,7 @@ impl Drag {
             Drag::Frame { .. }
             | Drag::Zoom { .. }
             | Drag::Line(_)
+            | Drag::Ramp(_)
             | Drag::Playhead
             | Drag::Pan { .. } => return None,
         })

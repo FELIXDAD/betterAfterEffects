@@ -8,6 +8,7 @@ use bae_model::schema::attr_def;
 use bae_model::{FrameRate, PrimPath, PrimType, PrimView, Stage, Time, Value};
 
 use crate::place::Place;
+use crate::ramp::Course;
 
 /// The children of a sequence that are its markers.
 pub const MARKERS: &str = "markers";
@@ -90,6 +91,8 @@ pub struct Clip {
     pub label: usize,
     /// Time Remapping is on: the source's time is not the clip's.
     pub remapped: bool,
+    /// Which it is then.
+    pub course: Option<Arc<Course>>,
     /// Its picture stands still.
     pub hold: Option<Hold>,
     /// The camera it shows of a multi-camera sequence, from 1.
@@ -119,16 +122,21 @@ impl Clip {
     pub fn held(&self, frame: Time) -> Option<Time> {
         let place = &self.place;
         Some(match self.hold? {
-            Hold::In => place.clip_time(place.start()),
-            Hold::Out => place.clip_time(place.end() - frame),
+            Hold::In => self.source_at(place.start()),
+            Hold::Out => self.source_at(place.end() - frame),
             Hold::At(t) => t,
         })
     }
 
     /// The time of the source its picture is of at `t` in the sequence.
     pub fn shows(&self, t: Time, frame: Time) -> Time {
-        let own = || self.place.clip_time(t);
-        self.held(frame).unwrap_or_else(own)
+        self.held(frame).unwrap_or_else(|| self.source_at(t))
+    }
+
+    /// The same, whether it is held or not.
+    pub fn source_at(&self, t: Time) -> Time {
+        let own = self.place.clip_time(t);
+        self.course.as_ref().map_or(own, |c| c.source_at(own))
     }
 
     /// One that was just put there.
@@ -143,6 +151,7 @@ impl Clip {
             group: None,
             label: 0,
             remapped: false,
+            course: None,
             hold: None,
             camera: None,
             caption: None,
@@ -424,6 +433,9 @@ pub fn clip(stage: &Stage, path: &PrimPath, order: usize) -> Option<Clip> {
             .unwrap_or(0.0)
             .max(0.0) as usize,
         remapped: flag(&view, "time:remap_enabled"),
+        course: flag(&view, "time:remap_enabled")
+            .then(|| Course::read(view.attr("time:remap")?).map(Arc::new))
+            .flatten(),
         hold: match text(&view, "frame_hold").as_deref() {
             Some("in") => Some(Hold::In),
             Some("out") => Some(Hold::Out),

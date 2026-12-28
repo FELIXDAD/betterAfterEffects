@@ -37,7 +37,7 @@ fn here(session: &EditSession, stage: &Stage) -> Vec<(PrimPath, Time)> {
             let whose = query::marked(stage, source);
             // (A picture and its sound are of one source.)
             if out.iter().all(|(known, _)| *known != whose) {
-                out.push((whose, clip.place.clip_time(now)));
+                out.push((whose, clip.source_at(now)));
             }
         }
     }

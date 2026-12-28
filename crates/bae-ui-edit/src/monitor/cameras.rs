@@ -116,7 +116,7 @@ impl Cameras {
                     step: step.unwrap_or(1),
                     channel: 0,
                     held: Vec::new(),
-                    at: film.place.clip_time(at),
+                    at: film.source_at(at),
                     frame: rate.map_or(frame, |r| r.frame_duration()),
                     speed: plays * clip.place.speed / 100.0 * film.place.speed / 100.0,
                     end: of.and_then(|s| s.duration).unwrap_or(Time::MAX),
