@@ -128,6 +128,7 @@ pub mod scene_edit;
 pub mod shape;
 pub mod shape_dash;
 pub mod shape_paint;
+pub mod shots;
 pub mod solid;
 mod source_size;
 pub mod stereo_rig;
@@ -224,6 +225,7 @@ pub fn register_commands(r: &mut CommandRegistry) {
         r.register(comp_from_items::CompFromItems),
         r.register(from_clips::CompFromClips),
         // Covers in part: `pr:PR-GFX-003`: text only, no shapes and groups
+        r.register(shots::ApplyShots),
         r.register(graphics::AddText),
         r.register(graphics::AddOutline),
         r.register(paint::AddStroke),

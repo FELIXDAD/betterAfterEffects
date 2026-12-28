@@ -138,6 +138,10 @@ pub static PREMIERE: Habits = Habits {
         ("edit.to_comp", "Replace With BAE Composition"),
         ("edit.open_original", "Edit Original"),
         ("edit.duplicate", "Duplicate"),
+        ("edit.export_frame", "Export Frame"),
+        ("edit.proxies", "Create Proxies..."),
+        ("edit.scene_edit", "Scene Edit Detection..."),
+        ("edit.automate", "Automate to Sequence..."),
         ("edit.multicam", "Create Multi-Camera Source Sequence..."),
         ("edit.synchronize", "Synchronize..."),
         ("edit.camera", "Switch to Camera"),
@@ -202,6 +206,9 @@ pub static PREMIERE: Habits = Habits {
     // Covers in part: `pr:menu/file.new.offline-file`: its size, rate and length only
     // Covers in part: `pr:menu/edit.find`, `pr:menu/edit.find-next`, `pr:PR-PRJ-010`: by name, label and rate; no search bins
     // Covers in part: `pr:menu/file.get-properties-for.selection`: what the project knows of a file, no codecs
+    // Covers in part: `pr:menu/clip.scene-edit-detection`, `pr:PR-TL-044`, `pr:PR-EXP-012`: not tried beside Premiere yet
+    // Covers in part: `pr:PR-EXP-002`, `pr:PR-EXP-003`: two sizes, no watermark, one after the other in the program itself
+    // Covers in part: `pr:PR-AUD-003`: not tried beside Premiere yet
     // Covers in part: `pr:menu/clip.synchronize`, `pr:PR-KEY-010`: not tried beside Premiere yet
     // Covers in part: `pr:menu/edit.duplicate`: items of the project only, with the names After Effects gives copies
     // Covers in part: `pr:menu/edit.remove-unused`, `pr:menu/edit.consolidate-duplicates`, `pr:menu/file.new.sequence-from-clip`: not tried beside Premiere yet
@@ -898,6 +905,7 @@ pub static PREMIERE: Habits = Habits {
         ("B", ("edit.tool", r#"{"tool":"ripple"}"#)),
         ("Cmd+E", ("edit.open_original", "")),
         ("Cmd+Shift+/", ("edit.duplicate", "")),
+        ("Cmd+Shift+E", ("edit.export_frame", "")),
         ("Cmd+U", ("edit.make_subclip", "")),
         ("Cmd+B", ("edit.new_bin", "")),
         ("Shift+B", ("edit.new_bin", r#"{"with":"selection"}"#)),
@@ -1254,7 +1262,7 @@ pub static PREMIERE: Habits = Habits {
             id: "frame",
             title: "Export Frame",
             face: Face::Icon(Icon::Snapshot),
-            does: None,
+            does: Some(("edit.export_frame", "")),
             of: Monitors::Both,
         },
         Button {
@@ -1282,7 +1290,7 @@ pub static PREMIERE: Habits = Habits {
             id: "proxies",
             title: "Toggle Proxies",
             face: Face::Text("Px"),
-            does: None,
+            does: Some(("edit.proxies", r#"{"what":"toggle"}"#)),
             of: Monitors::Both,
         },
         Button {
@@ -1786,6 +1794,9 @@ const ZH: &[(&str, &str)] = &[
     ("Switch to Camera 7", "切换到摄像机 7"),
     ("Switch to Camera 8", "切换到摄像机 8"),
     ("Make Subclip...", "制作子剪辑..."),
+    ("Create Proxies...", "创建代理..."),
+    ("Scene Edit Detection...", "场景编辑检测..."),
+    ("Automate to Sequence...", "自动匹配序列..."),
     ("Link Media...", "链接媒体..."),
     ("Replace Footage...", "替换素材..."),
     ("Link Media", "链接媒体"),

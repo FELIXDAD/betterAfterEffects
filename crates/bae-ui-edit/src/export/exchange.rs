@@ -261,7 +261,9 @@ impl Exports {
         };
         let long = order.made.renders.iter().map(|r| frames(cx.stage, r));
         let long = long.sum();
-        self.work(cx, file, long, move |stop, done| order.run(stop, done));
+        self.work(cx, super::EXPORTS, file, long, move |stop, done| {
+            order.run(stop, done)
+        });
     }
 }
 
@@ -360,6 +362,20 @@ impl Order {
 
 pub(crate) const ZH: &[(&str, &str)] = &[
     ("Premiere project", "Premiere 项目"),
+    ("Export Frame", "导出帧"),
+    ("There is no picture to export.", "没有可以导出的画面。"),
+    ("Creating proxies", "正在创建代理"),
+    ("The proxies are made", "代理已经做好"),
+    ("Attach Proxies", "连接代理"),
+    ("No film is selected.", "没有选中视频。"),
+    ("This file cannot be read.", "这个文件读不了。"),
+    ("There are no proxies in the project.", "工程里没有代理。"),
+    ("Proxies are shown now.", "现在显示代理。"),
+    ("The full resolution is shown now.", "现在显示原始分辨率。"),
+    ("Choose Location...", "选择位置..."),
+    ("Looking for cuts", "正在查找剪切点"),
+    ("Shots", "镜头"),
+    ("{} cuts were found.", "找到 {} 个剪切点。"),
     ("There is no footage in the project.", "工程里没有素材。"),
     ("There are no markers in the sequence.", "序列里没有标记。"),
     ("… and {} more", "……还有 {} 条"),

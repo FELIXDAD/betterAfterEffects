@@ -148,3 +148,42 @@ fn offline_and_what_it_was_called() {
     assert!(bae_model::AssetFile::from_prim(&view).is_none());
     assert_eq!(name(&cut).as_deref(), Some("take 1.mov"));
 }
+
+/// A clip of ten seconds with shots at three and six: cut there, marked, and in a bin.
+#[test]
+fn a_clip_at_its_shots() {
+    let mut cut = Cut::new();
+    let film = p(&json!("/film"));
+    cut.run("prim.create", json!({"path": film, "prim_type": "Asset"}));
+    let s = Time::from_seconds;
+    let long = json!({"type": "time", "value": s(20.0)});
+    cut.run(
+        "attr.set",
+        json!({"path": film, "attr": "duration", "value": long}),
+    );
+    let items = json!([{"source": film, "source_in": s(1.0), "source_out": s(11.0)}]);
+    let made = cut.run(
+        "sequence.from_items",
+        json!({"name": "cut", "items": items}),
+    );
+    let sequence = p(&made["sequence"]);
+    let t = Timeline::read(&cut.stage, &sequence).unwrap();
+    let clip = t.clips().next().unwrap().1.path.clone();
+    let params = json!({
+        "clip": clip, "times": [s(6.0), s(0.5), s(3.0), s(3.0), s(15.0)],
+        "cut": true, "markers": true, "bin": "Shots",
+    });
+    assert_eq!(cut.run("clip.apply_scene_edits", params)["shots"], 3);
+    let t = Timeline::read(&cut.stage, &sequence).unwrap();
+    let ends: Vec<f64> = t.clips().map(|(_, c)| c.place.end().as_seconds()).collect();
+    assert_eq!(ends, [2.0, 5.0, 10.0]);
+    let marked = bae_edit::query::markers(&cut.stage, &film);
+    let marked: Vec<f64> = marked.iter().map(|m| m.time.as_seconds()).collect();
+    assert_eq!(marked, [3.0, 6.0]);
+    let parts = cut.stage.prims_of(&PrimType::ASSET).iter();
+    let parts = parts.filter_map(|p| bae_edit::query::source(&cut.stage, p)?.part);
+    let mut parts: Vec<_> = parts.collect();
+    parts.sort_unstable();
+    let wanted = [(1.0, 3.0), (3.0, 6.0), (6.0, 11.0)].map(|(a, b)| (s(a), s(b)));
+    assert_eq!(parts, wanted);
+}

@@ -22,7 +22,7 @@ dialog pr.gain "Audio Gain" "音频增益" runs=attr.set_many wide=196
   number set "Set Gain to" "将增益设置为" -96..96 decimals=1 is=0 when=how:set wide=50
   number adjust "Adjust Gain by" "调整增益值" -96..96 decimals=1 is=0 when=how:adjust wide=50
   number peak "Normalize to" "标准化为" -96..0 decimals=1 is=0 when=how:max_peak|all_peaks wide=50
-  note "Peak Amplitude: -55.0 dB" "峰值振幅: -55.0 dB"
+  own loudest "Peak Amplitude" "峰值振幅" high=18
 
 dialog pr.nest "Nested Sequence Name" "嵌套序列名称" runs=clip.nest wide=260
   text name "Name:" "名称:" wide=225
@@ -124,7 +124,7 @@ dialog pr.synchronize "Synchronize Clips" "同步剪辑" runs=edit.synchronize w
   choice channel "Track Channel" "音轨通道" wide=141 when=point:audio
     - 1 "1"
 
-dialog pr.automate "Automate to Sequence" "序列自动化" wide=382
+dialog pr.automate "Automate to Sequence" "序列自动化" runs=edit.automate wide=382
   group "Project" "项目"
     choice order "Ordering:" "顺序:" wide=232
       - selection "Selection Order" "选择顺序"
@@ -289,7 +289,7 @@ dialog pr.modify "Modify Clip" "修改剪辑" wide=594
         - none "None" "无"
         - equirectangular "Equirectangular" "球面投影"
 
-dialog pr.scene_edit "Scene Edit Detection" "场景编辑检测" wide=244
+dialog pr.scene_edit "Scene Edit Detection" "场景编辑检测" runs=edit.scene_edit wide=244
   note "Find the cuts in the selected clip and:" "查找所选剪辑中的剪切点，并:"
   check cut "Apply a cut at each detected cut point" "在每个检测到的剪切点应用剪切" is=on
   check bin "Create bin of subclips from each detected cut point" "从每个检测到的剪切点创建子剪辑素材箱"

@@ -14,6 +14,7 @@ mod effects;
 mod export;
 mod face;
 pub mod habits;
+mod loud;
 mod lumetri;
 mod markers;
 mod media;

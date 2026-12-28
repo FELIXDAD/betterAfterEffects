@@ -23,6 +23,7 @@ use serde_json::{Map, Value, json};
 use crate::actions;
 use crate::captions;
 use crate::dialogs;
+use crate::export;
 use crate::habits::Habits;
 use crate::media;
 use crate::pictures::Pictures;
@@ -218,6 +219,61 @@ pub(crate) fn new_bin(program: &SharedEdit, cx: &mut PanelContext<'_>, selected:
     }
 }
 
+/// Automate to Sequence, with what its window says.
+pub(crate) fn automate(session: &mut EditSession, cx: &mut PanelContext<'_>, params: &Value) {
+    let Some(t) = session.timeline().cloned() else {
+        return cx.notice("No sequence is open.");
+    };
+    let usable = |i: &&PrimPath| query::source(cx.stage, i).is_some();
+    let mut items: Vec<PrimPath> = session.items.iter().filter(usable).cloned().collect();
+    if items.is_empty() {
+        return cx.notice("Nothing is selected in the project panel.");
+    }
+    if params["order"] == "sort" {
+        items.sort_by_key(|i| crate::name_of(cx.stage, i).to_lowercase());
+    }
+    let marks = |i: &PrimPath| {
+        let source = session.source.as_ref().map(|s| s.lock().marks_of(i));
+        source.unwrap_or_default()
+    };
+    let part = |i: &PrimPath| {
+        let (from, to) = marks(i);
+        json!({ "source": i, "source_in": from, "source_out": to })
+    };
+    let parts: Vec<Value> = items.iter().map(part).collect();
+    let rate = t.sequence.frame_rate;
+    let number = |key: &str| params[key].as_f64().unwrap_or(0.0);
+    let overlap = match params["overlap_in"] == "seconds" {
+        true => Time::from_seconds(number("overlap")),
+        false => rate.frame_to_time(number("overlap") as i64),
+    };
+    let at = session.playhead();
+    let times: Vec<Time> = match params["placement"] == "markers" {
+        true => {
+            let all = query::markers(cx.stage, &t.sequence.path).into_iter();
+            all.map(|m| m.time).filter(|m| *m >= at).collect()
+        }
+        false => Vec::new(),
+    };
+    if params["placement"] == "markers" && times.is_empty() {
+        return cx.notice("There are no markers in the sequence.");
+    }
+    let on = |key: &str| params[key] == json!(true);
+    let still =
+        (params["still"] == "frames").then(|| rate.frame_to_time(number("still_frames") as i64));
+    let [video, audio] = session.patched();
+    let fade = |key: &str, sound: usize| on(key).then(|| session.fades[sound].clone());
+    let new = json!({
+        "sequence": t.sequence.path, "items": parts, "at": at, "times": times,
+        "video": video.filter(|_| !on("no_video")), "audio": audio.filter(|_| !on("no_audio")),
+        "mode": if params["method"] == "insert" { "insert" } else { "overwrite" },
+        "still": still, "overlap": overlap,
+        "video_transition": fade("video_transition", 0),
+        "audio_transition": fade("audio_transition", 1),
+    });
+    cx.invoke_with("clip.automate", new);
+}
+
 /// What the menu does with the items that are selected, or with all of the project.
 pub(crate) fn run(session: &mut EditSession, cx: &mut PanelContext<'_>, id: &str, params: &Value) {
     let items = session.items.clone();
@@ -294,6 +350,13 @@ impl EditSide {
                     item.is_some_and(|i| matches!(i.kind, Kind::Footage | Kind::Subclip))
                 }
                 "file_get_properties_for_selection" => item.is_some() && !folder_is,
+                "proxy_create" | "proxy_attach" => {
+                    item.is_some_and(|i| matches!(i.kind, Kind::Footage | Kind::Subclip))
+                }
+                "proxy_detach" => {
+                    let has = |i: Item<'_>| bae_model::asset::proxy_of(cx.stage, i.path);
+                    item.and_then(has).is_some()
+                }
                 "file_new_sequence_from_clip" | "clip_make_subclip" => item.is_some() && !folder_is,
                 _ => return None,
             };
@@ -316,6 +379,13 @@ impl EditSide {
             ("edit_duplicate", _) => cx.invoke(actions::DUPLICATE),
             ("clip_make_subclip", _) => cx.invoke(subclips::MAKE),
             ("file_link_media", _) => cx.invoke(media::LINK),
+            ("proxy_create", _) => cx.invoke(export::PROXY_WINDOW),
+            ("proxy_attach", _) => {
+                cx.invoke_with(export::PROXIES, json!({"what": "attach"}));
+            }
+            ("proxy_detach", _) => {
+                cx.invoke_with(export::PROXIES, json!({"what": "detach"}));
+            }
             ("clip_replace_footage", _) => cx.invoke(media::REPLACE),
             ("file_make_offline", _) => cx.invoke(media::OFFLINE_WINDOW),
             ("file_get_properties_for_selection", _) => cx.open_panel(media::FACTS),

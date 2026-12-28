@@ -211,7 +211,7 @@ dialog pr.attach_proxies "Attach Proxies" "连接代理" wide=900
     button attach "Attach" "附加" wide=95
 
 # In Premiere Media Encoder makes them; here the program does.
-dialog pr.create_proxies "Create Proxies" "创建代理" wide=440
+dialog pr.create_proxies "Create Proxies" "创建代理" runs=edit.proxies wide=440
   choice format "Format:" "格式:" wide=300
     - quicktime "QuickTime"
     - h264 "H.264"

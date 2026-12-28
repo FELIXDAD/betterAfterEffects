@@ -87,6 +87,8 @@ pub(crate) const CLIP_SET: &str = "edit.clip_set";
 const REVEAL: &str = "edit.reveal";
 const NUDGE: &str = "edit.nudge";
 const NEST: &str = "edit.nest";
+/// What is selected in the project onto the tracks, as the window says.
+pub(crate) const AUTOMATE: &str = "edit.automate";
 /// A multi-camera clip shows another camera; all of them are seen; what is chosen while it plays
 /// cuts; it is one or not; it is the footage of the one it shows.
 pub(crate) const CAMERA: &str = "edit.camera";
@@ -217,6 +219,16 @@ pub(crate) fn run(shared: &SharedEdit, action: &Invocation, cx: &mut PanelContex
     if action.id == media::FIND {
         session.sync(cx.stage);
         media::find(&mut session, cx, &action.params);
+        return true;
+    }
+    if let export::FRAME | export::PROXIES | export::SHOTS = action.id.as_str() {
+        drop(session);
+        export::other(shared, cx, &action.id, &action.params);
+        return true;
+    }
+    if action.id == AUTOMATE {
+        session.sync(cx.stage);
+        project::automate(&mut session, cx, &action.params);
         return true;
     }
     if action.id == export::EXCHANGE {
@@ -1270,7 +1282,8 @@ fn tracks(session: &mut EditSession, what: &str, half: Option<usize>, by: i64) {
 }
 
 /// Those that move through time and mark it: a source monitor has its own.
-const OWN: [&str; 10] = [
+const OWN: [&str; 11] = [
+    export::FRAME,
     subclips::MAKE,
     MARKER,
     GO,

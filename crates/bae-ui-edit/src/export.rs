@@ -24,8 +24,10 @@ use bae_ui_panels::table::{Is, Part, Side, Step, Value, Values, Window};
 use egui::Ui;
 
 mod exchange;
+mod jobs;
 
 pub(crate) use exchange::{EDL_WINDOW, EXCHANGE, MARKERS_WINDOW, ZH as OTHERS_ZH, run as exchange};
+pub(crate) use jobs::{FRAME, PROXIES, PROXY_WINDOW, SHOTS, SHOTS_WINDOW, run as other};
 
 use crate::captions;
 use crate::monitor::Kit;
@@ -301,8 +303,21 @@ enum End {
     Failed(String),
 }
 
+/// What the window says while something is made, and when it is.
+#[derive(Clone, Copy)]
+struct Words {
+    going: &'static str,
+    over: &'static str,
+}
+
+const EXPORTS: Words = Words {
+    going: "Exporting",
+    over: "Exported",
+};
+
 /// A file that is made now, or was.
 struct Running {
+    words: Words,
     file: PathBuf,
     frames: usize,
     done: Arc<AtomicUsize>,
@@ -518,7 +533,7 @@ impl Exports {
             file: file.clone(),
         };
         let read = maker.read;
-        self.work(cx, file, frames, move |stop, done| match read() {
+        self.work(cx, EXPORTS, file, frames, move |stop, done| match read() {
             Ok(mut stage) => film.run(&mut stage, stop, done),
             Err(why) => End::Failed(why.to_string()),
         });
@@ -528,11 +543,13 @@ impl Exports {
     fn work(
         &self,
         cx: &mut PanelContext<'_>,
+        words: Words,
         file: PathBuf,
         frames: usize,
         work: impl FnOnce(&Arc<AtomicBool>, &AtomicUsize) -> End + Send + 'static,
     ) {
         let running = Running {
+            words,
             file,
             frames,
             done: Arc::default(),
@@ -601,8 +618,10 @@ impl bae_ui::DialogHost for Exports {
 /// `true`: it is to stop.
 fn going(ui: &mut Ui, job: &Running) -> bool {
     let done = job.done.load(Ordering::Relaxed);
-    ui.heading(tr("Exporting"));
-    ui.label(job.file.display().to_string());
+    ui.heading(tr(job.words.going));
+    if !job.file.as_os_str().is_empty() {
+        ui.label(job.file.display().to_string());
+    }
     let part = done as f32 / job.frames.max(1) as f32;
     ui.add(egui::ProgressBar::new(part).show_percentage());
     let said = tr("Picture {done} of {all}")
@@ -632,8 +651,10 @@ fn going(ui: &mut Ui, job: &Running) -> bool {
 fn over(ui: &mut Ui, job: &Running, end: &End) -> bool {
     match end {
         End::Made(missing) => {
-            ui.heading(tr("Exported"));
-            ui.label(job.file.display().to_string());
+            ui.heading(tr(job.words.over));
+            if !job.file.as_os_str().is_empty() {
+                ui.label(job.file.display().to_string());
+            }
             for line in missing {
                 ui.label(line);
             }

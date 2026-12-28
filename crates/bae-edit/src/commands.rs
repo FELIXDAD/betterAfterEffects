@@ -10,6 +10,7 @@ use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
 
 use crate::attributes::{ClearAttributes, PasteAttributes};
+use crate::automate::Automate;
 use crate::captions::{
     AddCaption, ImportCaptions, MergeCaptions, SplitCaption, StyleCaptions, WriteCaptions,
 };
@@ -68,6 +69,8 @@ pub fn register_commands(r: &mut CommandRegistry) -> Result<(), CommandError> {
     // Covers in part: `pr:PR-TL-042`, `pr:PR-TL-043`, `pr:menu/clip.multi-camera.enable`, `pr:menu/clip.multi-camera.flatten`: not tried beside Premiere yet
     r.register(SwitchCamera)?;
     r.register(Flatten)?;
+    // Covers in part: `pr:menu/clip.automate-to-sequence`, `pr:PR-MRK-011`: not tried beside Premiere yet
+    r.register(Automate)?;
     r.register(EditPart)?;
     // Covers in part: `pr:PR-TL-026`: the command only, no tool yet
     r.register(Razor)?;

@@ -13,6 +13,7 @@
 //! No interface, no GPU, no platform.
 
 mod attributes;
+mod automate;
 pub mod captions;
 pub mod commands;
 mod draft;
@@ -38,7 +39,7 @@ pub use edits::{
     Fit, Guest, Move, Points, Put, Retime, Trim, Way, part_of, points_of, three_points, wants_fit,
 };
 pub use nest::{Nested, Subsequence, SubsequenceParams};
-pub use parts::{EditPart, MakePart};
+pub use parts::{EditPart, MakeParams, MakePart};
 pub use paste::{Copied, copied};
 pub use place::{Place, nearest_frame, source_frame};
 pub use timeline::{Between, Frame, Item, Mix, Stretch, Timeline, Track};

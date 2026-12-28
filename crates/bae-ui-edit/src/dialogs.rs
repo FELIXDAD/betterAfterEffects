@@ -19,6 +19,7 @@ use serde_json::{Map, Value as Json, json};
 use crate::actions;
 use crate::captions;
 use crate::export;
+use crate::loud::Loudest;
 use crate::markers;
 use crate::media;
 use crate::session::SharedEdit;
@@ -37,7 +38,7 @@ pub(crate) const MARKER: &str = "pr.marker";
 // Covers in part: `pr:menu/file.new.sequence`: its size, its rate and how many tracks only
 // Covers in part: `pr:menu/clip.speed-duration`: no pitch, no interpolation, always linked
 // Covers in part: `pr:menu/clip.video-options.frame-hold-options`: no filters; what it says of a clip that holds a frame already was not measured
-// Covers in part: `pr:menu/clip.audio-options.audio-gain`: not the two that have to listen first
+// Covers in part: `pr:menu/clip.audio-options.audio-gain`: not tried beside Premiere yet
 // Covers in part: `pr:menu/sequence.sequence-settings`: size, rate, pixels and sample rate only
 // Covers in part: `pr:menu/sequence.add-tracks`, `pr:menu/sequence.delete-tracks`: no kinds of tracks
 // Covers in part: `pr:menu/markers.edit-marker`: no names and values of a cue point
@@ -66,6 +67,7 @@ fn missing(window: &str) -> &'static [&'static str] {
         captions::EXPORT => &["format", "rate", "styling"],
         export::EDL_WINDOW => &["*", "+title", "+start", "+video"],
         media::NEW_OFFLINE => &["pixels", "sample_rate"],
+        export::PROXY_WINDOW => &["watermark"],
         sync::MULTICAM_WINDOW => &[
             "single",
             "assign",
@@ -145,6 +147,8 @@ struct About {
     /// What of clips is pasted or removed.
     attributes: attributes::About,
     subclip: subclip::About,
+    /// How loud the clips get, for Audio Gain.
+    loudest: Loudest,
 }
 
 impl Default for About {
@@ -159,6 +163,7 @@ impl Default for About {
             no_time: false,
             attributes: attributes::About::default(),
             subclip: subclip::About::default(),
+            loudest: Loudest::default(),
         }
     }
 }
@@ -447,6 +452,7 @@ impl DialogSide for Dialogs {
                 about.mixed = hold::opens(cx.stage, &session, values);
                 about.no_time = hold::has_no_time(values);
             }
+            "pr.gain" => about.loudest = Loudest::of(cx, &session),
             "pr.nest" => _ = values.insert("name", numbered("Nested Sequence")),
             sync::MULTICAM_WINDOW => {
                 values.insert("name", Value::Text(tr("Multicam").to_owned()));
@@ -655,7 +661,9 @@ impl DialogSide for Dialogs {
                 let to = |c: &Clip| match said.text("how") {
                     "set" => Some(said.number("set")),
                     "adjust" => Some(own(c) + said.number("adjust")),
-                    // (How loud it is somebody has to listen to first.)
+                    // (None while they are still listened to.)
+                    "max_peak" => Some(said.number("peak") - about.loudest.most()?),
+                    "all_peaks" => Some(said.number("peak") - about.loudest.of_clip(&c.path)?),
                     _ => None,
                 };
                 let one = |c: &Clip| {
@@ -711,6 +719,12 @@ impl DialogSide for Dialogs {
                 (!items.is_empty()).then(|| does(json!({ "items": items })))?
             }
             media::FIND_WINDOW => does(json!(values)),
+            export::PROXY_WINDOW => does(json!(values)),
+            "pr.automate" if !session.items.is_empty() => does(json!(values)),
+            export::SHOTS_WINDOW if !chosen.is_empty() => {
+                let some = ["cut", "bin", "markers"].iter().any(|id| said.on(id));
+                some.then(|| does(json!(values)))?
+            }
             id @ (sync::MULTICAM_WINDOW | sync::SYNCHRONIZE_WINDOW) => {
                 sync::can(&session, cx.stage, id).then(|| does(json!(values)))?
             }
@@ -852,6 +866,12 @@ impl DialogSide for Dialogs {
 
     fn own(&self, ui: &mut Ui, _: &mut PanelContext<'_>, part: &Part, values: &mut Values) -> bool {
         match part.id {
+            "loudest" => {
+                let loud = self.about().loudest.most();
+                let loud = loud.map_or("-∞ dB".to_owned(), |db| format!("{db:.1} dB"));
+                ui.label(format!("{}: {loud}", tr(part.name.en)));
+                true
+            }
             "comments" => {
                 let mut text = values
                     .get("comments")
