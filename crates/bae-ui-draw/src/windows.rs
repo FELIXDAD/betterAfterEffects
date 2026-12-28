@@ -480,6 +480,7 @@ pub fn register(app: &mut AppBuilder) {
             info::INFO | info::DOCUMENT_INFO => Box::new(info::InfoPanel::new(spawn, window)),
             appearance::APPEARANCE => Box::new(appearance::AppearancePanel::new(spawn, window)),
             colors::COLOR => Box::new(colors::ColorPanel::new(spawn, window)),
+            crate::guide::GUIDE => Box::new(crate::guide::GuidePanel::new(spawn, window)),
             swatches::SWATCHES => Box::new(swatches::SwatchPanel::new(spawn, window)),
             crate::brushes::BRUSHES => Box::new(crate::brushes::BrushPanel::new(spawn, window)),
             crate::styles::STYLES => Box::new(crate::styles::StylePanel::new(spawn, window)),

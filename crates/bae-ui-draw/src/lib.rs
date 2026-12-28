@@ -23,6 +23,7 @@ mod export;
 mod find;
 mod glyph_panel;
 mod gradient;
+mod guide;
 mod i18n;
 mod info;
 mod layers;
