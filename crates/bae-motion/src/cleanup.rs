@@ -78,7 +78,8 @@ fn whole_of(stage: &Stage, item: &PrimPath) -> Option<PrimPath> {
 
 /// Every layer of every comp, and every clip of every sequence, with the items it shows.
 fn layer_sources(stage: &Stage) -> Vec<(PrimPath, String, PrimPath)> {
-    let sequences = stage.prims_of(&PrimType::SEQUENCE).iter();
+    let sequences = stage.prims_of(&PrimType::SEQUENCE);
+    let sequences = sequences.iter();
     let clips = sequences.flat_map(|s| clip_sources(stage, s));
     query::comps(stage)
         .into_iter()
