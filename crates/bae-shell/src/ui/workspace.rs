@@ -598,9 +598,15 @@ impl Workspace {
     }
 
     /// The folders of Preferences ▸ Plug-in & Script Folders, as the shell listed them.
-    pub fn set_folders(&mut self, folders: &[crate::folders::Folder]) {
+    pub fn set_folders(
+        &mut self,
+        folders: &[crate::folders::Folder],
+        unused: &[bae_aex::catalog::Unused],
+    ) {
         let rows = crate::folders::rows(folders);
         self.settings.set_table(crate::folders::TABLE, rows);
+        let notes = crate::folders::notes(unused);
+        self.settings.set_notes(crate::folders::UNUSED, notes);
     }
 
     /// The folder chosen there.

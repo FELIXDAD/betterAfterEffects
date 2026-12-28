@@ -2977,6 +2977,15 @@ fn missing_effects_are_named_and_revealed_by_ff() {
     );
     let blur = bae_motion::effect::effects_of(&fx.stage, &layer)[0].clone();
     assert!(!is_missing(&fx.stage, &blur));
+    // Where to see why.
+    let says_why = |fx: &Fx| {
+        let texts = drawn_texts(fx, &mut crate::EffectControlsPanel::default());
+        let page = ["Plug-in & Script Folders", "插件和脚本文件夹"];
+        texts
+            .iter()
+            .any(|t| page.iter().any(|page| t.contains(page)))
+    };
+    assert!(says_why(&fx));
     // Cineware and mocha shape are not missing: BAE does not support them, and
     // says so only here.
     for (match_name, name) in [
@@ -2990,6 +2999,7 @@ fn missing_effects_are_named_and_revealed_by_ff() {
         );
         assert!(!is_missing(&fx.stage, &missing));
         assert_eq!(shown_name(&fx.stage, &missing), "Unknown Glow");
+        assert!(!says_why(&fx));
         let mut panel = crate::EffectControlsPanel::default();
         let texts = drawn_texts(&fx, &mut panel);
         assert!(

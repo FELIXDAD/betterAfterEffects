@@ -168,6 +168,14 @@ fn one(
                 };
                 ui.colored_label(color::TEXT_DISABLED, text);
             });
+            if bae_model::effect::left_out(match_name).is_none() {
+                ui.horizontal(|ui| {
+                    ui.add_space(24.0);
+                    let hint = tr("Why: see Preferences > Plug-in & Script Folders");
+                    let text = egui::RichText::new(hint).color(color::TEXT_DISABLED);
+                    ui.add(egui::Label::new(text).truncate());
+                });
+            }
         }
     }
     for c in &c.inside {

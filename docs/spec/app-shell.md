@@ -86,6 +86,7 @@ bae render | mcp …          其他工作流实现
 - 窗口位置、大小、最大化、全屏保存在 `<state>/window.json`（版本化设置文件），只有仍在某个显示器上的位置才会恢复；`--smoke-test` 不写入。
 - 单实例：界面模式在 `<state>/bae-gui.lock` 上加锁，第二个实例提示后退出（以后改为把参数转给已运行的实例）。`--smoke-test` 和 `--headless` 不加锁。
 - 原生菜单栏：muda。菜单项 id 就是命令 id（`file.open_project`、`app.quit` …）。"文件"菜单的项和各模块的菜单一样注册在 `Registry<MenuItemSpec>`（`shell::menu::file_items`），菜单上显示当前键位表绑定的快捷键；编辑菜单不设置原生快捷键，避免在 macOS 上抢走 egui 的 Cmd+Z / Cmd+C，快捷键由 11 的快捷键系统处理。
+- **菜单栏的核对（`shell::upkeep`）：**每一项能不能点要去问工程，几百项，选中的图层越多越久。点击、按键、执行命令之后的三帧里照核对；其余时候按自己上次的耗时放慢，最多占界面线程的二十分之一，手停下来再补一次。启动时插件一批批找到，菜单栏重建也按同样的规则。
 - egui 的根视口命令（自绘标题栏的拖动、最小化、最大化、关闭）通过 `egui_winit::process_viewport_commands` 执行；`ViewportCommand::Close` 会关闭应用（除非同一帧有 `CancelClose`）。
 - 额外视口（浮动面板）：暂时 `ctx.set_embed_viewports(true)`，egui 把它们画成主窗口内的浮动窗。原生多窗口（每个视口一个 winit 窗口 + 一个 surface，共用同一设备）是后续工作。
 

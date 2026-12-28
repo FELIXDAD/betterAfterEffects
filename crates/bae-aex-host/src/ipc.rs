@@ -1581,7 +1581,7 @@ pub enum RunnerError {
 }
 
 /// How the text of [`RunnerError::TooMuchMemory`] starts.
-const TOO_MUCH_MEMORY: &str = "the plug-in took more memory than there is: ";
+pub const TOO_MUCH_MEMORY: &str = "the plug-in took more memory than there is: ";
 
 impl RunnerError {
     /// How much memory the plug-in held of which `text` says that it was
@@ -1595,7 +1595,7 @@ impl RunnerError {
 impl std::fmt::Display for RunnerError {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         match self {
-            RunnerError::Start(m) => write!(f, "cannot start the plug-in runner: {m}"),
+            RunnerError::Start(m) => write!(f, "{NO_RUNNER}: {m}"),
             RunnerError::Crashed(m) | RunnerError::Failed(m) => write!(f, "{m}"),
             RunnerError::NeedsLayers(LayerDetail::Facts) => {
                 write!(f, "the plug-in asks about layers what BAE did not send")
@@ -1647,6 +1647,13 @@ pub const MOST_MOMENTS: usize = 64;
 /// Before the names of the suites a plug-in that did not start asked for and
 /// BAE does not have, in what the runner says of it.
 pub const NOT_PROVIDED: &str = "it asked for suites BAE does not have: ";
+/// Before the names of the DLLs a plug-in needs to be loaded and this computer does not have.
+pub const NOT_HERE: &str = "it needs files that are not on this computer: ";
+/// How [`RunnerError::Start`] begins.
+pub const NO_RUNNER: &str = "cannot start the plug-in runner";
+/// In what is said of a plug-in that cancelled its start (`PF_Interrupt_CANCEL`), as it does
+/// when the user closes the window it asks something in.
+pub const CLOSED: &str = "failed (512)";
 
 /// How the messages of a runner BAE stopped for not answering in time
 /// start ([`Patience::give_up`], a load or describe past its time).

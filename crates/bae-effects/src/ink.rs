@@ -734,6 +734,8 @@ impl Told {
     }
 }
 
+// (Clippy says which method of the trait is missing here; see the test below.)
+#[deny(clippy::missing_trait_methods)]
 impl Effect for Told {
     fn range(&self) -> Range {
         self.range
@@ -832,6 +834,10 @@ impl Effect for Told {
 
     fn scene_lights(&self, p: &EffectParams<'_>) -> bool {
         self.effect.scene_lights(p)
+    }
+
+    fn scene_times(&self, p: &EffectParams<'_>) -> Vec<Time> {
+        self.effect.scene_times(p)
     }
 
     fn def(&self) -> &EffectDef {

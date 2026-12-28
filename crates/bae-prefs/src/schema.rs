@@ -282,6 +282,8 @@ pub enum Item {
     /// A list AE fills from the system (Mercury Transmit devices): label and
     /// column titles.
     Table(&'static str, &'static [&'static str]),
+    /// Notes the host fills, each a name with a text, below their title; nothing without any.
+    Notes(&'static str),
     /// Live preview drawn by the dialog (the expression editor's).
     Preview(&'static str),
     /// An item enabled only when the condition holds.
@@ -389,7 +391,8 @@ fn visit_item(item: &'static Item, f: &mut impl FnMut(&'static Pref)) {
             }
         }
         Item::Only(_, item) | Item::When(_, item) => visit_item(item, f),
-        Item::Button(..) | Item::Info(..) | Item::Table(..) | Item::Preview(_) => {}
+        Item::Button(..) | Item::Info(..) | Item::Table(..) | Item::Notes(_) | Item::Preview(_) => {
+        }
     }
 }
 
@@ -407,7 +410,11 @@ pub fn visit_here(items: &'static [Item], f: &mut impl FnMut(&'static Pref)) {
                 }
             }
             Item::P(p) => f(p),
-            Item::Button(..) | Item::Info(..) | Item::Table(..) | Item::Preview(_) => {}
+            Item::Button(..)
+            | Item::Info(..)
+            | Item::Table(..)
+            | Item::Notes(_)
+            | Item::Preview(_) => {}
         }
     }
 }

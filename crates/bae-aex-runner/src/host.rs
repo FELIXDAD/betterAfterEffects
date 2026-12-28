@@ -120,7 +120,7 @@ fn load_error(e: impl fmt::Display) -> Error {
 
 /// Loads a plug-in's code. On Windows the DLLs it needs are also looked for
 /// in its own folder (Sapphire keeps them next to its `.aex`); a failure
-/// says the system's reason.
+/// says the system's reason, and which of them are not there.
 ///
 /// # Safety
 /// Runs the library's initialisers.
@@ -137,10 +137,52 @@ pub(crate) unsafe fn open_library(path: &Path) -> Result<libloading::Library, Er
     #[cfg(not(windows))]
     // SAFETY: as the caller accepts.
     let opened = unsafe { libloading::Library::new(path) };
-    opened.map_err(|e| match std::error::Error::source(&e) {
-        Some(why) => load_error(format!("{}: {e}: {why}", path.display())),
-        None => load_error(format!("{}: {e}", path.display())),
+    opened.map_err(|e| {
+        let mut said = format!("{}: {e}", path.display());
+        if let Some(why) = std::error::Error::source(&e) {
+            said += &format!(": {why}");
+            #[cfg(windows)]
+            {
+                let why = why.downcast_ref::<std::io::Error>();
+                let one_is = why.is_some_and(|e| e.raw_os_error() == Some(MODULE_NOT_FOUND));
+                let missing = if one_is { missing(path) } else { Vec::new() };
+                if !missing.is_empty() {
+                    let before = bae_aex_host::ipc::NOT_HERE;
+                    said += &format!("; {before}{}", missing.join(", "));
+                }
+            }
+        }
+        load_error(said)
     })
+}
+
+/// `ERROR_MOD_NOT_FOUND`: a library, or one that it needs.
+#[cfg(windows)]
+const MODULE_NOT_FOUND: i32 = 126;
+
+/// The DLLs that the code at `path` needs and Windows does not find: Windows says only that
+/// there is one. Of those next to it also what they need.
+#[cfg(windows)]
+fn missing(path: &Path) -> Vec<String> {
+    let folder = path.parent().unwrap_or(path);
+    let (mut to_read, mut missing) = (vec![path.to_owned()], Vec::new());
+    let mut seen = std::collections::HashSet::new();
+    while let Some(file) = to_read.pop() {
+        let bytes = std::fs::read(&file).unwrap_or_default();
+        for name in binary::pe_imports(&bytes).unwrap_or_default() {
+            if !seen.insert(name.to_lowercase()) {
+                continue;
+            }
+            let beside = folder.join(&name);
+            if beside.is_file() {
+                to_read.push(beside);
+            // SAFETY: what the plug-in was to load into this process all the same.
+            } else if unsafe { libloading::Library::new(&name) }.is_err() {
+                missing.push(name);
+            }
+        }
+    }
+    missing
 }
 
 /// Reads a `.plugin` bundle or an `.aex` without running it; one whose PiPL cannot

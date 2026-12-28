@@ -18,8 +18,11 @@
 //! all keyframes, no more than N keyframes or no more than a duration around the
 //! current time.
 
+use std::collections::HashMap;
+use std::sync::Arc;
+
 use bae_anim::glam::{DMat4, DVec3};
-use bae_anim::{Curve, CurveKind, EvaluatedComp};
+use bae_anim::{Curve, CurveKind, EvaluatedComp, LayerTiming};
 use bae_model::{AttrSpec, PrimPath, Time};
 use bae_motion::query::{self, CompInfo};
 use bae_motion::{KeyEdit, KeyRef};
@@ -107,21 +110,29 @@ pub(crate) struct MotionPathState {
     /// The selected layers with keyed Position (not separated), for a
     /// project version and selection: not every selected layer looked up
     /// each frame.
-    keyed: Option<(u64, Vec<PrimPath>, Vec<PrimPath>)>,
+    keyed: Option<(u64, Vec<PrimPath>, Arc<Keyed>)>,
     #[cfg(test)]
     pub(crate) last: Drawn,
 }
 
+/// Layers with keyed Position, and how the keyframes' times relate to the comp's:
+/// looked up in the project once, not for each frame a path goes through.
+#[derive(Default)]
+struct Keyed {
+    layers: Vec<PrimPath>,
+    timings: HashMap<PrimPath, LayerTiming>,
+}
+
 impl MotionPathState {
     /// Those of `selected` whose Position is keyed (not separated).
-    fn keyed_layers(&mut self, stage: &bae_model::Stage, selected: &[PrimPath]) -> Vec<PrimPath> {
+    fn keyed_layers(&mut self, stage: &bae_model::Stage, selected: &[PrimPath]) -> Arc<Keyed> {
         if let Some((revision, of, keyed)) = &self.keyed
             && *revision == stage.revision()
             && of == selected
         {
             return keyed.clone();
         }
-        let keyed: Vec<PrimPath> = selected
+        let layers: Vec<PrimPath> = selected
             .iter()
             .filter(|l| {
                 query::attr_spec(stage, l, POSITION).is_some_and(|s| !s.keyframes.is_empty())
@@ -129,6 +140,9 @@ impl MotionPathState {
             })
             .cloned()
             .collect();
+        let timing = |l: &PrimPath| (l.clone(), query::key_timing(stage, l));
+        let timings = layers.iter().map(timing).collect();
+        let keyed = Arc::new(Keyed { layers, timings });
         self.keyed = Some((stage.revision(), selected.to_vec(), keyed.clone()));
         keyed
     }
@@ -164,11 +178,12 @@ struct Point {
 
 /// One motion path: a layer's or a point's.
 struct LayerPath {
-    layer: PrimPath,
     /// What has the keyframes: the layer, a pin or an effect.
     prim: PrimPath,
     attr: String,
     spec: AttrSpec,
+    /// Keyframe time and comp time.
+    timing: LayerTiming,
     /// The values' space (a layer's Position: its parent's) → comp space.
     to_comp: DMat4,
     color: Color32,
@@ -226,6 +241,12 @@ fn shown_keys(spec: &AttrSpec, mode: PathMode, now: Time, rate: f64) -> Vec<Time
     }
 }
 
+/// [`shown_keys`] at comp time `now`, for keyframes with `timing`.
+fn keys_now(spec: &AttrSpec, mode: PathMode, timing: &LayerTiming, now: Time) -> Vec<Time> {
+    let rate = timing.stretch.abs().max(1.0) / 100.0;
+    shown_keys(spec, mode, timing.layer_time(now), 1.0 / rate)
+}
+
 /// The selected puppet pins with more than one keyframe (one has them all from
 /// the start) and the selected effect points with keyframes.
 fn selected_points(stage: &bae_model::Stage, s: &crate::session::Session) -> Vec<Point> {
@@ -260,10 +281,11 @@ fn selected_points(stage: &bae_model::Stage, s: &crate::session::Session) -> Vec
 /// and of `points` (`edit` applied as a drag preview).
 fn layer_paths(
     cx: &PanelContext<'_>,
-    keyed: &[PrimPath],
+    keyed: &Keyed,
     points: &[Point],
     comp: &EvaluatedComp,
     prefs: &ViewerPrefs,
+    (mode, now): (PathMode, Time),
     edits: &[KeyEdit],
 ) -> Vec<LayerPath> {
     let stage = cx.stage;
@@ -276,20 +298,27 @@ fn layer_paths(
         prefs.handle_color(bae_ui::theme::label_color(label))
     };
     let mut out = Vec::new();
-    for l in crate::common::layers_in(comp, keyed) {
+    for l in crate::common::layers_in(comp, &keyed.layers) {
         let Some(spec) = query::attr_spec(stage, &l.path, POSITION) else {
             continue;
         };
         if spec.keyframes.is_empty() || bae_motion::dimensions::is_separated(stage, &l.path) {
             continue;
         }
+        let timing = keyed.timings.get(&l.path).copied().unwrap_or_default();
+        // Nothing of it shows at this time: it is not even copied.
+        if !edits.iter().any(|e| e.key.path == l.path)
+            && keys_now(spec, mode, &timing, now).is_empty()
+        {
+            continue;
+        }
         let spec = edited(spec, &l.path, POSITION, edits);
         let to_comp = comp.parent_space(l);
         out.push(LayerPath {
-            layer: l.path.clone(),
             prim: l.path.clone(),
             attr: POSITION.to_owned(),
             spec,
+            timing,
             to_comp,
             color: color(&l.path),
         });
@@ -298,10 +327,10 @@ fn layer_paths(
         let spec = query::attr_spec(stage, &p.prim, &p.attr);
         if let (Some(l), Some(spec)) = (comp.layer(&p.layer), spec) {
             out.push(LayerPath {
-                layer: p.layer.clone(),
                 prim: p.prim.clone(),
                 attr: p.attr.clone(),
                 spec: edited(spec, &p.prim, &p.attr, edits),
+                timing: query::key_timing(stage, &p.layer),
                 to_comp: l.effect_to_comp(),
                 color: color(&p.layer),
             });
@@ -324,19 +353,15 @@ fn edited(spec: &AttrSpec, prim: &PrimPath, attr: &str, edits: &[KeyEdit]) -> At
 
 /// Geometry of the paths: dots, keyframe squares and handles on screen.
 fn geometry(
-    cx: &PanelContext<'_>,
     info: &CompInfo,
     view: &View,
     paths: &[LayerPath],
     mode: PathMode,
     now: Time,
 ) -> Vec<(usize, Drawn)> {
-    let stage = cx.stage;
     let mut out = Vec::new();
     for (pi, p) in paths.iter().enumerate() {
-        let rate = query::layer_timing(stage, &p.layer).stretch.abs().max(1.0) / 100.0;
-        let key_now = query::to_key_time(stage, &p.layer, now);
-        let times = shown_keys(&p.spec, mode, key_now, 1.0 / rate);
+        let times = keys_now(&p.spec, mode, &p.timing, now);
         let (Some(first), Some(last)) = (times.first().copied(), times.last().copied()) else {
             continue;
         };
@@ -345,10 +370,7 @@ fn geometry(
         };
         let mut d = Drawn::default();
         // A dot per comp frame between the first and last shown keyframes.
-        let (ca, cb) = (
-            query::to_comp_time(stage, &p.layer, first),
-            query::to_comp_time(stage, &p.layer, last),
-        );
+        let (ca, cb) = (p.timing.comp_time(first), p.timing.comp_time(last));
         let (ca, cb) = (ca.min(cb), ca.max(cb));
         let mut f = info.frame_rate.time_to_frame(ca);
         loop {
@@ -357,7 +379,7 @@ fn geometry(
                 break;
             }
             if ct >= ca {
-                let kt = query::to_key_time(stage, &p.layer, ct);
+                let kt = p.timing.layer_time(ct);
                 if let Some(v) = comps(&curve.sample(kt)) {
                     d.dots.push(p.screen(view, vec3(&v)));
                     d.dot_times.push(kt);
@@ -563,7 +585,7 @@ pub(crate) fn frame(
     let keyed = state.keyed_layers(cx.stage, &selected);
     let points = selected_points(cx.stage, &session.lock());
     // Drag preview: the edit the drag would make now, applied locally.
-    let base = layer_paths(cx, &keyed, &points, comp, prefs, &[]);
+    let base = layer_paths(cx, &keyed, &points, comp, prefs, (mode, now), &[]);
     let preview = match (&state.drag, pointer) {
         (Some(d), Some(p)) => drag_edit(d, &base, view, p),
         _ => Vec::new(),
@@ -571,9 +593,9 @@ pub(crate) fn frame(
     let paths = if preview.is_empty() {
         base
     } else {
-        layer_paths(cx, &keyed, &points, comp, prefs, &preview)
+        layer_paths(cx, &keyed, &points, comp, prefs, (mode, now), &preview)
     };
-    let mut drawn = geometry(cx, info, view, &paths, mode, now);
+    let mut drawn = geometry(info, view, &paths, mode, now);
     for (_, d) in &mut drawn {
         if !shown.tangents {
             d.handles.clear();
@@ -740,7 +762,7 @@ pub(crate) fn frame(
     if state.drag.is_some() && ui.input(|i| i.pointer.any_released()) {
         let edits = match (&state.drag, pointer) {
             (Some(d), Some(p)) => {
-                let base = layer_paths(cx, &keyed, &points, comp, prefs, &[]);
+                let base = layer_paths(cx, &keyed, &points, comp, prefs, (mode, now), &[]);
                 drag_edit(d, &base, view, p)
             }
             _ => Vec::new(),

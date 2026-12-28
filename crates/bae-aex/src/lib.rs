@@ -177,6 +177,26 @@ pub fn runner_exe() -> Option<PathBuf> {
     path.is_file().then_some(path)
 }
 
+/// The plug-ins that were found and are not used, with the search `again` that found them;
+/// without, that none can be where the program that runs them is gone.
+pub fn unused(again: Option<&Again>) -> Vec<catalog::Unused> {
+    match again {
+        Some(again) => again.known.unused(),
+        None if runner_exe().is_none() => vec![no_runner()],
+        None => Vec::new(),
+    }
+}
+
+/// What is said where the program that runs plug-ins is not next to BAE.
+fn no_runner() -> catalog::Unused {
+    let name = format!("bae-aex-runner{}", std::env::consts::EXE_SUFFIX);
+    let path = std::env::current_exe().map(|bae| bae.with_file_name(&name));
+    catalog::Unused {
+        path: path.unwrap_or_else(|_| name.into()),
+        why: format!("{}: it is not there", bae_aex_host::ipc::NO_RUNNER),
+    }
+}
+
 /// Looks for plug-ins again while the app runs (Preferences).
 #[derive(Clone)]
 pub struct Again {
@@ -232,13 +252,14 @@ pub fn load_installed(app: &mut bae_app::App, wait: bool) {
     ) else {
         return;
     };
+    let registries = runtime.registries().clone();
+    let notices = runtime.with_host(|h| h.notices().clone());
     let Some(runner) = runner_exe() else {
-        tracing::info!("bae-aex-runner not found: AE plug-ins are not loaded");
+        // (An antivirus program may have taken it away.)
+        notices.post(no_runner().notice());
         return;
     };
     bae_aex_host::ipc::keep_preferences_in(&dirs.data.join("AE plug-ins/preferences.json"));
-    let registries = runtime.registries().clone();
-    let notices = runtime.with_host(|h| h.notices().clone());
     let to = notices.clone();
     bae_aex_host::ipc::on_message(move |plugin, message| {
         let name = plugin.file_stem().unwrap_or_default().to_string_lossy();

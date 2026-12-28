@@ -219,6 +219,10 @@ ARCHITECTURE §15 要求 AE 插件优先进程外运行。19 的进程外模式�
 
 **安装位置**：Adobe 公共插件目录（与 Premiere、Media Encoder 共享；macOS 是 `/Library/Application Support/Adobe/Common/Plug-ins/7.0/MediaCore/`，Windows 从注册表读路径）和 AE 自己的 `Plug-ins` 目录。AE 最多向下扫描 10 层，跳过名字以括号结尾的目录（以及 macOS 上以 `¬`、Windows 上以 `~` 开头的目录）。BAE 让用户自己添加扫描目录，不默认扫描 AE 安装目录里的 Adobe 第一方插件（L-30）；扫描在后台进行，不阻塞启动，结果按（路径、大小、修改时间、内容哈希、架构）缓存。
 
+Windows 上 AE 的位置依次看：`Program Files\Adobe`，安装程序写的 `SOFTWARE\Adobe\After Effects\<版本>\InstallPath`，`App Paths\AfterFX.exe` 和 `.aep` 的打开命令（没有用安装程序装的 AE 可能只有这两样）；一个在用的都没有时，再看各个硬盘的根目录、`Adobe`、`Program Files`、`Program Files\Adobe`。AE 不跟随 Windows 的快捷方式（`.lnk`），BAE 也不；符号链接和目录联接两边都跟随。
+
+**没能启动的插件**：按文件记在 `aex-plugins.json` 里，下次启动排在最后再试一次，因为它缺的东西（运行库、旁边的 DLL、显卡驱动）那时可能有了。三种不自己再试，等用户点“重新查找”：缺的是 BAE 没有的 suite，用户关掉了插件自己的窗口（`GLOBAL_SETUP` 返回 512），上次占满了内存。连续三次启动都崩溃的也是。Windows 说找不到模块时，runner 读插件的导入表，逐个试，写明是哪几个 DLL。
+
 附录 §2.1、§15。
 
 ### 3.2 入口函数与命令选择器

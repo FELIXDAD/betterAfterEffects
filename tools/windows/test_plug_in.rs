@@ -3,6 +3,8 @@
 //! It says of After Effects' structs only what it uses, by where that is. No code of Adobe's.
 //!
 //!     PLUG_IN_NAME="BAE Test" PLUG_IN_COLOR=230,40,200 rustc --crate-type cdylib -C panic=abort -o test.aex test_plug_in.rs
+//!
+//! With `--cfg needs` Windows loads it only where `bae_beside.dll` is, with a function `beside`.
 #![allow(clippy::missing_safety_doc, reason = "a program of a test")]
 
 use std::ffi::{c_char, c_void};
@@ -45,6 +47,12 @@ pub struct Picture {
     height: i32,
 }
 
+#[cfg(needs)]
+#[link(name = "bae_beside", kind = "raw-dylib")]
+unsafe extern "C" {
+    fn beside();
+}
+
 const START: i32 = 1;
 const PARAMS: i32 = 4;
 const RENDER: i32 = 11;
@@ -75,7 +83,13 @@ pub unsafe extern "C" fn Main(
     _more: *mut c_void,
 ) -> i32 {
     match command {
-        START => unsafe { (*answer).version = 1 << 19 },
+        START => {
+            #[cfg(needs)]
+            unsafe {
+                beside()
+            };
+            unsafe { (*answer).version = 1 << 19 }
+        }
         PARAMS => unsafe { (*answer).params = 1 },
         RENDER => {
             let mut pixel = [255; 4];

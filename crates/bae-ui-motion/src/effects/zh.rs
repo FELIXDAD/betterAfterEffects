@@ -29,6 +29,10 @@ pub(crate) const ZH: &[(&str, &str)] = &[
     // Effect Controls / Effects & Presets.
     ("Swap Colors", "交换颜色"),
     ("Missing effect", "缺失效果"),
+    (
+        "Why: see Preferences > Plug-in & Script Folders",
+        "原因见“首选项 > 插件和脚本文件夹”",
+    ),
     ("BAE does not support {name}", "BAE 不支持 {name}"),
     ("BAE built-in effect", "BAE 内置效果"),
     ("Not available in BAE yet", "BAE 暂不支持"),

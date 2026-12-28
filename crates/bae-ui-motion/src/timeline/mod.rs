@@ -1744,12 +1744,6 @@ impl TimelinePanel {
             return;
         };
         session.lock().update_preview(cx, &info);
-        // While a preview runs the indicator stays, and `now` is the picture shown.
-        let (now, indicator, preview) = {
-            let s = session.lock();
-            let comp = &info.path;
-            (s.time(comp), s.indicator(comp), s.preview_time(comp))
-        };
         self.graph_mode = session.lock().graph_editor;
         let graph_left = full.left() + cols.viewport + 2.0;
         let graph_w = (full.right() - graph_left).max(40.0);
@@ -1867,6 +1861,13 @@ impl TimelinePanel {
             pos2(full.right(), body.bottom()),
         );
 
+        self.follow_ruler(ui, cx, &session, &info, &axis);
+        // While a preview runs the indicator stays, and `now` is the picture shown.
+        let (now, indicator, preview) = {
+            let s = session.lock();
+            let comp = &info.path;
+            (s.time(comp), s.indicator(comp), s.preview_time(comp))
+        };
         let (pointer_x, shift) =
             ui.input(|i| (i.pointer.interact_pos().map(|p| p.x), i.modifiers.shift));
         self.marker_plan = self.plan_marker_drag(stage, &info, &axis, indicator, pointer_x, shift);

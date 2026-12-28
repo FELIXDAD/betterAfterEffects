@@ -35,12 +35,12 @@ SCENE = """var c = app.project.items.addComp("OWN", 640, 360, 1, 5, 30);
 var l = c.layers.addSolid([0, 0, 0], "Solid", 640, 360, 1); c.openInViewer(); l.selected = true; c.name;"""
 
 
-def plug_in(name, color, to):
-    """A plug-in with an effect called `name` that paints in `color`, as the file `to`."""
+def plug_in(name, color, to, *more):
+    """A plug-in with an effect called `name` that paints in `color`, as the file `to`; `more` for rustc."""
     os.makedirs(os.path.dirname(to), exist_ok=True)
     # (Not in the repo: there rustc is the one of rust-toolchain.toml, which would be fetched first.)
     work = tempfile.mkdtemp()
-    subprocess.run(["rustc", "--edition", "2024", "--crate-type", "cdylib", "-C", "panic=abort", "-o", "made.aex",
+    subprocess.run(["rustc", "--edition", "2024", "--crate-type", "cdylib", "-C", "panic=abort", *more, "-o", "made.aex",
                     os.path.join(HERE, "test_plug_in.rs")], cwd=work, check=True,
                    env={**os.environ, "PLUG_IN_NAME": name, "PLUG_IN_COLOR": ",".join(map(str, color))})
     shutil.copy(os.path.join(work, "made.aex"), to)
@@ -69,8 +69,8 @@ def contents(files):
 class Person:
     """Someone at the window of a BAE that was started with a new project."""
 
-    def __init__(self, exe, out):
-        self.bae = start(exe, out)
+    def __init__(self, exe, out, settings=None):
+        self.bae = start(exe, out, settings)
         self.mouse = Mouse(self.bae, "")
 
     def items(self, *path):

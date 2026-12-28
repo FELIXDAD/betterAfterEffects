@@ -1,5 +1,6 @@
 //! Plug-in files for tests: PiPL resources and `.plugin` bundles with them
-//! (no code), for scanning and registering without a real plug-in.
+//! (no code), for scanning and registering without a real plug-in; and small
+//! `.aex` files that Windows loads ([`library`]).
 
 use std::path::Path;
 
@@ -172,4 +173,118 @@ pub fn effect_bundle(dir: &Path, match_name: &str, name: &str, version: u32) {
             (b"eMNA", pascal_bytes(match_name)),
         ]),
     );
+}
+
+/// An `.aex` for Windows with one effect like [`effect_bundle`]'s, which has nothing to set
+/// and draws nothing. Before it starts Windows wants the libraries `needs`.
+pub fn effect_aex(path: &Path, match_name: &str, name: &str, version: u32, needs: &[&str]) {
+    let padded = |text: &str| {
+        let mut text = pascal_bytes(text);
+        text.resize(text.len().next_multiple_of(4), 0);
+        text
+    };
+    let pipl = pipl_props_windows(&[
+        (b"kind", b"TKFe".to_vec()),
+        (b"name", padded(name)),
+        (b"catg", padded("Test")),
+        (b"8664", b"EffectMain\0\0".to_vec()),
+        (b"eVER", (version << 19).to_le_bytes().to_vec()),
+        (b"eMNA", padded(match_name)),
+    ]);
+    std::fs::create_dir_all(path.parent().unwrap()).unwrap();
+    std::fs::write(path, library("EffectMain", needs, &pipl)).unwrap();
+}
+
+/// A library for 64-bit Windows with the function `exports`, which does nothing and says 0,
+/// and a PiPL if it is not empty. To load it Windows wants the libraries `needs`, each with a
+/// function called `needed`.
+pub fn library(exports: &str, needs: &[&str], pipl: &[u8]) -> Vec<u8> {
+    const AT: u32 = 0x1000;
+    const HEADERS: usize = 0x200;
+    // All is in one section, which begins with the code.
+    let mut s: Vec<u8> = vec![0x31, 0xc0, 0xc3, 0xcc];
+    fn put(s: &mut Vec<u8>, data: &[u8]) -> u32 {
+        s.resize(s.len().next_multiple_of(8), 0);
+        s.extend(data);
+        AT + (s.len() - data.len()) as u32
+    }
+    let words = |words: &[u32]| {
+        words
+            .iter()
+            .flat_map(|w| w.to_le_bytes())
+            .collect::<Vec<_>>()
+    };
+    let zeroed = |text: &str| [text.as_bytes(), b"\0"].concat();
+
+    let mut imports = Vec::new();
+    for library in needs {
+        let function = put(&mut s, &[&[0, 0][..], b"needed\0"].concat());
+        let thunks = words(&[function, 0, 0, 0]);
+        let (names, addresses) = (put(&mut s, &thunks), put(&mut s, &thunks));
+        let library = put(&mut s, &zeroed(library));
+        imports.extend(words(&[names, 0, 0, library, addresses]));
+    }
+    imports.extend([0; 20]);
+    let imported = put(&mut s, &imports);
+
+    let own = put(&mut s, &zeroed("test.dll"));
+    let name = put(&mut s, &zeroed(exports));
+    let (function, name) = (put(&mut s, &words(&[AT])), put(&mut s, &words(&[name])));
+    let ordinal = put(&mut s, &[0, 0]);
+    let table = words(&[0, 0, 0, own, 1, 1, 1, function, name, ordinal]);
+    let exported = put(&mut s, &table);
+
+    let data = put(&mut s, pipl);
+    // Three directories with one entry each: of the kind, which has a name, the number, and
+    // the language.
+    const SUB: u32 = 0x8000_0000;
+    let named = words(&[0, 0, 0, 1, SUB | 88, SUB | 24]);
+    let numbered = |id: u32, to: u32| words(&[0, 0, 0, 1 << 16, id, to]);
+    let kind: Vec<u8> = "PIPL".encode_utf16().flat_map(u16::to_le_bytes).collect();
+    let resources = [
+        named,
+        numbered(16000, SUB | 48),
+        numbered(1033, 72),
+        words(&[data, pipl.len() as u32, 0, 0]),
+        [&4u16.to_le_bytes()[..], &kind].concat(),
+    ];
+    let resources = put(&mut s, &resources.concat());
+
+    let len = s.len() as u32;
+    let mut directories = [0u32; 32];
+    directories[..2].copy_from_slice(&[exported, 40]);
+    if !needs.is_empty() {
+        directories[2..4].copy_from_slice(&[imported, imports.len() as u32]);
+    }
+    if !pipl.is_empty() {
+        directories[4..6].copy_from_slice(&[resources, 98]);
+    }
+    let mut file = vec![0u8; 0x40];
+    file[..2].copy_from_slice(b"MZ");
+    file[0x3c] = 0x40;
+    file.extend(b"PE\0\0");
+    // One section, for x64; with 240 bytes of what follows; a library.
+    file.extend(words(&[0x0001_8664, 0, 0, 0, 0x2022_00f0]));
+    // PE32+; the size of the code; no function to call at the start.
+    file.extend(words(&[0x020b, len, 0, 0, 0, AT]));
+    // Its address, how it lies in memory and in the file, for Windows 6.0.
+    file.extend(0x1_8000_0000_u64.to_le_bytes());
+    file.extend(words(&[AT, 0x200, 6, 0, 6, 0]));
+    file.extend(words(&[AT + len.next_multiple_of(AT), HEADERS as u32, 0]));
+    // With windows; it may lie anywhere and has no code on the stack.
+    file.extend(words(&[0x0160_0002]));
+    for size in [0x10_0000_u64, 0x1000, 0x10_0000, 0x1000] {
+        file.extend(size.to_le_bytes());
+    }
+    file.extend(words(&[0, 16]));
+    file.extend(words(&directories));
+    file.extend(b".all\0\0\0\0");
+    let on_disk = len.next_multiple_of(0x200);
+    file.extend(words(&[len, AT, on_disk, HEADERS as u32, 0, 0, 0]));
+    // Code and data, to run, read and write.
+    file.extend(words(&[0xe000_0060]));
+    file.resize(HEADERS, 0);
+    file.extend(&s);
+    file.resize(HEADERS + on_disk as usize, 0);
+    file
 }

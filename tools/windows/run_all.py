@@ -26,6 +26,7 @@ TESTS = [
     ("presets", "eyes", 10, []),
     ("quiet_scripts", "eyes", 10, []),
     ("own_folders", "eyes", 15, []),
+    ("found_not_used", "eyes", 15, []),
     ("auto_save", "eyes", 25, []),
     ("panel_checks", "eyes", 5, []),
     ("covered_panel", "eyes", 10, []),

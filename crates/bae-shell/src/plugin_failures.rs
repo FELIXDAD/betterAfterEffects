@@ -1,5 +1,6 @@
 //! Plug-ins that could not be loaded: one short line in the corner however
-//! many they are, whose link opens a box with which ones and why.
+//! many they are, whose link opens a box with which ones and why. Preferences has
+//! them all with the same reasons (`crate::folders`).
 
 use bae_aex::catalog::NotLoaded;
 use bae_plugin::{Notice, NoticeKind};
@@ -19,9 +20,21 @@ pub const INTRO: &str =
 pub const BLOCKED: &str = "macOS blocks it because it was downloaded. Allow it in System Settings > Privacy & Security, then restart BAE.";
 pub const CRASHED: &str =
     "It crashed while BAE read its effects. BAE tries it again the next time it starts.";
-pub const GAVE_UP: &str = "It crashed each time BAE read its effects. BAE tries it again when the plug-in or BAE is updated.";
+pub const GAVE_UP: &str = "It crashed each time BAE read its effects. BAE tries it again when the plug-in or BAE is updated, or when you click Search Again in Preferences > Plug-in & Script Folders.";
 pub const LACKS: &str = "It did not start. It asked for parts of After Effects that BAE does not have yet: {suites}. BAE tries it again when the plug-in or BAE is updated.";
-pub const MORE: &str = "And {n} more.";
+pub const RUNNER: &str = "BAE's own program that runs plug-ins (bae-aex-runner) did not start. An antivirus program may have removed or blocked it: allow it there, unpack BAE again and restart it.";
+pub const RUNTIME: &str = "This computer does not have Microsoft's libraries it needs: {files}. Install \"Microsoft Visual C++ Redistributable\" (x64) from Microsoft's website, then click Search Again in Preferences > Plug-in & Script Folders, or restart BAE.";
+pub const FILES: &str = "These files it needs are missing: {files}. If you copied the plug-in, copy the files that were next to it too, or install it with its installer. Then click Search Again in Preferences > Plug-in & Script Folders, or restart BAE.";
+pub const OUTDATED: &str = "A library it needs is there, but too old. Install the newest \"Microsoft Visual C++ Redistributable\" (x64) and update Windows, then restart BAE.";
+pub const OTHER_COMPUTER: &str = "It was made for other computers: for a 32-bit system or another processor. Install the version for this computer.";
+pub const FORBIDDEN: &str = "Windows or an antivirus program does not let it run. Allow it there (on Windows 11 also look at Smart App Control), then click Search Again in Preferences > Plug-in & Script Folders, or restart BAE.";
+pub const NO_ACCESS: &str = "BAE may not read it. Give your account the right to read this file or folder, then click Search Again in Preferences > Plug-in & Script Folders.";
+pub const CLOSED: &str = "Its own window was closed before it was done, for example to sign in or for its licence. To have it ask again, click Search Again in Preferences > Plug-in & Script Folders.";
+pub const REFUSED: &str = "It did not start. It says: {says}. See if it works and is activated in After Effects, or install it again with its installer. Then click Search Again in Preferences > Plug-in & Script Folders, or restart BAE.";
+pub const REFUSED_WITH: &str = "It did not start and does not say why (error {says}). See if it works and is activated in After Effects, or install it again with its installer. Then click Search Again in Preferences > Plug-in & Script Folders, or restart BAE.";
+pub const NO_EFFECT: &str =
+    "It has no effect in it that BAE could use. It may be for something else, or damaged.";
+pub const MORE: &str = "And {n} more. Preferences > Plug-in & Script Folders has them all.";
 
 /// The box names this many plug-ins.
 const LISTED: usize = 8;
@@ -79,12 +92,27 @@ impl PluginFailures {
 
 /// Why, in the user's language where BAE knows the cause; otherwise what the
 /// plug-in or its host reported.
-fn reason(detail: &str) -> String {
+pub fn reason(detail: &str) -> String {
+    let says =
+        |text: &str, says: &str| tr(text).replace("{says}", says.trim_end_matches(['.', '。']));
     match NotLoaded::of(detail) {
         Some(NotLoaded::Blocked) => tr(BLOCKED).to_owned(),
         Some(NotLoaded::Crashed) => tr(CRASHED).to_owned(),
         Some(NotLoaded::GaveUp) => tr(GAVE_UP).to_owned(),
         Some(NotLoaded::Lacks(suites)) => tr(LACKS).replace("{suites}", suites),
+        Some(NotLoaded::Runner) => tr(RUNNER).to_owned(),
+        Some(NotLoaded::Runtime(files)) => tr(RUNTIME).replace("{files}", files),
+        Some(NotLoaded::Files(files)) => tr(FILES).replace("{files}", files),
+        Some(NotLoaded::Outdated) => tr(OUTDATED).to_owned(),
+        Some(NotLoaded::OtherComputer) => tr(OTHER_COMPUTER).to_owned(),
+        Some(NotLoaded::Forbidden) => tr(FORBIDDEN).to_owned(),
+        Some(NotLoaded::NoAccess) => tr(NO_ACCESS).to_owned(),
+        Some(NotLoaded::Closed) => tr(CLOSED).to_owned(),
+        Some(NotLoaded::NoEffect) => tr(NO_EFFECT).to_owned(),
+        Some(NotLoaded::Refused(what)) if what.bytes().all(|b| b.is_ascii_digit() || b == b'-') => {
+            says(REFUSED_WITH, what)
+        }
+        Some(NotLoaded::Refused(what)) => says(REFUSED, what),
         None => detail.to_owned(),
     }
 }
@@ -157,6 +185,33 @@ mod tests {
         assert!(!shown.contains("GLOBAL_SETUP"), "{shown}");
     }
 
+    /// What to do is said with the cause.
+    #[test]
+    fn a_cause_comes_with_what_to_do() {
+        let runtime = |files: &str| {
+            let needs = bae_aex::catalog::NOT_HERE;
+            format!("C:/P/X.aex: it cannot be loaded; {needs}{files}")
+        };
+        let setup = |said: &str| format!("C:/P/X.aex: GLOBAL_SETUP failed {said}");
+        for (detail, says) in [
+            (
+                runtime("MSVCP140.dll"),
+                "libraries it needs: MSVCP140.dll. Install",
+            ),
+            (
+                runtime("beside.dll"),
+                "it needs are missing: beside.dll. If you copied",
+            ),
+            (setup("(513): No licence."), "It says: No licence. See if"),
+            (setup("(513)"), "(error 513)"),
+            (setup("(512)"), "window was closed"),
+        ] {
+            let reason = reason(&detail);
+            assert!(reason.contains(says), "{detail}: {reason}");
+            assert!(reason.contains("Search Again"), "{reason}");
+        }
+    }
+
     /// The box stays on the screen with a folder full of broken plug-ins.
     #[test]
     fn the_box_names_a_few_and_counts_the_rest() {
@@ -167,6 +222,6 @@ mod tests {
         failures.collect(&mut notices);
         let shown = failures.take_alert().unwrap().message;
         assert_eq!(shown.matches(".plugin").count(), LISTED);
-        assert!(shown.ends_with("And 12 more."), "{shown}");
+        assert!(shown.contains("And 12 more."), "{shown}");
     }
 }

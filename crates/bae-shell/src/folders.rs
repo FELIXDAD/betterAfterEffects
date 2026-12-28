@@ -1,13 +1,15 @@
 //! Preferences ▸ Plug-in & Script Folders: where BAE looks for plug-ins and scripts and how many
-//! are in each folder, the folders the user adds, and searching again while BAE runs.
+//! are in each folder, the folders the user adds, the plug-ins found that are not used and why,
+//! and searching again while BAE runs.
 
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
 use bae_aex::Whose;
+use bae_aex::catalog::Unused;
 use bae_platform::AppDirs;
 use bae_prefs::{Preferences, keys};
-use bae_ui::settings::TableRow;
+use bae_ui::settings::{Note, TableRow};
 use bae_ui_motion::scripts::{ScriptMenus, count_scripts};
 
 use crate::i18n::tr;
@@ -15,6 +17,8 @@ use crate::i18n::tr;
 /// The page, and its table and buttons (`bae_prefs::pages`).
 pub const PAGE: &str = "folders";
 pub const TABLE: &str = "BAE looks for plug-ins and scripts in these folders, the first first:";
+/// The title of the plug-ins that are not used.
+pub const UNUSED: &str = "Found, but not used:";
 pub const ADD: &str = "folders.add";
 pub const REMOVE: &str = "folders.remove";
 pub const OPEN: &str = "folders.open";
@@ -175,10 +179,27 @@ pub fn rows(folders: &[Folder]) -> Vec<TableRow> {
     folders.iter().map(row).collect()
 }
 
+/// The plug-ins that are not used as the page shows them, each file once.
+pub fn notes(unused: &[Unused]) -> Vec<Note> {
+    let mut notes: Vec<Note> = Vec::new();
+    for unused in unused {
+        let path = unused.path.display().to_string();
+        if notes.iter().all(|n| n.path != path) {
+            notes.push(Note {
+                name: unused.name(),
+                text: crate::plugin_failures::reason(&unused.why),
+                path,
+            });
+        }
+    }
+    notes.sort_by_key(|n| n.name.to_lowercase());
+    notes
+}
+
 /// What a worker says.
 #[derive(Debug)]
 pub enum Told {
-    List(Vec<Folder>),
+    List(Vec<Folder>, Vec<Unused>),
     /// A search is over: a notice.
     Searched(String),
 }
@@ -217,7 +238,12 @@ impl Searcher {
 
     /// Tells the folders there are with those `added`.
     pub fn list(&self, added: Vec<PathBuf>) {
-        self.run("bae-folders", move |me| Told::List(list(&me.dirs, &added)));
+        self.run("bae-folders", move |me| {
+            Told::List(
+                list(&me.dirs, &added),
+                bae_aex::unused(me.plug_ins.as_ref()),
+            )
+        });
     }
 
     /// Looks for plug-ins and scripts again, from now on also in those `added`.

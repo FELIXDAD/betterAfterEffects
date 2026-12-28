@@ -45,6 +45,32 @@ fn query(_: &Path) -> Option<u64> {
     None
 }
 
+/// The disks built into this computer, by their letters (`C:\\`); none but on Windows.
+pub fn fixed() -> Vec<std::path::PathBuf> {
+    #[cfg(windows)]
+    {
+        use windows_sys::Win32::Storage::FileSystem::{GetDriveTypeW, GetLogicalDrives};
+        /// `DRIVE_FIXED` of `winbase.h`.
+        const FIXED: u32 = 3;
+        // SAFETY: no arguments; one bit for each letter.
+        let letters = unsafe { GetLogicalDrives() };
+        let there = (b'A'..=b'Z').filter(|letter| letters >> (letter - b'A') & 1 == 1);
+        there
+            .map(|letter| format!("{}:\\", char::from(letter)))
+            .filter(|root| {
+                let root: Vec<u16> = root.encode_utf16().chain([0]).collect();
+                // SAFETY: `root` is a NUL-terminated root path that outlives the call.
+                unsafe { GetDriveTypeW(root.as_ptr()) == FIXED }
+            })
+            .map(Into::into)
+            .collect()
+    }
+    #[cfg(not(windows))]
+    {
+        Vec::new()
+    }
+}
+
 /// Whether `path` is on a network volume (SMB, AFP, NFS, WebDAV; on Windows a
 /// UNC path or a drive letter given to a share). Touches the disk: not on the
 /// UI thread.

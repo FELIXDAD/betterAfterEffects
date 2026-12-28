@@ -352,10 +352,10 @@ def write(text):
         time.sleep(0.01)
 
 
-def start(exe, out):
+def start(exe, out, settings=None):
     """A new BAE, in front, on its welcome page."""
     os.makedirs(out, exist_ok=True)
-    bae = Bae(os.path.abspath(exe), out)
+    bae = Bae(os.path.abspath(exe), out, settings)
     until(bae.endpoint, 60, "endpoint")
     time.sleep(6)
     bae.front()

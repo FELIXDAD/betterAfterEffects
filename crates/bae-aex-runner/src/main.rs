@@ -703,6 +703,7 @@ fn scan_cli() -> u8 {
     let folders = bae_aex_host::scan::ae_folders();
     let bae_aex_host::scan::Found {
         effects: found,
+        others,
         skipped,
         unread,
         general,
@@ -730,6 +731,10 @@ fn scan_cli() -> u8 {
             e.path.display(),
             e.effect
         );
+    }
+    for e in &others {
+        let name = e.descriptor.match_name.as_str();
+        println!("another {name} {}", e.path.display());
     }
     for (f, _) in &unread {
         println!("says itself {}", f.display());

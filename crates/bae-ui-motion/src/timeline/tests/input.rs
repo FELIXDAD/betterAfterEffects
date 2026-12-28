@@ -452,3 +452,52 @@ fn pointers_show_on_rows_at_their_time() {
         Some(PointerAt::Timeline { prop: Some((p, a)), .. }) if p == layer && a == ROT
     ));
 }
+
+/// The indicator is drawn where the hand is in the same picture: a picture later it is
+/// behind for as long as the hand moves.
+#[test]
+fn the_time_indicator_is_under_the_hand_that_drags_it() {
+    use bae_ui::theme::color;
+    let mut h = H::new();
+    let mut tl = h.bars();
+    let info = query::comp_info(&h.stage, &h.comp).unwrap();
+    let y = tl.last_work_area.unwrap().top() - 10.0;
+    let line_of = |tl: &TimelinePanel, frame: i64| {
+        x_of(tl, info.frame_rate.frame_to_time(frame).as_seconds())
+    };
+    // The hand in the middle of a frame: at its edge it may be the one before.
+    let at = |tl: &TimelinePanel, frame: i64| {
+        pos2((line_of(tl, frame) + line_of(tl, frame + 1)) / 2.0, y)
+    };
+    let press = |pos, pressed| Event::PointerButton {
+        pos,
+        button: egui::PointerButton::Primary,
+        pressed,
+        modifiers: Modifiers::NONE,
+    };
+    let from = at(&tl, 30);
+    h.frame(&mut tl, vec![Event::PointerMoved(from)], Modifiers::NONE);
+    h.frame(&mut tl, vec![press(from, true)], Modifiers::NONE);
+    h.painted_text = Some(Vec::new());
+    for frame in [60, 90, 75] {
+        let to = at(&tl, frame);
+        h.frame(&mut tl, vec![Event::PointerMoved(to)], Modifiers::NONE);
+        let lines = h.painted_lines.iter();
+        let drawn: Vec<f32> = lines
+            .filter(|(_, c)| *c == color::PLAYHEAD)
+            .map(|(r, _)| r.left())
+            .collect();
+        assert!(
+            drawn.len() >= 2,
+            "in the ruler and through the rows: {drawn:?}"
+        );
+        assert!(
+            drawn.iter().all(|x| (x - line_of(&tl, frame)).abs() < 0.5),
+            "the hand is at {}, in frame {frame}, the indicator at {drawn:?}",
+            to.x
+        );
+    }
+    let end = at(&tl, 75);
+    h.frame(&mut tl, vec![press(end, false)], Modifiers::NONE);
+    assert!(tl.drag.is_none());
+}

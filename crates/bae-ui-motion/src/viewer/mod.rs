@@ -1926,6 +1926,8 @@ impl Panel for CompositionViewer {
             return;
         }
 
+        let snapping = crate::tools::shared(cx.resources).lock().options.snapping;
+        self.select.follow(ui, &resp, snapping, &view);
         // Evaluate, with the value a panel drag has reached (live, uncommitted);
         // sampleImage reads the pixels the GPU preview reads back.
         // What is dragged here is among those values where expressions follow it.

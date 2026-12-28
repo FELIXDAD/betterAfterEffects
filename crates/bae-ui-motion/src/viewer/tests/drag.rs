@@ -413,3 +413,22 @@ fn a_layer_that_is_dragged_does_not_follow_itself() {
         }
     }
 }
+
+/// The picture and the handles of a dragged layer are made of where the hand is now,
+/// not of where it was a picture ago.
+#[test]
+fn a_dragged_layer_is_under_the_hand_in_the_same_picture() {
+    let mut h = H::new();
+    let layer = h.solid([200.0, 100.0], [320.0, 180.0]);
+    h.tools().lock().set(Tool::Selection);
+    h.frame(Vec::new(), Modifiers::NONE);
+    h.drag_to((320.0, 180.0), (340.0, 180.0), Modifiers::NONE);
+    for x in [360.0, 400.0, 350.0] {
+        let at = h.screen(x, 180.0);
+        h.move_to(at, Modifiers::NONE, Vec::new());
+        let comp = h.viewer.last_comp.clone().unwrap();
+        let shown = comp.layer(&layer).unwrap().transform.position.x;
+        assert!((shown - x).abs() < 1.0, "the hand is at {x}, it at {shown}");
+    }
+    h.release((350.0, 180.0), Modifiers::NONE);
+}

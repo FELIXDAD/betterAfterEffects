@@ -664,22 +664,45 @@ impl TimelinePanel {
             Stroke::new(1.0, color::PLAYHEAD),
         );
 
-        // Interaction: the ruler (CTI), beside the work area bar too, then the bar over it.
-        let ruler_resp = ui
-            .interact(
-                Rect::from_min_max(
-                    pos2(ruler.left(), nav.bottom() + 1.0),
-                    pos2(ruler.right(), wa.bottom()),
-                ),
-                ui.id().with("ruler"),
-                Sense::click_and_drag(),
-            )
-            .labeled(egui::WidgetType::Slider, tr("Time Ruler"));
+        // Interaction: the ruler (CTI, `follow_ruler`), beside the work area bar too, then
+        // the bar over it.
+        ui.interact(
+            Rect::from_min_max(
+                pos2(ruler.left(), nav.bottom() + 1.0),
+                pos2(ruler.right(), wa.bottom()),
+            ),
+            ui.id().with("ruler"),
+            Sense::click_and_drag(),
+        )
+        .labeled(egui::WidgetType::Slider, tr("Time Ruler"));
         #[cfg(test)]
         {
             self.last_work_area = Some(wa);
         }
         self.work_area_ui(ui, cx, session, info, wa, (ws, we));
+        // Comp markers on the work area row, the marker bin at its right end (AE);
+        // drawn last, so they take the clicks.
+        let strip = Rect::from_min_max(
+            pos2(ruler.left(), wa.top()),
+            pos2(ruler.right(), wa.bottom()),
+        );
+        self.comp_markers_ui(ui, cx, session, info, axis, strip);
+    }
+
+    /// The time indicator goes where the ruler is clicked or dragged. Called before
+    /// anything of the panel is drawn, so that it is under the hand in this picture and
+    /// not in the next.
+    pub(super) fn follow_ruler(
+        &mut self,
+        ui: &Ui,
+        cx: &PanelContext<'_>,
+        session: &SharedSession,
+        info: &CompInfo,
+        axis: &TimeAxis,
+    ) {
+        let Some(ruler_resp) = ui.ctx().read_response(ui.id().with("ruler")) else {
+            return;
+        };
         if (ruler_resp.clicked() || ruler_resp.dragged_by(egui::PointerButton::Primary))
             && let Some(pos) = ruler_resp.interact_pointer_pos()
         {
@@ -717,13 +740,6 @@ impl TimelinePanel {
             session.lock().stop();
             self.drag = None;
         }
-        // Comp markers on the work area row, the marker bin at its right end (AE);
-        // drawn last, so they take the clicks.
-        let strip = Rect::from_min_max(
-            pos2(ruler.left(), wa.top()),
-            pos2(ruler.right(), wa.bottom()),
-        );
-        self.comp_markers_ui(ui, cx, session, info, axis, strip);
     }
 
     /// AE 26's bar under the Timeline: 19 pt, a black rule on its second
