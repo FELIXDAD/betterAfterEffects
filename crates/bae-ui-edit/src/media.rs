@@ -59,7 +59,8 @@ pub(crate) fn meant(session: &EditSession, stage: &Stage, in_project: bool) -> V
 /// The items whose files are missing, in the order of the project.
 fn missing(cx: &PanelContext<'_>) -> Vec<PrimPath> {
     let found = footage_status::found(cx.resources);
-    let all = cx.stage.prims_of(&PrimType::ASSET).iter();
+    let all = cx.stage.prims_of(&PrimType::ASSET);
+    let all = all.iter();
     all.filter(|i| found.is_missing(i) && is_footage(cx.stage, i))
         .cloned()
         .collect()
