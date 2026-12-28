@@ -86,7 +86,8 @@ struct Names(HashSet<String>);
 
 impl Names {
     fn of(stage: &Stage) -> Self {
-        let sequences = stage.prims_of(&PrimType::SEQUENCE).iter().cloned();
+        let sequences = stage.prims_of(&PrimType::SEQUENCE);
+        let sequences = sequences.iter().cloned();
         let names = items(stage).into_iter().chain(sequences);
         Names(names.map(|i| query::display_name_of(stage, &i)).collect())
     }

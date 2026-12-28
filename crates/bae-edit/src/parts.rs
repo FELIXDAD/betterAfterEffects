@@ -130,7 +130,8 @@ pub struct EditParams {
 
 /// From where to where the clips show something of `item`, all sequences together.
 pub fn used(stage: &Stage, item: &PrimPath) -> Option<(Time, Time)> {
-    let sequences = stage.prims_of(&PrimType::SEQUENCE).iter();
+    let sequences = stage.prims_of(&PrimType::SEQUENCE);
+    let sequences = sequences.iter();
     let tracks = sequences.flat_map(|s| query::tracks(stage, s));
     let clips = tracks.flat_map(|t| query::clips(stage, &t.path));
     let own = clips.filter(|c| c.source.as_ref() == Some(item));
