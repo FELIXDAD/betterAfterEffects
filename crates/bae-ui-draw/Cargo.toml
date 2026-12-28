@@ -16,6 +16,7 @@ bae-gpu.workspace = true
 bae-interop-ai = { workspace = true, features = ["render"] }
 bae-model.workspace = true
 bae-platform.workspace = true
+bae-prefs.workspace = true
 bae-render.workspace = true
 bae-text.workspace = true
 bae-ui.workspace = true

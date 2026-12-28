@@ -467,6 +467,7 @@ impl Canvas {
         if !self.shapes.is_busy()
             && let Some(by) = nudge(ui, cx)
         {
+            let by = by.map(|v| v * state.prefs.nudge);
             let selection = state.selection(cx.stage);
             if direct {
                 self.direct.nudge(cx, by);
@@ -493,6 +494,7 @@ impl Canvas {
         // Two clicks on something else: that is worked on alone; beside all of it no more.
         if free
             && tool == Tool::Selection
+            && state.prefs.double_click
             && bae_ui::clicks::double_clicked(response)
             && let Some(at) = response.interact_pointer_pos()
         {
@@ -764,7 +766,7 @@ fn tiles_of(cx: &PanelContext<'_>) -> Option<Tiles> {
     tiles.map_err(|e| tracing::warn!("canvas: {e}")).ok()
 }
 
-/// The arrow keys: a point, with Shift ten.
+/// The arrow keys: one step, with Shift ten.
 fn nudge(ui: &Ui, cx: &PanelContext<'_>) -> Option<[f64; 2]> {
     let ways = [
         (egui::Key::ArrowLeft, [-1.0, 0.0]),
@@ -931,10 +933,17 @@ impl Panel for Canvas {
                 let selection = state.selection(cx.stage);
                 let p = ui.painter().with_clip_rect(self.area);
                 if state.viewing.grid && !state.viewing.trim {
-                    viewing::paint_grid(&p, screen, viewing::zero(cx.stage, &drawing));
+                    viewing::paint_grid(
+                        &p,
+                        screen,
+                        viewing::zero(cx.stage, &drawing),
+                        &state.prefs,
+                    );
                 }
                 if !in_symbol && !state.viewing.trim {
-                    state.lines.paint(&p, screen, &selection);
+                    state
+                        .lines
+                        .paint(&p, screen, &selection, state.prefs.guides());
                     (self.pulled).frame(ui, cx, self.area, screen, &mut state);
                 }
             }

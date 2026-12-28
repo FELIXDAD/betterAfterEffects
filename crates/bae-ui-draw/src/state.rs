@@ -124,6 +124,10 @@ pub struct DrawState {
     pub finding: crate::find::Finding,
     /// The canvas is to show this one in its middle.
     pub go_to: Option<PrimPath>,
+    /// Edit ▸ Preferences.
+    pub prefs: crate::prefs::Prefs,
+    /// The page of its dialog a line of the menu asked for, and how often it was opened.
+    pub page: (usize, usize),
     /// The style of the warp a line of the menu asked for.
     pub warp: Option<&'static str>,
     /// The effect a dialog is asked for, and whether it is open with it.
@@ -245,6 +249,8 @@ impl Default for DrawState {
             go_to: None,
             edited: None,
             warp: None,
+            prefs: Default::default(),
+            page: (0, 0),
             stroke_in_front: false,
             recent: Vec::new(),
             swatches: Vec::new(),
@@ -581,6 +587,8 @@ impl DrawState {
             guides: self.guides,
             viewing: self.viewing,
             guide_lines: self.guide_lines,
+            prefs: std::mem::take(&mut self.prefs),
+            page: self.page,
             reference: self.reference,
             paint: std::mem::take(&mut self.paint),
             text_style: self.text_style.clone(),

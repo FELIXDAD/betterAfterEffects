@@ -15,6 +15,13 @@ const NEW_DOCUMENT: &str = "ai.new_document";
 pub struct DrawPart;
 
 impl ShellPart for DrawPart {
+    fn started(&self, app: &bae_app::App) {
+        if let Some(state) = app.resource::<crate::state::SharedDraw>() {
+            let store = app.resource::<std::sync::Arc<bae_prefs::PrefsStore>>();
+            crate::prefs::begin(store, &mut state.lock());
+        }
+    }
+
     fn in_window(&self, app: &mut bae_app::App) {
         if let Some(state) = app.resource::<crate::state::SharedDraw>() {
             state.lock().outside = bae_ui_artwork::Clipboard::system();

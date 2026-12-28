@@ -31,6 +31,7 @@ mod objects;
 mod open;
 mod paint;
 mod pattern_options;
+mod prefs;
 mod previews;
 mod recolor;
 mod repeats;
@@ -254,6 +255,7 @@ impl ActionHandler for Views {
                 tools::CHOOSE,
                 tool_options::RUN,
                 paint::PAINT,
+                prefs::SET,
             ]);
         all.map(str::to_owned).collect()
     }
@@ -287,6 +289,8 @@ impl ActionHandler for Views {
             || tool_options::act(&action.id, &action.params, cx)
         {
             // (Done.)
+        } else if action.id == prefs::SET {
+            prefs::set(cx, &action.params);
         } else if action.id == paint::PAINT {
             let id = action.params.get("id").and_then(|id| id.as_str());
             paint::act(cx, id.unwrap_or_default());

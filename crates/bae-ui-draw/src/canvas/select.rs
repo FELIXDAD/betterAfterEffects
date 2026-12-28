@@ -195,7 +195,7 @@ impl Dragged {
             self.last = Some(does);
             return;
         }
-        let mut command = does.clone();
+        let mut command = state.prefs.with(does.clone());
         command["objects"] = json!(objects);
         if copies {
             self.names.truncate(objects.len());
@@ -293,7 +293,12 @@ impl Select {
                     false => self.press(cx.stage, state, screen, units, at, more),
                     true => Doing::Pressed {
                         from: point,
-                        hit: pick::leaf(units, cx.stage, point, REACH / screen.zoom),
+                        hit: pick::leaf(
+                            units,
+                            cx.stage,
+                            point,
+                            state.prefs.tolerance / screen.zoom,
+                        ),
                         more,
                         inside,
                     },
@@ -342,7 +347,12 @@ impl Select {
                         Doing::Moving {
                             from,
                             area: frame.map(|f| f.to.transform_rect_bbox(f.area)),
-                            grabbed: grabbed(cx.stage, &goes, from, REACH / screen.zoom),
+                            grabbed: grabbed(
+                                cx.stage,
+                                &goes,
+                                from,
+                                state.prefs.tolerance / screen.zoom,
+                            ),
                         }
                     }
                 };
@@ -465,12 +475,15 @@ impl Select {
         }
         let guide = match state.guide_lines.locked {
             true => None,
-            false => state.lines.hit(stage, from, REACH / screen.zoom),
+            false => state
+                .lines
+                .hit(stage, from, state.prefs.tolerance / screen.zoom),
         };
         Doing::Pressed {
             from,
             // (Guides are over everything.)
-            hit: guide.or_else(|| pick::at(units, stage, from, REACH / screen.zoom)),
+            hit: guide
+                .or_else(|| pick::at(units, stage, from, state.prefs.tolerance / screen.zoom)),
             more,
             inside: false,
         }

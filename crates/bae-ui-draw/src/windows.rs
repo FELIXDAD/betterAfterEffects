@@ -171,6 +171,7 @@ impl DialogSide for Dialogs {
         let known = TRANSFORMS.iter().chain(documents::COMMANDS);
         let known = known.chain(swatches::COMMANDS);
         let known = known.chain(crate::texts::COMMANDS);
+        let known = known.chain([&crate::prefs::SET]);
         let known = known.chain([
             &crate::symbols::RUN,
             &crate::brushes::RUN,
@@ -193,12 +194,13 @@ impl DialogSide for Dialogs {
             && !crate::screens::is_missing(window.id, control.id)
             && !crate::find::is_missing(window.id, control.id)
             && !crate::texts::is_missing(window.id, control.id)
+            && !crate::prefs::is_missing(window.id, control.id)
             && !crate::tool_options::is_missing(window, control.id)
             && !LATER.contains(&(window.id, control.id))
     }
 
     fn shows(&self, does: &Invocation) -> bool {
-        does.id != crate::tool_options::RUN
+        ![crate::tool_options::RUN, crate::prefs::SET].contains(&does.id.as_str())
     }
 
     fn has_choice(&self, window: &Window, control: &Part, choice: &str) -> bool {
@@ -219,6 +221,7 @@ impl DialogSide for Dialogs {
         crate::screens::opens(cx, window, values);
         crate::find::opens(cx, window, values);
         crate::texts::opens(cx, window, values);
+        crate::prefs::opens(cx, window, values);
         crate::blends::opens(cx, window, values);
         crate::repeats::opens(cx, window, values);
         crate::envelopes::opens(cx, window, values);
@@ -231,12 +234,14 @@ impl DialogSide for Dialogs {
         crate::screens::takes(button.id)
             || crate::find::takes(button.id)
             || crate::recolor::takes(button.id)
+            || crate::prefs::takes(button.id)
     }
 
     fn press(&self, cx: &mut PanelContext<'_>, button: &Part, values: &mut Values) {
         crate::screens::press(cx, button.id, values);
         crate::find::press(cx, button.id, values);
         crate::recolor::press(cx, button.id);
+        crate::prefs::press(button.id, values);
     }
 
     fn closed(&self, cx: &mut PanelContext<'_>, window: &Window, values: &Values) {
@@ -306,6 +311,9 @@ impl DialogSide for Dialogs {
         }
         if command == crate::tool_options::RUN {
             return crate::tool_options::runs(window.id, values);
+        }
+        if command == crate::prefs::SET {
+            return crate::prefs::runs(values);
         }
         if command == crate::screens::RUN {
             return crate::screens::runs(cx, window.id, &values);
@@ -418,6 +426,7 @@ impl bae_ui::ActionHandler for Opens {
         let mut state = shared.lock();
         state.about = about;
         state.warp = line.and_then(crate::effects::warp_of);
+        state.page.0 = line.and_then(crate::prefs::page_of).unwrap_or(0);
         drop(state);
         self.0.open(&action.id)
     }
@@ -555,6 +564,11 @@ pub fn register(app: &mut AppBuilder) {
                 item.params = json!({ "line": id });
             }
             return item.and_when(|cx| crate::objects::has_selection(cx.stage, cx.resources));
+        }
+        if crate::prefs::page_of(id).is_some() {
+            let mut item = item;
+            item.params = json!({ "line": id });
+            return item;
         }
         let needs = crate::objects::all_items().any(|i| i.id == id && i.needs);
         let copies = [crate::clip::CUT, crate::clip::COPY].contains(&item.action.as_str());

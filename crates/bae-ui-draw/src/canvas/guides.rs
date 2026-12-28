@@ -14,8 +14,6 @@ use egui::{Modifiers, Painter, Pos2};
 use crate::i18n::tr;
 use crate::state::DrawState;
 
-/// Points of the screen from which on something is held (Illustrator's first Snapping Tolerance).
-const NEAR: f64 = 4.0;
 /// Of more pieces than this only the edges are looked at, as they are seen: with their strokes, and
 /// not their anchors. (To begin a drag is to take no longer than a frame.)
 const MOST: usize = 2000;
@@ -44,6 +42,13 @@ pub struct Guides {
     /// Where the grid begins, while it holds; and whether whole points do.
     grid: Option<[f64; 2]>,
     pixels: bool,
+    /// From one of its lines to the next.
+    part: f64,
+    /// Points of the screen from which on something is held.
+    near: f64,
+    /// What holds has no name, or nobody says how far something goes.
+    no_names: bool,
+    silent: bool,
 }
 
 impl Guides {
@@ -59,6 +64,11 @@ impl Guides {
     ) {
         self.end();
         let on = state.guides;
+        let prefs = &state.prefs;
+        self.part = prefs.grid_every / prefs.grid_parts.round().max(1.0);
+        self.near = prefs.snapping;
+        (self.no_names, self.silent) = (!prefs.anchor_labels, !prefs.measurements);
+        let edges = on.lines && prefs.alignment;
         // (Smart guides do nothing then, as in Illustrator.)
         self.pixels = on.pixels;
         if on.grid {
@@ -70,9 +80,7 @@ impl Guides {
             return;
         }
         let mut targets = Targets::default();
-        if on.lines
-            && let Some(drawing) = state.drawing(stage)
-        {
+        if edges && let Some(drawing) = state.drawing(stage) {
             for board in query::artboards(stage, &drawing) {
                 if let Some(board) = query::artboard_info(stage, &board) {
                     let [x, y] = board.origin;
@@ -81,14 +89,12 @@ impl Guides {
                 }
             }
         }
-        if on.lines && goes.len() <= MOST {
+        if edges && goes.len() <= MOST {
             for path in goes {
                 let is = place::bounds_with(stage, path, place::in_drawing(stage, path));
                 is.into_iter().for_each(|is| self.own.add(is));
             }
-        } else if on.lines
-            && let Some(frame) = state.frame(stage)
-        {
+        } else if edges && let Some(frame) = state.frame(stage) {
             self.own.add(frame.to.transform_rect_bbox(frame.area));
         }
         self.own.sort();
@@ -110,7 +116,7 @@ impl Guides {
                 continue;
             }
             if !few {
-                if on.lines {
+                if edges {
                     targets.add(units.list()[unit as usize].bounds);
                 }
                 continue;
@@ -118,9 +124,7 @@ impl Guides {
             let to = place::in_drawing(stage, path);
             // (Without the strokes, as Illustrator does.)
             let is = place::bounds_with(stage, path, to);
-            if on.lines
-                && let Some(is) = is.filter(|r| r.is_finite())
-            {
+            if edges && let Some(is) = is.filter(|r| r.is_finite()) {
                 targets.add(is);
             }
             if on.points {
@@ -158,7 +162,7 @@ impl Guides {
                 return 0.0;
             }
             if let Some(zero) = self.grid {
-                let to = |v: f64| super::viewing::nearest(v, zero[k]) - v;
+                let to = |v: f64| super::viewing::nearest(v, zero[k], self.part) - v;
                 let [a, b] = sides[k].map(to);
                 let least = if b.abs() < a.abs() { b } else { a };
                 if least.abs() <= near {
@@ -193,7 +197,7 @@ impl Guides {
         if keys.command {
             return Vec2::ZERO;
         }
-        let near = NEAR / screen.zoom;
+        let near = self.near / screen.zoom;
         let Some(targets) = self.targets.as_ref() else {
             return match self.is_regular() {
                 true => self.to_grid(area, near, free),
@@ -219,7 +223,7 @@ impl Guides {
     /// Where a point goes that is drawn or dragged to `at`.
     pub fn hold_point(&mut self, at: Point, screen: Screen, free: [bool; 2]) -> Point {
         self.held = Held::default();
-        let near = NEAR / screen.zoom;
+        let near = self.near / screen.zoom;
         let point = Rect::from_points(at, at);
         let Some(targets) = &self.targets else {
             return match self.is_regular() {
@@ -235,7 +239,7 @@ impl Guides {
     }
 
     pub fn tell(&mut self, told: String) {
-        if self.targets.is_some() {
+        if self.targets.is_some() && !self.silent {
             self.told = told;
         }
     }
@@ -245,6 +249,7 @@ impl Guides {
             return;
         }
         let name = |kind| match kind {
+            _ if self.no_names => String::new(),
             Kind::Anchor => tr("anchor").to_owned(),
             Kind::Center => tr("center").to_owned(),
         };

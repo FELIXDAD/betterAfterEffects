@@ -129,6 +129,8 @@ pub struct Shapes {
     from: Option<Point>,
     guides: Guides,
     kept: Kept,
+    /// The radius of the preferences that `kept` began with.
+    begun: f64,
 }
 
 impl Default for Shapes {
@@ -142,6 +144,7 @@ impl Default for Shapes {
                 points: 5,
                 radius: 12.0,
             },
+            begun: 12.0,
         }
     }
 }
@@ -347,6 +350,10 @@ impl Shapes {
     ) {
         if response.hovered() {
             ui.ctx().set_cursor_icon(CursorIcon::Crosshair);
+        }
+        if self.begun != state.prefs.corner_radius {
+            self.begun = state.prefs.corner_radius;
+            self.kept.radius = self.begun;
         }
         let (pressed, down, at, by, keys) = ui.input(|i| {
             let p = &i.pointer;

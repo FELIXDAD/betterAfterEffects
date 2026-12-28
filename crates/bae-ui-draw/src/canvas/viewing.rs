@@ -4,7 +4,7 @@
 // Covers in part: `ai:menu/edge`, `ai:menu/AI Bounding Box Toggle`, `ai:menu/TransparencyGrid Menu Item`, `ai:menu/Gradient Feedback`: not compared with Illustrator in a window yet
 // Covers in part: `ai:menu/artboard`: all of the canvas is white then, not compared with Illustrator in a window yet
 // Covers in part: `ai:menu/#396`: not compared with Illustrator in a window yet
-// Covers in part: `ai:menu/showgrid`, `ai:menu/snapgrid`: every 72 points with 8 parts, as Illustrator begins; its colors and distances cannot be set yet
+// Covers in part: `ai:menu/showgrid`, `ai:menu/snapgrid`: not compared with Illustrator in a window yet
 // Covers in part: `ai:menu/#353`: what is drawn, dragged and scaled, not compared with Illustrator in a window yet
 
 use bae_draw::query;
@@ -14,11 +14,9 @@ use bae_vector::kurbo::Point;
 use egui::{Color32, Painter, Rect, Stroke, TextureHandle, TextureOptions, pos2};
 
 use super::ids;
+use crate::prefs::Prefs;
 use crate::state::DrawState;
 
-/// Points between two lines of the grid, and how many parts these have (Illustrator's first).
-pub const GRID: f64 = 72.0;
-pub const PARTS: f64 = 8.0;
 /// Points of the screen lines are apart at least: closer ones are not seen.
 const APART: f64 = 4.0;
 /// Points of the screen a square of the checkerboard is wide.
@@ -76,22 +74,24 @@ pub fn zero(stage: &Stage, drawing: &PrimPath) -> [f64; 2] {
 }
 
 /// The lines of the grid on the canvas.
-pub fn paint_grid(p: &Painter, screen: Screen, zero: [f64; 2]) {
+pub fn paint_grid(p: &Painter, screen: Screen, zero: [f64; 2], prefs: &Prefs) {
     let area = p.clip_rect();
     let (from, to) = (screen.point_at(area.min), screen.point_at(area.max));
-    let part = GRID / PARTS;
+    let (whole, parts) = (prefs.grid_every, prefs.grid_parts.round().max(1.0));
+    let part = whole / parts;
     let fine = part * screen.zoom >= APART;
-    let every = if fine { part } else { GRID };
+    let every = if fine { part } else { whole };
     if every * screen.zoom < APART {
         return;
     }
-    let [strong, weak] = [150, 70].map(|a| Color32::from_rgba_unmultiplied(0xa0, 0xa0, 0xa0, a));
+    let [r, g, b] = prefs.grid_color;
+    let [strong, weak] = [150, 70].map(|a| Color32::from_rgba_unmultiplied(r, g, b, a));
     let snap = |v: f32| p.round_to_pixel_center(v);
     for (k, [from, to]) in [[from.x, to.x], [from.y, to.y]].into_iter().enumerate() {
         let first = ((from - zero[k]) / every).ceil() as i64;
         let last = ((to - zero[k]) / every).floor() as i64;
         for i in first..=last {
-            let whole = !fine || i.rem_euclid(PARTS as i64) == 0;
+            let whole = !fine || i.rem_euclid(parts as i64) == 0;
             let line = Stroke::new(1.0, if whole { strong } else { weak });
             let at = zero[k] + i as f64 * every;
             let at = screen.place_of(match k {
@@ -142,9 +142,8 @@ pub fn beside(area: Rect, pages: &[Rect]) -> Vec<Rect> {
     out
 }
 
-/// The nearest line of the grid to `v`, along `x` (0) or `y` (1).
-pub fn nearest(v: f64, zero: f64) -> f64 {
-    let part = GRID / PARTS;
+/// The nearest line of the grid to `v`, along `x` (0) or `y` (1); `part`: from one to the next.
+pub fn nearest(v: f64, zero: f64, part: f64) -> f64 {
     zero + ((v - zero) / part).round() * part
 }
 
@@ -194,8 +193,8 @@ mod tests {
         }
         assert_eq!(state.viewing, Viewing::default());
         assert!(!act(&mut state, ids::ZOOM_IN));
-        assert_eq!(nearest(13.0, 0.0), 9.0);
-        assert_eq!(nearest(14.0, 1.0), 10.0);
+        assert_eq!(nearest(13.0, 0.0, 9.0), 9.0);
+        assert_eq!(nearest(14.0, 1.0, 9.0), 10.0);
     }
 
     #[test]

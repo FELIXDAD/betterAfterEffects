@@ -523,7 +523,7 @@ fn used_now(state: &mut DrawState, font: &str) {
     let catalog = fonts::catalog();
     let family = catalog.and_then(|c| Some(c.families[c.lookup(font)?.0].name.clone()));
     if let Some(family) = family {
-        crate::type_panels::used_now(&mut state.recent_fonts, family);
+        crate::type_panels::used_now(state, family);
     }
 }
 

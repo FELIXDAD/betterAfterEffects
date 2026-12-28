@@ -44,8 +44,6 @@ pub enum Mode {
     Lasso,
 }
 
-/// How near something is hit (3 and 4 pixels of a screen at 150 % are, 5 are not: AI-DIRECT-017).
-const REACH: f64 = 3.0;
 /// Points the pointer goes before it drags.
 const FAR: f32 = 3.0;
 /// The anchors of more paths than this are not drawn.
@@ -613,7 +611,7 @@ impl Direct {
             Doing::Circling(_) => self.doing = Doing::Nothing,
             Doing::Nothing => {
                 if pressed && response.contains_pointer() {
-                    let hit = self.hit(cx.stage, units, to, REACH / screen.zoom);
+                    let hit = self.hit(cx.stage, units, to, state.prefs.tolerance / screen.zoom);
                     self.doing = Doing::Pressed {
                         from: to,
                         hit,
@@ -638,7 +636,10 @@ impl Direct {
                     }
                     self.doing = Doing::Nothing;
                 } else if (screen.place_of(from) - at).length() > FAR && self.can_drag(&hit) {
-                    let area = (seen(response.rect, screen), REACH / screen.zoom);
+                    let area = (
+                        seen(response.rect, screen),
+                        state.prefs.tolerance / screen.zoom,
+                    );
                     self.begin(cx.stage, units, state, from, hit, more, area);
                 }
             }
@@ -885,7 +886,7 @@ impl Direct {
         zoom: f64,
     ) -> Option<Mode> {
         self.follow(stage, state);
-        let hit = self.hit(stage, units, at, REACH / zoom);
+        let hit = self.hit(stage, units, at, state.prefs.tolerance / zoom);
         let path = hit.path()?;
         if !self.picked.iter().any(|p| p.path == *path) {
             return None;

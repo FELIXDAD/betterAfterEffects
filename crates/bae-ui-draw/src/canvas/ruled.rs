@@ -117,13 +117,13 @@ impl Lines {
         self.all.iter().find(near).map(|line| line.path.clone())
     }
 
-    pub fn paint(&self, p: &Painter, screen: Screen, selection: &[PrimPath]) {
+    pub fn paint(&self, p: &Painter, screen: Screen, selection: &[PrimPath], color: Color32) {
         for line in self.all.iter() {
             let selected = selection.contains(&line.path);
             let color = if selected {
                 Color32::from_rgb(79, 128, 255)
             } else {
-                CYAN
+                color
             };
             super::select::draw_outline(p, &line.outline, screen, Stroke::new(1.0, color));
         }

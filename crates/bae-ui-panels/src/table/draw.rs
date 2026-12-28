@@ -218,8 +218,13 @@ impl Draw<'_, '_> {
             }
             // (With a width they are a list at the left: Preferences.)
             Kind::Tabs if part.wide > 0.0 => {
-                let key = ui.id().with("tab");
-                let mut at: usize = ui.data(|d| d.get_temp(key)).unwrap_or_default();
+                // (Which one it begins with; another number is another begin.)
+                let begin = match self.side.is(self.cx, part) {
+                    Is::Now(Value::Number(begin)) => begin as usize,
+                    _ => 0,
+                };
+                let key = ui.id().with(("tab", begin));
+                let mut at: usize = ui.data(|d| d.get_temp(key)).unwrap_or(begin % super::PAGES);
                 ui.horizontal_top(|ui| {
                     let column = egui::Layout::top_down_justified(egui::Align::Min);
                     ui.allocate_ui_with_layout(vec2(part.wide, 0.0), column, |ui| {

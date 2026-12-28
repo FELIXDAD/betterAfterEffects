@@ -287,6 +287,16 @@ impl Preferences {
         }
     }
 
+    /// What the workspace `craft` keeps here of its own: its dialog says what each means.
+    pub fn of_craft(&self, craft: &str) -> Option<&Map<String, Value>> {
+        self.extra.get(&format!("craft:{craft}"))?.as_object()
+    }
+
+    pub fn set_of_craft(&mut self, craft: &str, values: Map<String, Value>) {
+        let key = format!("craft:{craft}");
+        self.extra.insert(key, Value::Object(values));
+    }
+
     /// Skins the user made (Appearance ▸ Skin), by id (`custom-<n>`): each
     /// the skin as a JSON object (bae-ui reads and writes it).
     pub fn custom_skins(&self) -> impl Iterator<Item = (&str, &Value)> {

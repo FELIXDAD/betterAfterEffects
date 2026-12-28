@@ -223,6 +223,9 @@ pub struct When {
     pub not: bool,
 }
 
+/// Tabs at the left begin with the one that their value is modulo this: more than a window has.
+pub const PAGES: usize = 100;
+
 /// What a control shows and gives. A choice is the text of its option's id.
 #[derive(Clone, Debug, PartialEq)]
 pub enum Value {
