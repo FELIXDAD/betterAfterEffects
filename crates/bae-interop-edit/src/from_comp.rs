@@ -10,7 +10,7 @@ mod edit;
 
 use std::collections::HashMap;
 
-pub use edit::from_sequence;
+pub use edit::{from_sequence, sources};
 
 use bae_model::asset::AssetFile;
 use bae_model::schema;

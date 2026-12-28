@@ -23,6 +23,10 @@ use bae_ui::{PanelContext, tr};
 use bae_ui_panels::table::{Is, Part, Side, Step, Value, Values, Window};
 use egui::Ui;
 
+mod exchange;
+
+pub(crate) use exchange::{EDL_WINDOW, EXCHANGE, MARKERS_WINDOW, ZH as OTHERS_ZH, run as exchange};
+
 use crate::captions;
 use crate::monitor::Kit;
 use crate::session::{EditSession, SharedEdit};
@@ -321,9 +325,16 @@ pub(crate) struct Exports {
     running: Arc<Mutex<Option<Running>>>,
 }
 
-/// All a thread needs.
-struct Order {
+/// What films are made with, on another thread.
+struct Maker {
     read: Box<dyn FnOnce() -> bae_model::Result<Stage> + Send>,
+    gpu: Option<Arc<GpuContext>>,
+    kit: Kit,
+    project: Option<PathBuf>,
+}
+
+/// A film of the project.
+struct Film {
     gpu: Arc<GpuContext>,
     kit: Kit,
     project: Option<PathBuf>,
@@ -332,14 +343,14 @@ struct Order {
     file: PathBuf,
 }
 
-impl Order {
+impl Film {
     /// Under another name first: what has the file's name is whole.
-    fn run(self, stop: &Arc<AtomicBool>, done: &AtomicUsize) -> End {
+    fn run(self, stage: &mut Stage, stop: &Arc<AtomicBool>, done: &AtomicUsize) -> End {
         let ext = self.wish.format.extension();
         let name = self.file.file_stem().unwrap_or_default().to_string_lossy();
         let part = self.file.with_file_name(format!(".{name}.part.{ext}"));
         let file = self.file.clone();
-        let written = self.write(&part, stop, done);
+        let written = self.write(stage, &part, stop, done);
         let whole = matches!(&written, Ok((report, _)) if !report.stopped);
         if !whole || stop.load(Ordering::Acquire) {
             _ = std::fs::remove_file(&part);
@@ -368,17 +379,17 @@ impl Order {
 
     fn write(
         self,
+        stage: &mut Stage,
         part: &Path,
         stop: &Arc<AtomicBool>,
         done: &AtomicUsize,
     ) -> Result<(ExportReport, Vec<(String, String)>), String> {
-        let mut stage = (self.read)().map_err(|e| e.to_string())?;
         let said = match self.wish.captions {
-            Captions::Sidecar => sidecars(&stage, &self.of),
+            Captions::Sidecar => sidecars(stage, &self.of),
             _ => Vec::new(),
         };
         if self.wish.captions != Captions::Burn && self.of.says {
-            bae_edit::captions::hide(&mut stage).map_err(|e| e.to_string())?;
+            bae_edit::captions::hide(stage).map_err(|e| e.to_string())?;
         }
         let config = RendererConfig {
             batch: true,
@@ -400,7 +411,7 @@ impl Order {
         let times = self.wish.times(&self.of);
         let settings = self.wish.settings(&self.of, part);
         let job = ExportJob {
-            stage: &stage,
+            stage,
             comp: &self.of.path,
             times: &times,
             rate: self.wish.rate,
@@ -483,20 +494,44 @@ impl Exports {
         self.running.lock().unwrap_or_else(PoisonError::into_inner)
     }
 
+    fn maker(&self, cx: &PanelContext<'_>) -> Maker {
+        Maker {
+            read: cx.stage.snapshot_reader(),
+            gpu: cx.resources.get::<Arc<GpuContext>>().cloned(),
+            kit: self.kit.clone(),
+            project: cx.resources.get::<ProjectFile>().and_then(|p| p.get()),
+        }
+    }
+
     fn start(&self, cx: &mut PanelContext<'_>, of: Of, wish: Wish, file: PathBuf) {
-        let Some(gpu) = cx.resources.get::<Arc<GpuContext>>().cloned() else {
+        let maker = self.maker(cx);
+        let Some(gpu) = maker.gpu else {
             return cx.notice("There is no graphics card to export with.");
         };
         let frames = wish.times(&of).len();
-        let order = Order {
-            read: cx.stage.snapshot_reader(),
+        let film = Film {
             gpu,
-            kit: self.kit.clone(),
-            project: cx.resources.get::<ProjectFile>().and_then(|p| p.get()),
+            kit: maker.kit,
+            project: maker.project,
             of,
             wish,
             file: file.clone(),
         };
+        let read = maker.read;
+        self.work(cx, file, frames, move |stop, done| match read() {
+            Ok(mut stage) => film.run(&mut stage, stop, done),
+            Err(why) => End::Failed(why.to_string()),
+        });
+    }
+
+    /// Does `work` on another thread while the window says how far it is.
+    fn work(
+        &self,
+        cx: &mut PanelContext<'_>,
+        file: PathBuf,
+        frames: usize,
+        work: impl FnOnce(&Arc<AtomicBool>, &AtomicUsize) -> End + Send + 'static,
+    ) {
         let running = Running {
             file,
             frames,
@@ -510,15 +545,15 @@ impl Exports {
             running.stop.clone(),
             running.end.clone(),
         );
-        let work = move || {
+        let all = move || {
             // (Whatever goes wrong in there: the window says so, and does not wait for ever.)
-            let run = std::panic::AssertUnwindSafe(|| order.run(&stop, &done));
+            let run = std::panic::AssertUnwindSafe(|| work(&stop, &done));
             let how = std::panic::catch_unwind(run)
                 .unwrap_or_else(|_| End::Failed(tr("The exporter stopped working.").to_owned()));
             *end.lock().unwrap_or_else(PoisonError::into_inner) = Some(how);
         };
         let thread = std::thread::Builder::new().name("export".into());
-        match thread.spawn(work) {
+        match thread.spawn(all) {
             Ok(_) => *self.running() = Some(running),
             Err(why) => cx.notice(why.to_string()),
         }
@@ -1226,8 +1261,7 @@ mod tests {
                 range: TimeRange::new(Time::ZERO, Time::ONE_SECOND),
                 says: false,
             };
-            Order {
-                read: stage.snapshot_reader(),
+            Film {
                 gpu: gpu.clone(),
                 kit: kit.clone(),
                 project: None,
@@ -1238,7 +1272,9 @@ mod tests {
         };
         let film = folder.join("cut.mp4");
         let (stop, done) = (Arc::new(AtomicBool::new(false)), AtomicUsize::new(0));
-        assert_eq!(order(&film).run(&stop, &done), End::Made(Vec::new()));
+        let copy = || stage.snapshot_reader()().unwrap();
+        let made = order(&film).run(&mut copy(), &stop, &done);
+        assert_eq!(made, End::Made(Vec::new()));
         assert_eq!(done.load(Ordering::Relaxed), 25);
         let known = bae_import::probe(
             std::slice::from_ref(&film),
@@ -1255,7 +1291,7 @@ mod tests {
         }
         stop.store(true, Ordering::Release);
         let other = folder.join("other.mp4");
-        assert_eq!(order(&other).run(&stop, &done), End::Stopped);
+        assert_eq!(order(&other).run(&mut copy(), &stop, &done), End::Stopped);
         let left = std::fs::read_dir(&folder).unwrap().count();
         assert_eq!(left, 2, "the tone and the film");
         std::fs::remove_dir_all(&folder).unwrap();

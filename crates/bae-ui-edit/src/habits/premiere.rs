@@ -138,6 +138,7 @@ pub static PREMIERE: Habits = Habits {
         ("edit.to_comp", "Replace With BAE Composition"),
         ("edit.open_original", "Edit Original"),
         ("edit.duplicate", "Duplicate"),
+        ("edit.exchange", "Final Cut Pro XML..."),
         ("edit.make_subclip", "Make Subclip..."),
         ("edit.edit_subclip", "Edit Subclip..."),
         ("edit.sequence_from_clip", "Sequence From Clip"),
@@ -182,6 +183,9 @@ pub static PREMIERE: Habits = Habits {
     // Covers in part: `pr:menu/graphics-and-titles.new-layer.text`, `pr:menu/graphics-and-titles.new-layer.vertical-text`: typed in the Properties panel, not in the picture
     // Covers in part: `pr:menu/window.properties`, `pr:menu/window.lumetri-color`, `pr:menu/window.text`: not tried beside Premiere yet
     // Covers in part: `pr:menu/window.audio-track-mixer`, `pr:menu/window.audio-clip-mixer`: not tried beside Premiere yet
+    // Covers in part: `pr:menu/file.export.final-cut-pro-xml`, `pr:menu/file.export.opentimelineio`, `pr:menu/file.export.edl`, `pr:PR-XCH-001`, `pr:PR-XCH-002`, `pr:PR-XCH-004`: no effects and masks; not read by Premiere yet
+    // Covers in part: `pr:menu/file.export.selection-as-premiere-project`: the first sequence only, no transitions and effects; not read by Premiere yet
+    // Covers in part: `pr:menu/file.export.avid-log-exchange`, `pr:menu/file.export.markers`, `pr:PR-MRK-010`: not compared with a file of Premiere's
     // Covers in part: `pr:menu/edit.duplicate`: items of the project only, with the names After Effects gives copies
     // Covers in part: `pr:menu/edit.remove-unused`, `pr:menu/edit.consolidate-duplicates`, `pr:menu/file.new.sequence-from-clip`: not tried beside Premiere yet
     // Covers in part: `pr:menu/sequence.trim-edit`: no playing around the cut, no trimming on the pictures
@@ -221,6 +225,22 @@ pub static PREMIERE: Habits = Habits {
         ("edit_select_all", ("edit.select_all", "")),
         ("edit_edit_original", ("edit.open_original", "")),
         ("edit_duplicate", ("edit.duplicate", "")),
+        (
+            "file_export_final_cut_pro_xml",
+            ("edit.exchange", r#"{"as":"xml"}"#),
+        ),
+        (
+            "file_export_opentimelineio",
+            ("edit.exchange", r#"{"as":"otio"}"#),
+        ),
+        (
+            "file_export_selection_as_premiere_project",
+            ("edit.exchange", r#"{"as":"prproj"}"#),
+        ),
+        (
+            "file_export_avid_log_exchange",
+            ("edit.exchange", r#"{"as":"ale"}"#),
+        ),
         ("clip_make_subclip", ("edit.make_subclip", "")),
         ("clip_edit_subclip", ("edit.edit_subclip", "")),
         (
@@ -557,6 +577,12 @@ pub static PREMIERE: Habits = Habits {
             ("edit.clean", r#"{"what":"same"}"#),
             "Consolidate Duplicates",
         ),
+        (("edit.exchange", r#"{"as":"otio"}"#), "OpenTimelineIO..."),
+        (
+            ("edit.exchange", r#"{"as":"prproj"}"#),
+            "Selection as Premiere Project...",
+        ),
+        (("edit.exchange", r#"{"as":"ale"}"#), "Avid Log Exchange..."),
         (("edit.volume", r#"{"by":1}"#), "Increase Clip Volume"),
         (("edit.volume", r#"{"by":-1}"#), "Decrease Clip Volume"),
         (("edit.volume", r#"{"by":6}"#), "Increase Clip Volume Many"),
@@ -1658,6 +1684,13 @@ const ZH: &[(&str, &str)] = &[
     ("Remove Unused", "移除未使用资源"),
     ("Consolidate Duplicates", "合并重复项"),
     ("Make Subclip...", "制作子剪辑..."),
+    ("Final Cut Pro XML...", "Final Cut Pro XML..."),
+    ("OpenTimelineIO...", "OpenTimelineIO..."),
+    ("Avid Log Exchange...", "Avid Log Exchange..."),
+    (
+        "Selection as Premiere Project...",
+        "将选择项导出为 Premiere 项目...",
+    ),
     ("Edit Subclip...", "编辑子剪辑..."),
     (".Subclip", ".子剪辑"),
     ("End: {}", "结束: {}"),

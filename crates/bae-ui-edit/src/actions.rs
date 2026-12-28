@@ -15,6 +15,7 @@ use serde_json::{Value, json};
 use crate::captions;
 use crate::dialogs;
 use crate::effects;
+use crate::export;
 use crate::habits::Habits;
 use crate::markers;
 use crate::monitor::cut_of;
@@ -192,6 +193,11 @@ pub(crate) fn run(shared: &SharedEdit, action: &Invocation, cx: &mut PanelContex
     if let subclips::MAKE | subclips::EDIT = action.id.as_str() {
         session.sync(cx.stage);
         subclips::run(&mut session, cx, &action.id);
+        return true;
+    }
+    if action.id == export::EXCHANGE {
+        drop(session);
+        export::exchange(shared, cx, &action.params);
         return true;
     }
     if action.id == captions::CAPTION {

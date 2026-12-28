@@ -13,25 +13,38 @@ use crate::xmeml::transitions;
 const FILE: &str = "AX";
 const BLACK: &str = "BL";
 
-/// The timeline's last sequence, its picture track `video` (from 0, the lowest).
-pub fn write(t: &Timeline, video: usize) -> String {
+/// What of a sequence, and what it is called there.
+#[derive(Clone, Debug, Default)]
+pub struct Options {
+    /// The picture track, from 0, the lowest.
+    pub video: usize,
+    /// Else the sequence's name.
+    pub title: Option<String>,
+    /// The timecode it begins at; else the sequence's.
+    pub start: Option<Time>,
+}
+
+/// The timeline's last sequence.
+pub fn write(t: &Timeline, how: &Options) -> String {
     let Some(s) = t.sequences.last() else {
         return String::new();
     };
     let mut w = Writer {
         t,
         s,
+        zero: how.start.unwrap_or(s.start_timecode),
         out: String::new(),
         events: 0,
     };
     let drop = skipped(s.frame_rate) > 0;
-    let title = s.name.replace(['\r', '\n'], " ");
+    let title = how.title.as_ref().unwrap_or(&s.name);
+    let title = title.replace(['\r', '\n'], " ");
     w.line(format_args!("TITLE: {title}"));
     let count = if drop { "DROP FRAME" } else { "NON-DROP FRAME" };
     w.line(format_args!("FCM: {count}"));
     w.line(format_args!(""));
     let sounds = s.audio.iter().take(2).zip(["AA", "NONE"]);
-    let tracks = s.video.get(video).map(|k| (k, "V")).into_iter();
+    let tracks = s.video.get(how.video).map(|k| (k, "V")).into_iter();
     for (track, channel) in tracks.chain(sounds) {
         if track.enabled {
             w.track(track, channel);
@@ -49,7 +62,8 @@ fn skipped(rate: FrameRate) -> i64 {
     }
 }
 
-fn timecode(rate: FrameRate, at: Time) -> String {
+/// Hours, minutes, seconds and frames, with the count of the rate.
+pub fn timecode(rate: FrameRate, at: Time) -> String {
     let base = (rate.as_f64().round() as i64).max(1);
     let skip = skipped(rate);
     let mut n = rate.time_to_frame(at).max(0);
@@ -69,6 +83,8 @@ fn timecode(rate: FrameRate, at: Time) -> String {
 struct Writer<'t> {
     t: &'t Timeline,
     s: &'t Sequence,
+    /// The timecode of its beginning.
+    zero: Time,
     out: String,
     events: usize,
 }
@@ -92,7 +108,7 @@ impl Writer<'_> {
     fn row(&mut self, r: &Row<'_>) {
         let rate = self.s.frame_rate;
         let of = |t: Time| timecode(rate, t);
-        let zero = self.s.start_timecode;
+        let zero = self.zero;
         self.line(format_args!(
             "{:03}  {:<8} {:<5} {:<8} {} {} {} {}",
             self.events,

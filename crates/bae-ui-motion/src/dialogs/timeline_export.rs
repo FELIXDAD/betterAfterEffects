@@ -7,10 +7,8 @@ use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex, mpsc};
 
-use bae_interop_edit::{
-    Abilities, Exported, OTIO, OTIO_CAN, PRPROJ, PRPROJ_CAN, XML, XML_CAN, from_comp, otio, prproj,
-    xmeml,
-};
+use bae_interop_edit::files::{self, Names};
+use bae_interop_edit::{Exported, OTIO, PRPROJ, XML, from_comp};
 use bae_model::PrimPath;
 use bae_model::asset::AssetFile;
 use bae_ui::dialog::{self, Outcome};
@@ -72,14 +70,7 @@ pub(crate) fn run(cx: &PanelContext<'_>, session: &SharedSession, params: &serde
     let Some(path) = target(cx, params, &info.name) else {
         return;
     };
-    let can = if has_extension(&path, OTIO) {
-        OTIO_CAN
-    } else if has_extension(&path, PRPROJ) {
-        PRPROJ_CAN
-    } else {
-        XML_CAN
-    };
-    match start(cx, &comp, path, can) {
+    match start(cx, &comp, path) {
         Ok(Some(running)) => {
             let dialog = ExportTimeline(Arc::new(Mutex::new(running)));
             super::open(cx.resources, super::Dialog::ExportTimeline(dialog));
@@ -87,11 +78,6 @@ pub(crate) fn run(cx: &PanelContext<'_>, session: &SharedSession, params: &serde
         Ok(None) => {}
         Err(e) => super::alert(cx, tr(TITLE), e),
     }
-}
-
-fn has_extension(path: &Path, ext: &str) -> bool {
-    path.extension()
-        .is_some_and(|e| e.eq_ignore_ascii_case(ext))
 }
 
 fn target(cx: &PanelContext<'_>, params: &serde_json::Value, name: &str) -> Option<PathBuf> {
@@ -120,13 +106,8 @@ fn target(cx: &PanelContext<'_>, params: &serde_json::Value, name: &str) -> Opti
     Some(path)
 }
 
-fn start(
-    cx: &PanelContext<'_>,
-    comp: &PrimPath,
-    path: PathBuf,
-    can: Abilities,
-) -> Result<Option<Running>, String> {
-    let Some(mut made) = from_comp(cx.stage, comp, can) else {
+fn start(cx: &PanelContext<'_>, comp: &PrimPath, path: PathBuf) -> Result<Option<Running>, String> {
+    let Some(mut made) = from_comp(cx.stage, comp, files::abilities(&path)) else {
         return Err(tr("The composition has nothing to export.").to_owned());
     };
     let notes = made
@@ -136,7 +117,7 @@ fn start(
         .flat_map(|s| s.notes.iter().map(move |n| (s, n)))
         .map(|(s, n)| format!("{} ▸ {}: {}", s.name, n.what, tr(n.detail)))
         .collect::<Vec<_>>();
-    let folder = media_folder(&path);
+    let folder = files::media_folder(&path);
     let mut names = Names::default();
     let copies = find_files(cx, &mut made, &folder, &mut names);
     if made.renders.is_empty() && copies.is_empty() {
@@ -144,7 +125,8 @@ fn start(
         said(cx, &notes);
         return Ok(None);
     }
-    name_files(&mut made, &folder, &mut names);
+    let movie = movie_format().extension();
+    files::name_renders(&mut made, &folder, &mut names, movie);
     let rendered: u64 = made.renders.iter().map(|r| size_of(r, cx.stage)).sum();
     let size = |c: &(PathBuf, PathBuf)| std::fs::metadata(&c.0).map_or(0, |m| m.len());
     room_for(&folder, rendered + copies.iter().map(size).sum::<u64>())?;
@@ -199,33 +181,11 @@ fn find_files(
     names: &mut Names,
 ) -> Vec<(PathBuf, PathBuf)> {
     let found = crate::footage_status::found(cx.resources);
-    let mut copies: Vec<(PathBuf, PathBuf)> = Vec::new();
-    for (i, item) in &made.footage {
-        let Some(view) = cx.stage.prim(item) else {
-            continue;
-        };
-        let Some(mut file) = found.file(&view) else {
-            continue;
-        };
+    files::found(made, folder, names, |item| {
+        let view = cx.stage.prim(item)?;
         let packed = AssetFile::from_prim(&view).is_some_and(|f| f.is_embedded());
-        if packed {
-            let copy = match copies.iter().find(|c| c.0 == file) {
-                Some((_, copy)) => copy.clone(),
-                None => {
-                    let part = |p: Option<&std::ffi::OsStr>| {
-                        p.unwrap_or_default().to_string_lossy().into_owned()
-                    };
-                    let name = names.own(&part(file.file_stem()), &part(file.extension()));
-                    let copy = folder.join(name);
-                    copies.push((file, copy.clone()));
-                    copy
-                }
-            };
-            file = copy;
-        }
-        made.timeline.sources[*i].path = Some(file.to_string_lossy().into_owned());
-    }
-    copies
+        Some((found.file(&view)?, packed))
+    })
 }
 
 fn frames(cx: &PanelContext<'_>, r: &bae_interop_edit::Render) -> usize {
@@ -238,75 +198,8 @@ fn frames(cx: &PanelContext<'_>, r: &bae_interop_edit::Render) -> usize {
     })
 }
 
-/// (`Main.xml Media`: the same comp in another format is rendered in other
-/// pieces.)
-fn media_folder(path: &Path) -> PathBuf {
-    let name = path.file_name().unwrap_or_default().to_string_lossy();
-    path.with_file_name(format!("{name} Media"))
-}
-
-/// The names in the folder with the renders. (Those that differ in nothing
-/// but capitals are the same file on a Mac and on Windows.)
-#[derive(Default)]
-struct Names(std::collections::HashSet<String>);
-
-impl Names {
-    /// `stem.ext`, with a number where that is there already.
-    fn own(&mut self, stem: &str, ext: &str) -> String {
-        let named = |n: usize| match n {
-            1 => format!("{stem}.{ext}"),
-            n => format!("{stem} ({n}).{ext}"),
-        };
-        let free = (1..).map(named).find(|n| self.0.insert(n.to_lowercase()));
-        free.expect("numbers do not end")
-    }
-}
-
-/// The files the renders get.
-fn name_files(made: &mut Exported, folder: &Path, names: &mut Names) {
-    for r in &made.renders {
-        let source = &mut made.timeline.sources[r.source];
-        let ext = if r.still {
-            "png"
-        } else {
-            movie_format().extension()
-        };
-        let clean = |c: char| {
-            if c.is_control() || r#"/\:*?"<>|"#.contains(c) {
-                '_'
-            } else {
-                c
-            }
-        };
-        let name: String = stem_of(&source.name).chars().map(clean).collect();
-        let file = names.own(name.trim(), ext);
-        source.path = Some(folder.join(&file).to_string_lossy().into_owned());
-        source.name = file;
-    }
-}
-
-/// A layer's name without the extension it has from its file.
-fn stem_of(name: &str) -> &str {
-    let is_extension = |e: &str| {
-        matches!(e.len(), 3 | 4)
-            && e.bytes().all(|b| b.is_ascii_alphanumeric())
-            && e.starts_with(|c: char| c.is_ascii_alphabetic())
-    };
-    match name.rsplit_once('.') {
-        Some((stem, e)) if is_extension(e) && !stem.is_empty() => stem,
-        _ => name,
-    }
-}
-
 fn write(path: &Path, made: &Exported) -> Result<(), String> {
-    let t = &made.timeline;
-    let file = if has_extension(path, OTIO) {
-        otio::write(t).into_bytes()
-    } else if has_extension(path, PRPROJ) {
-        prproj::write(t)
-    } else {
-        xmeml::write(t).into_bytes()
-    };
+    let file = files::bytes(path, &made.timeline);
     std::fs::write(path, file).map_err(|e| {
         tr("Could not write {path}: {error}")
             .replace("{path}", &path.display().to_string())
@@ -408,25 +301,3 @@ pub(crate) const ZH: &[(&str, &str)] = &[
     ),
     ("its audio levels: not in this format", "这种格式不能带音量"),
 ];
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn no_two_files_get_one_name() {
-        let mut names = Names::default();
-        let mut own = |stem: &str| names.own(stem, "mov");
-        assert_eq!(own("Shot"), "Shot.mov");
-        assert_eq!(own("SHOT"), "SHOT (2).mov");
-        assert_eq!(own("shot"), "shot (3).mov");
-        assert_eq!(own("Ärger"), "Ärger.mov");
-        assert_eq!(own("ÄRGER"), "ÄRGER (2).mov");
-        assert_eq!(stem_of("clip_a.mov"), "clip_a");
-        assert_eq!(stem_of("Title v1.2"), "Title v1.2");
-        assert_eq!(stem_of(".mov"), ".mov");
-        let folder = |file: &str| media_folder(Path::new(file));
-        assert_eq!(folder("/a/Main.xml"), Path::new("/a/Main.xml Media"));
-        assert_ne!(folder("/a/Main.xml"), folder("/a/Main.otio"));
-    }
-}

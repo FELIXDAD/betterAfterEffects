@@ -22,10 +22,12 @@
 //!
 //! No GPU, window or platform dependencies.
 
+pub mod ale;
 mod command;
 mod curve;
 mod decibels;
 pub mod edl;
+pub mod files;
 mod from_comp;
 mod items;
 mod linked;
@@ -41,7 +43,7 @@ pub use command::{
     ImportTimeline, ImportTimelineParams, Imported, open_into, plan, preview, read_once,
     register_commands,
 };
-pub use from_comp::{Abilities, Exported, Render, from_comp, from_sequence};
+pub use from_comp::{Abilities, Exported, Render, from_comp, from_sequence, sources};
 pub use items::AS_PREMIERE;
 pub use timeline::Timeline;
 pub use to_comp::{Choice, Make, to_comps};

@@ -99,6 +99,8 @@ impl AppModule for EditUiModule {
         };
         let exports = export::Exports::new(session.clone(), kit.clone());
         bae_ui::i18n::register(export::ZH);
+        bae_ui::i18n::register(export::OTHERS_ZH);
+        app.insert_resource(exports.clone());
         let own = habits.panels.iter().map(|(id, _)| *id).collect();
         windows::register(app, habits, &own, &session, &exports);
         let shown: Arc<dyn bae_ui::DialogHost> = Arc::new(exports);

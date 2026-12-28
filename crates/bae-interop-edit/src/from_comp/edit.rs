@@ -23,6 +23,18 @@ pub fn from_sequence(stage: &Stage, sequence: &PrimPath, can: Abilities) -> Opti
     Some(made.out)
 }
 
+/// The files `items` are, for a list of them.
+pub fn sources(stage: &Stage, items: &[PrimPath]) -> Vec<Source> {
+    let mut made = Maker::new(stage, crate::EDL_CAN);
+    for item in items {
+        let is_file = |v: PrimView<'_>| v.is_a(&PrimType::ASSET) && token(&v, "kind") != "subclip";
+        if stage.prim(item).is_some_and(is_file) {
+            made.item(item);
+        }
+    }
+    made.out.timeline.sources
+}
+
 /// What to do with all of a sequence's clips, and what is said of them.
 struct Here<'a> {
     s: &'a SequenceInfo,

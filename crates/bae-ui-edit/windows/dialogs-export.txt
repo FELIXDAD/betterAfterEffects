@@ -10,7 +10,7 @@ dialog pr.export_captions "Sidecar Caption Settings" "Sidecar 字幕设置" wide
     - ms "Milliseconds" "毫秒"
   check styling "Include SRT Styling" "包括 SRT 样式" when=format:srt
 
-dialog pr.export_edl "EDL Export Settings (CMX 3600)" "EDL 导出设置 (CMX 3600)" wide=314
+dialog pr.export_edl "EDL Export Settings (CMX 3600)" "EDL 导出设置 (CMX 3600)" runs=edit.exchange wide=314
   text title "EDL Title:" "EDL 字幕:" wide=243
   text start "Start Timecode:" "开始时间码:" is=00:00:00:00 wide=96
   row
@@ -69,7 +69,7 @@ dialog pr.export_omf "OMF Export Settings" "OMF 导出设置" wide=294
   number handles "Handle Frames:" "过渡帧:" 0..1000 is=25 wide=40 when=render:trim
   check pan "Include Pan" "包括声像" is=on
 
-dialog pr.export_markers "Export Markers" "标记" wide=350
+dialog pr.export_markers "Export Markers" "标记" runs=edit.exchange wide=350
   choice kind "File Type:" "文件类型:" wide=350
     - html "Web Page (.html)" "Web 页（.html）"
     - csv "Comma Separated Values (.csv)" "逗号分隔值（.csv）"

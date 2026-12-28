@@ -18,6 +18,7 @@ use serde_json::{Map, Value as Json, json};
 
 use crate::actions;
 use crate::captions;
+use crate::export;
 use crate::markers;
 use crate::session::SharedEdit;
 use crate::still;
@@ -61,6 +62,9 @@ fn missing(window: &str) -> &'static [&'static str] {
         // (A still has no rate of its own.)
         _ if is_new_item(window) => &["rate", "pixels"],
         captions::EXPORT => &["format", "rate", "styling"],
+        export::EDL_WINDOW => &["*", "+title", "+start", "+video"],
+        // (The system's own window asks where.)
+        export::MARKERS_WINDOW => &["browse"],
         "pr.start_time" => &["default", "from_clip"],
         "pr.marker" => &["parameters", "add_parameter", "remove_parameter"],
         "pr.fit" => &["always"],
@@ -461,6 +465,22 @@ impl DialogSide for Dialogs {
                 let start = timecode(about.rate, t.sequence.start_timecode);
                 values.insert("start", Value::Text(start));
             }
+            export::EDL_WINDOW => {
+                let Some(t) = t else { return };
+                let start = timecode(about.rate, t.sequence.start_timecode);
+                values.extend([
+                    ("title", Value::Text(t.sequence.name.clone())),
+                    ("start", Value::Text(start)),
+                    ("video", Value::Text("1".into())),
+                ]);
+            }
+            export::MARKERS_WINDOW => {
+                let Some(t) = t else { return };
+                values.insert("name", Value::Text(t.sequence.name.clone()));
+                values
+                    .entry("kind")
+                    .or_insert_with(|| Value::Text("html".into()));
+            }
             "pr.sequence_settings" => {
                 let Some(t) = t else { return };
                 let own = &t.sequence;
@@ -663,6 +683,13 @@ impl DialogSide for Dialogs {
                 does(json!({"sequence": sequence, "kind": "caption"}))
             }
             captions::EXPORT => does(json!({"what": "export", "kind": "srt"})),
+            export::EDL_WINDOW => does(json!({
+                "as": "edl", "title": said.text("title"), "start": said.text("start"),
+                "video": said.text("video"),
+            })),
+            export::MARKERS_WINDOW => does(json!({
+                "as": "markers", "kind": said.text("kind"), "name": said.text("name"),
+            })),
             "pr.delete_tracks" => {
                 let t = session.timeline()?;
                 let mut gone: Vec<&PrimPath> = Vec::new();
@@ -887,7 +914,7 @@ impl DialogSide for Dialogs {
 
     fn choices(&self, _: &PanelContext<'_>, control: &Part) -> Option<Vec<(String, String)>> {
         let kind = match control.id {
-            "video_at" | "video_which" => TrackKind::Video,
+            "video_at" | "video_which" | "video" => TrackKind::Video,
             "audio_at" | "audio_which" => TrackKind::Audio,
             "caption_which" => TrackKind::Caption,
             _ => return None,
@@ -895,6 +922,9 @@ impl DialogSide for Dialogs {
         let session = self.program.lock();
         let t = session.timeline()?;
         let all = tracks(t, kind);
+        if control.id == "video" {
+            return Some(all.map(|(n, _, name)| (n.to_string(), name)).collect());
+        }
         Some(match control.id.ends_with("_at") {
             true => {
                 let first = ("0".to_owned(), tr("Before First Track").to_owned());

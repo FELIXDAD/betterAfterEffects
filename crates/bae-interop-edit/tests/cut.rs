@@ -278,7 +278,7 @@ fn other_speeds_and_held_frames() {
 
 #[test]
 fn an_edit_decision_list() {
-    let text = edl::write(&film().export(EDL_CAN).timeline, 0);
+    let text = edl::write(&film().export(EDL_CAN).timeline, &edl::Options::default());
     let lines: Vec<&str> = text.lines().collect();
     let wanted = "\
 TITLE: Edit
