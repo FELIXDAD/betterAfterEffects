@@ -8,8 +8,8 @@ use std::collections::BTreeSet;
 use bae_model::{FrameRate, Interpolation, Keyframe, PrimPath, Time, TimeRange};
 use bae_ui::theme::color as colors;
 use egui::{
-    Align2, Color32, CursorIcon, FontId, Modifiers, Painter, Pos2, Rangef, Rect, Sense, Shape,
-    Stroke, StrokeKind, Ui, pos2, vec2,
+    Align2, Color32, CursorIcon, FontId, Modifiers, Painter, Pos2, Rangef, Rect, Response, Sense,
+    Shape, Stroke, StrokeKind, Ui, pos2, vec2,
 };
 use serde::Serialize;
 
@@ -25,6 +25,12 @@ pub struct KeyAt {
     pub attr: String,
     /// In the time of what it belongs to.
     pub time: Time,
+}
+
+impl From<&KeyAt> for bae_motion::KeyRef {
+    fn from(k: &KeyAt) -> Self {
+        bae_motion::KeyRef::new(k.path.clone(), k.attr.clone(), k.time)
+    }
 }
 
 /// A key in a row.
@@ -172,14 +178,15 @@ impl KeyLanes {
         p.add(Shape::convex_polygon(head, colors::PLAYHEAD, Stroke::NONE));
     }
 
-    /// The keys of one row, in the right part of it.
+    /// The keys of one row, in the right part of it; what stands there of each, for the menu a
+    /// right click opens. (That selects the key first, unless it is.)
     pub fn row<'k>(
         &mut self,
         ui: &Ui,
         rect: Rect,
         span: &Span,
         keys: impl Iterator<Item = LaneKey<'k>>,
-    ) {
+    ) -> Vec<Response> {
         let seen = self.seen();
         let more = ui
             .input(|i| i.modifiers)
@@ -206,6 +213,7 @@ impl KeyLanes {
             _ => Time::ZERO,
         };
         let (mut before, mut after) = (false, false);
+        let mut menus = Vec::new();
         for LaneKey { id, at, key } in keys {
             let on = self.selected.contains(&id);
             let shown = if on { at + by } else { at };
@@ -229,6 +237,8 @@ impl KeyLanes {
                 self.did = Some(Did::Went(at));
             } else if r.clicked() {
                 self.press(&id, more);
+            } else if r.secondary_clicked() && !on {
+                self.press(&id, false);
             }
             if r.drag_started() {
                 if !on {
@@ -242,6 +252,7 @@ impl KeyLanes {
                 });
             }
             self.drawn.push((id, c));
+            menus.push(r);
         }
         // Some are further on: an arrow says so.
         let arrow = |x: f32, way: f32| {
@@ -260,6 +271,7 @@ impl KeyLanes {
         if after {
             arrow(rect.right() - 1.0, 1.0);
         }
+        menus
     }
 
     fn press(&mut self, id: &KeyAt, more: bool) {

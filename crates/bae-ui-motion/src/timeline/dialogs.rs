@@ -6,10 +6,11 @@
 //! The Timeline draws them ([`show`]) in the dialogs' common window
 //! (`bae_ui::dialog`).
 
-use bae_model::{AttrSpec, Ease};
+use bae_model::Ease;
 use bae_motion::KeyEdit;
 use bae_ui::dialog::{self, Outcome};
 use bae_ui::widgets::HotNumber;
+use bae_ui_panels::key_ways::{self, Way, by_property, is_spatial};
 
 use super::*;
 
@@ -67,117 +68,36 @@ impl InterpolationDialog {
     }
 }
 
-fn is_spatial(attr: &str, spec: &AttrSpec) -> bool {
-    bae_anim::schema::curve_kind(attr, spec) == bae_anim::CurveKind::Spatial
-}
-
-/// The keys grouped by property, with each property's keyframes.
-fn by_property<'a>(
-    stage: &'a Stage,
-    keys: &'a [KeyRef],
-) -> Vec<(&'a PrimPath, &'a str, &'a AttrSpec, Vec<&'a KeyRef>)> {
-    let mut out: Vec<(&PrimPath, &str, &AttrSpec, Vec<&KeyRef>)> = Vec::new();
-    for k in keys {
-        if let Some(entry) = out
-            .iter_mut()
-            .find(|(p, a, _, _)| **p == k.path && *a == k.attr)
-        {
-            entry.3.push(k);
-        } else if let Some(spec) = query::attr_spec(stage, &k.path, &k.attr) {
-            out.push((&k.path, k.attr.as_str(), spec, vec![k]));
-        }
-    }
-    out
-}
-
 /// The `key.edit` edits for the dialog's choices. A method newly applied to a side
 /// starts from AE's automatic values (Bezier from Linear keeps the curve of Auto
 /// Bezier); "Current Settings" leaves that aspect alone. Spatial interpolation and
 /// roving apply to spatial properties only; roving never to a property's first or
 /// last keyframe.
 pub(crate) fn interpolation_edits(stage: &Stage, d: &InterpolationDialog) -> Vec<KeyEdit> {
-    let mut edits = Vec::new();
-    for (_, attr, spec, keys) in by_property(stage, &d.keys) {
-        let spatial = is_spatial(attr, spec);
-        // AE's automatic values for these keys (temporal eases and spatial tangents).
-        let auto = {
-            let autos: Vec<KeyEdit> = keys
-                .iter()
-                .map(|k| {
-                    let mut e = KeyEdit::new((*k).clone());
-                    e.auto_bezier = Some(true);
-                    if spatial {
-                        e.spatial_auto_bezier = Some(true);
-                    }
-                    e
-                })
-                .collect();
-            let refs: Vec<&KeyEdit> = autos.iter().collect();
-            bae_motion::apply_key_edits(attr, spec, &refs).0
+    let way = |name: &str| match name {
+        "Linear" => Some(Way::Linear),
+        "Bezier" => Some(Way::Bezier),
+        "Continuous Bezier" => Some(Way::Continuous),
+        "Auto Bezier" => Some(Way::Auto),
+        "Hold" => Some(Way::Hold),
+        _ => None,
+    };
+    let (time, path) = (way(TEMPORAL[d.temporal]), way(SPATIAL[d.spatial]));
+    let mut edits = key_ways::edits(stage, &d.keys, time, path);
+    let roving = match ROVING[d.roving] {
+        "Rove Across Time" => true,
+        "Lock To Time" => false,
+        _ => return edits,
+    };
+    for e in &mut edits {
+        let Some(spec) = query::attr_spec(stage, &e.key.path, &e.key.attr) else {
+            continue;
         };
-        let first = spec.keyframes.keys().next().copied();
-        let last = spec.keyframes.keys().next_back().copied();
-        for k in keys {
-            let (Some(kf), Some(akf)) = (spec.keyframes.get(&k.time), auto.keyframes.get(&k.time))
-            else {
-                continue;
-            };
-            let mut e = KeyEdit::new(k.clone());
-            match TEMPORAL[d.temporal] {
-                "Linear" | "Hold" => {
-                    let i = if TEMPORAL[d.temporal] == "Hold" {
-                        Interpolation::Hold
-                    } else {
-                        Interpolation::Linear
-                    };
-                    e.interp_in = Some(i);
-                    e.interp_out = Some(i);
-                    e.auto_bezier = Some(false);
-                    e.continuous = Some(false);
-                }
-                "Bezier" | "Continuous Bezier" => {
-                    e.interp_in = Some(Interpolation::Bezier);
-                    e.interp_out = Some(Interpolation::Bezier);
-                    e.auto_bezier = Some(false);
-                    e.continuous = Some(TEMPORAL[d.temporal] == "Continuous Bezier");
-                    if kf.interp_in != Interpolation::Bezier {
-                        e.ease_in = Some(akf.ease_in.clone());
-                    }
-                    if kf.interp_out != Interpolation::Bezier {
-                        e.ease_out = Some(akf.ease_out.clone());
-                    }
-                }
-                "Auto Bezier" => e.auto_bezier = Some(true),
-                _ => {}
-            }
-            if spatial {
-                let zero = |t: Option<[f64; 3]>| t.is_none_or(|t| t == [0.0; 3]);
-                match SPATIAL[d.spatial] {
-                    "Linear" => {
-                        e.spatial_in = Some([0.0; 3]);
-                        e.spatial_out = Some([0.0; 3]);
-                        e.spatial_auto_bezier = Some(false);
-                        e.spatial_continuous = Some(false);
-                    }
-                    "Bezier" | "Continuous Bezier" => {
-                        if zero(kf.spatial_in) && zero(kf.spatial_out) {
-                            e.spatial_in = akf.spatial_in.or(Some([0.0; 3]));
-                            e.spatial_out = akf.spatial_out.or(Some([0.0; 3]));
-                        }
-                        e.spatial_auto_bezier = Some(false);
-                        e.spatial_continuous = Some(SPATIAL[d.spatial] == "Continuous Bezier");
-                    }
-                    "Auto Bezier" => e.spatial_auto_bezier = Some(true),
-                    _ => {}
-                }
-                let ends = Some(k.time) == first || Some(k.time) == last;
-                match ROVING[d.roving] {
-                    "Rove Across Time" if !ends => e.roving = Some(true),
-                    "Lock To Time" => e.roving = Some(false),
-                    _ => {}
-                }
-            }
-            edits.push(e);
+        let first = spec.keyframes.keys().next();
+        let last = spec.keyframes.keys().next_back();
+        let ends = first == Some(&e.key.time) || last == Some(&e.key.time);
+        if is_spatial(&e.key.attr, spec) && !(roving && ends) {
+            e.roving = Some(roving);
         }
     }
     edits
@@ -188,7 +108,7 @@ pub(crate) fn interpolation_edits(stage: &Stage, d: &InterpolationDialog) -> Vec
 fn any_spatial(stage: &Stage, keys: &[KeyRef]) -> bool {
     by_property(stage, keys)
         .iter()
-        .any(|(_, attr, spec, _)| is_spatial(attr, spec))
+        .any(|of| is_spatial(of.attr, of.spec))
 }
 
 /// The line under a menu of the Keyframe Interpolation dialog, for its choice.
@@ -320,7 +240,10 @@ impl VelocityDialog {
 /// speeds and influences; both sides become Bezier and lose Auto Bezier.
 pub(crate) fn velocity_edits(stage: &Stage, d: &VelocityDialog) -> Vec<KeyEdit> {
     let mut edits = Vec::new();
-    for (_, attr, spec, keys) in by_property(stage, &d.keys) {
+    for key_ways::Of {
+        attr, spec, keys, ..
+    } in by_property(stage, &d.keys)
+    {
         for k in keys {
             let Some(kf) = spec.keyframes.get(&k.time) else {
                 continue;

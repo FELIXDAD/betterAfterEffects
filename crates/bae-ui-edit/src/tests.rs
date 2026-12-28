@@ -22,6 +22,7 @@ mod measured;
 mod picture;
 mod properties;
 mod steps;
+mod took;
 
 const SCREEN: Rect = Rect {
     min: Pos2::ZERO,

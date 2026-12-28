@@ -122,6 +122,9 @@ pub struct ApplyEffectParams {
     /// has are a list of their own).
     #[serde(default)]
     pub definition: Option<EffectDef>,
+    /// What it is called, where not as it always is.
+    #[serde(default)]
+    pub name: Option<String>,
     /// Position in each layer's effect stack, 0 = top (applied first); none =
     /// at the bottom (AE: Effect menu and double-click in Effects & Presets).
     #[serde(default)]
@@ -153,6 +156,10 @@ impl bae_model::Command for ApplyEffect {
                 return Err(fail(format!("{layer} is not a layer")));
             }
             let effect = add_instance(tx, layer, &def, p.index)?;
+            if let Some(name) = &p.name {
+                let display = instance_name(tx.stage(), layer, name);
+                set(tx, &effect, "name", Value::String(display))?;
+            }
             for (attr, value) in &p.values {
                 set(tx, &effect, attr, value.clone())?;
             }
@@ -261,6 +268,51 @@ pub struct PresetLayerContent {
     pub tree: bae_model::PrimTree,
 }
 
+/// How the keyframes of a preset that was saved from a clip lie on another one (Premiere's Save
+/// Preset). They are as far from the clip's beginning as they were, or from its end.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+#[serde(rename_all = "snake_case")]
+pub enum Anchor {
+    /// From the beginning, and farther apart as much as the clip is longer.
+    #[default]
+    Scale,
+    In,
+    Out,
+}
+
+/// What a preset saved from a clip knows of that.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+pub struct Placed {
+    pub anchor: Anchor,
+    /// How much of its source the clip showed.
+    pub length: Time,
+}
+
+impl Anchor {
+    /// What its keyframes are counted from, on a clip that shows `from` to `to` of its source.
+    pub fn zero(self, (from, to): (Time, Time)) -> Time {
+        match self {
+            Anchor::Out => to,
+            Anchor::In | Anchor::Scale => from,
+        }
+    }
+}
+
+impl Placed {
+    /// Where on the source of a clip that shows `from` to `to` of it a keyframe comes to be that
+    /// is saved as `offset`.
+    pub fn at(&self, offset: Time, span: (Time, Time)) -> Time {
+        let offset = match self.anchor {
+            Anchor::Scale => {
+                let by = (span.1 - span.0).0 as f64 / self.length.0.max(1) as f64;
+                Time((offset.0 as f64 * by).round() as i64)
+            }
+            Anchor::In | Anchor::Out => offset,
+        };
+        self.anchor.zero(span) + offset
+    }
+}
+
 /// Animation ▸ Apply Animation Preset (and double-click in Effects & Presets):
 /// the preset's effects with their values, added to each layer.
 pub struct ApplyPreset {
@@ -275,6 +327,7 @@ impl ApplyPreset {
 
 #[derive(Deserialize, JsonSchema)]
 pub struct ApplyPresetParams {
+    /// Layers, or clips of a sequence: those take the effects, and the properties clips have.
     pub layers: Vec<PrimPath>,
     #[serde(default)]
     pub effects: Vec<PresetEffect>,
@@ -326,7 +379,7 @@ impl bae_model::Command for ApplyPreset {
     type Output = EffectsOutput;
     const ID: &'static str = "effect.apply_preset";
     const TITLE: &'static str = "Apply Animation Preset";
-    const DESCRIPTION: &'static str = "Apply an animation preset (AE: Animation > Apply Animation Preset, Effects & Presets): add its effects with their stored parameter values, keys and expressions to each layer, at the bottom of the stack, and set the layer properties it stores. Keys start at `time`. One undo step.";
+    const DESCRIPTION: &'static str = "Apply an animation preset (AE: Animation > Apply Animation Preset, Effects & Presets): add its effects with their stored parameter values, keys and expressions to each layer or clip of a sequence, at the bottom of the stack, and set the layer properties it stores. Keys start at `time`. One undo step.";
 
     fn run(
         &self,
@@ -359,6 +412,14 @@ impl bae_model::Command for ApplyPreset {
         }
         // A pseudo effect is defined by the preset when the app does not
         // know it (AE's own effects never are).
+        // (Those only Premiere has are defined by theirs too; they go on clips alone.)
+        let mut clips = Vec::new();
+        for layer in &p.layers {
+            if !query::is_layer(tx.stage(), layer) && is_clip(tx.stage(), layer)? {
+                clips.push(layer.clone());
+            }
+        }
+        let of_clips = !clips.is_empty() && clips.len() == p.layers.len();
         let defs: Vec<Arc<EffectDef>> = p
             .effects
             .iter()
@@ -368,7 +429,7 @@ impl bae_model::Command for ApplyPreset {
                         e.definition
                             .clone()
                             .filter(|d| {
-                                bae_model::effect::is_pseudo(&e.match_name)
+                                (of_clips || bae_model::effect::is_pseudo(&e.match_name))
                                     && d.match_name == e.match_name
                             })
                             .map(Arc::new)
@@ -379,7 +440,8 @@ impl bae_model::Command for ApplyPreset {
         ensure_unlocked(tx.stage(), &p.layers)?;
         let mut out = Vec::new();
         for layer in &p.layers {
-            if !query::is_layer(tx.stage(), layer) {
+            let clip = clips.contains(layer);
+            if !clip && !query::is_layer(tx.stage(), layer) {
                 return Err(fail(format!("{layer} is not a layer")));
             }
             for (e, def) in p.effects.iter().zip(&defs) {
@@ -529,6 +591,9 @@ impl bae_model::Command for ApplyPreset {
             // layers), as in AE.
             let kind = query::layer_kind(tx.stage(), layer);
             let has = |attr: &str| {
+                if clip {
+                    return bae_model::schema::attr_def(&PrimType::CLIP, attr).is_some();
+                }
                 bae_model::schema::attr_def(&PrimType::LAYER, attr).is_none_or(|d| {
                     d.kinds.is_empty() || kind.as_deref().is_some_and(|k| d.kinds.contains(&k))
                 })
@@ -590,7 +655,7 @@ impl bae_model::Command for ApplyPreset {
                     })?;
                 }
             }
-            for style in &p.styles {
+            for style in p.styles.iter().filter(|_| !clip) {
                 crate::layer_styles::EditStyles.run(
                     tx,
                     crate::layer_styles::Params {
@@ -1051,7 +1116,7 @@ pub struct PasteEffects;
 
 #[derive(Deserialize, JsonSchema)]
 pub struct PasteEffectsParams {
-    /// Layers to paste onto (each gets the effects).
+    /// Layers to paste onto (each gets the effects), or clips of a sequence.
     pub layers: Vec<PrimPath>,
     /// Copied effect instances (their trees), in stack order.
     pub effects: Vec<bae_model::PrimTree>,
@@ -1074,6 +1139,9 @@ impl bae_model::Command for PasteEffects {
         p: Self::Params,
     ) -> Result<EffectsOutput, CommandError> {
         ensure_unlocked(tx.stage(), p.layers.iter())?;
+        for layer in &p.layers {
+            is_clip(tx.stage(), layer)?;
+        }
         let kind = |tree: &bae_model::PrimTree| match tree.spec.attrs.get("match_name") {
             Some(AttrSpec {
                 value: Some(Value::String(m)),

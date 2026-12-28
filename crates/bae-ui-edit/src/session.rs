@@ -374,6 +374,8 @@ pub struct EditSession {
     pub(crate) key: Option<(PrimPath, &'static str, Time)>,
     /// Clips that were cut or copied.
     pub(crate) copied: Vec<bae_edit::Copied>,
+    /// Keyframes or effects that were, after those.
+    pub(crate) took: Option<crate::took::Took>,
     /// The clips there were before others were pasted, from when to when: those are selected.
     pasted: Option<(HashSet<PrimPath>, Time, Time)>,
     /// The clips there were before some went to other tracks: they stay selected.
@@ -459,6 +461,7 @@ impl Default for EditSession {
             bent_sent: None,
             key: None,
             copied: Vec::new(),
+            took: None,
             pasted: None,
             moved: None,
             before: None,

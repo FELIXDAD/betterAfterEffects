@@ -173,6 +173,7 @@ pub static PREMIERE: Habits = Habits {
         ("edit.modify", "Modify Clip"),
         ("edit.preferences", "Preferences"),
         ("edit.use_template", "Install Motion Graphics Template..."),
+        ("edit.save_preset", "Save Preset..."),
         ("edit.set_preferences", "Preferences"),
         ("edit.modified", "Modify Clip"),
         ("edit.extract_audio", "Extract Audio"),

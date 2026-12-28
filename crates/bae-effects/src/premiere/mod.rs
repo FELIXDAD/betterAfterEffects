@@ -6,6 +6,7 @@
 //! After Effects' is to find them. The renderer finds them by name as any other.
 
 mod blur;
+mod sounds;
 
 use std::sync::{Arc, OnceLock};
 
@@ -21,6 +22,8 @@ use crate::gpu::{
 use crate::params::Params;
 use crate::target::{EffectTarget, TargetEffect, in_texel_space};
 use crate::{Builtin, rust_builtin};
+
+pub use sounds::{SOUNDS, Sound, is_sound, sound};
 
 const WGSL: bae_gpu::Wgsl = crate::wgsl!("clip.wgsl");
 const LABEL: &str = "bae.effects.clip";

@@ -30,6 +30,7 @@ use crate::subclips;
 use crate::sync;
 use crate::templates;
 use crate::timeline::{HIGH, LARGE, LOW, ROW, fit, look_at};
+use crate::took::Took;
 
 pub(crate) const TOOL: &str = "edit.tool";
 pub(crate) const GO: &str = "edit.go";
@@ -252,6 +253,11 @@ pub(crate) fn run(shared: &SharedEdit, action: &Invocation, cx: &mut PanelContex
             true => modify::open(&mut session, cx, &action.params),
             false => modify::apply(cx, &action.params),
         }
+        return true;
+    }
+    if action.id == effects::SAVE_PRESET {
+        session.sync(cx.stage);
+        effects::save_preset(&session, &action.params, cx);
         return true;
     }
     if action.id == arrange::ARRANGE {
@@ -579,14 +585,40 @@ pub(crate) fn run(shared: &SharedEdit, action: &Invocation, cx: &mut PanelContex
                 session.go_to(began);
             }
         }
+        CUT | COPY if let Some((clip, attr, at)) = session.key.clone() => {
+            let keys = [bae_motion::KeyRef::new(clip, attr, at)];
+            let t = session.timeline();
+            session.took = t.and_then(|t| Took::keys(cx.stage, t, &keys));
+            if action.id == CUT {
+                session.key = None;
+                cx.invoke_with("key.delete", json!({ "keys": keys }));
+            }
+        }
         CUT | COPY | ENABLE if chosen.is_empty() => cx.notice("No clip is selected."),
         CUT | COPY => {
             let t = session.timeline();
             let kept = t.map(|t| bae_edit::copied(cx.stage, t, &chosen));
             session.copied = kept.unwrap_or_default();
+            session.took = None;
             if action.id == CUT {
                 let params = json!({"clips": chosen, "linked": false});
                 cx.invoke_with("clip.delete", params);
+            }
+        }
+        PASTE if session.took.is_some() && chosen.is_empty() => {
+            cx.notice("No clip is selected.");
+        }
+        PASTE if let Some(took) = &session.took => {
+            // (Onto what is selected; the clips that were copied before are not meant any more.)
+            let now = session.playhead();
+            let t = session.timeline();
+            let all = t.map(|t| took.on(cx.stage, t, &chosen, now, &session.effects));
+            let all = all.unwrap_or_default();
+            if all.is_empty() {
+                cx.notice("The selected clips have nothing it could go to.");
+            }
+            for one in all {
+                cx.invoke_with(&one.id, one.params);
             }
         }
         PASTE if session.copied.is_empty() => cx.notice("Nothing was copied."),

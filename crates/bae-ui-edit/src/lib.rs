@@ -40,6 +40,7 @@ mod text;
 mod timecode;
 mod timeline;
 mod times;
+mod took;
 mod tools;
 mod windows;
 mod zh;
@@ -154,7 +155,7 @@ impl AppModule for EditUiModule {
                 // Covers in part: `pr:PR-TL-037`, `pr:PR-TL-040`, `pr:PR-TL-045`: not tried beside Premiere yet
                 // Covers in part: `pr:PR-PRJ-026`, `pr:PR-FX-012`: not tried beside Premiere yet
                 // Covers in part: `pr:PR-TL-035`: a group in a group is not one of its own
-                // Covers in part: `pr:PR-KF-003`: opacity and level only, no curves
+                // Covers in part: `pr:PR-KF-003`: opacity and level only, curves are bent with the menu alone
                 // Covers in part: `pr:PR-AUD-004`: no keys for louder and softer
                 // Covers in part: `pr:PR-AUD-005`: one way to draw them
                 // Covers in part: `pr:PR-AUD-019`: as transitions only
@@ -166,21 +167,24 @@ impl AppModule for EditUiModule {
                     Box::new(timeline::TimelinePanel::new(session.clone()).with(lists.clone()))
                 })
                 .edits_project(),
-                // Covers in part: `pr:PR-FX-001`: no bins of one's own, no presets, only one of the filters
-                // Covers in part: `pr:PR-FX-002`: on pictures only, not into Effect Controls and the monitor
+                // Covers in part: `pr:PR-FX-001`: no bins of one's own, only one of the filters
+                // Covers in part: `pr:PR-FX-002`: not onto the monitor
                 // Covers in part: `pr:PR-FX-016`: at one zoom only as it was measured
                 // Covers in part: `pr:PR-FX-017`: how long one is cannot be set, and it is not kept
-                // Covers in part: `pr:panel/effects`: no bins of one's own, no presets
+                // Covers in part: `pr:PR-FX-011`: made with BAE, After Effects' too; not those Premiere keeps, no bins
+                // Covers in part: `pr:PR-AUD-011`: those the mixer has; Premiere's own are missing, some of theirs are After Effects' set in their way
+                // Covers in part: `pr:panel/effects`: no bins of one's own
                 "edit_effects" => PanelKind::new(*title, move |_| {
                     let (session, lists) = (session.clone(), lists.clone());
                     Box::new(effects::EffectsPanel::new(session, lists))
                 }),
-                // Covers in part: `pr:PR-FX-003`: no presets, only one clip at a time
+                // Covers in part: `pr:PR-FX-003`: only one clip at a time
                 // Covers in part: `pr:PR-FX-005`: not tried beside Premiere yet
                 // Covers in part: `pr:PR-FX-006`: one mask for an effect, no tracking, not on graphics
-                // Covers in part: `pr:PR-FX-007`, `pr:PR-FX-010`: moved, doubled and deleted; not copied
+                // Covers in part: `pr:PR-FX-007`, `pr:PR-FX-010`: their masks are not copied with them
                 // Covers in part: `pr:PR-FX-009`: one at a time, not those a clip always has
-                // Covers in part: `pr:PR-KF-001`, `pr:PR-KF-002`, `pr:PR-KF-006`: no graphs, not copied
+                // Covers in part: `pr:PR-KF-001`, `pr:PR-KF-002`, `pr:PR-KF-006`: no graphs, not made longer and shorter together
+                // Covers in part: `pr:PR-KF-004`: its menu was not measured
                 // Covers in part: `pr:PR-FX-004`: its anchor point is not moved in the picture
                 // Covers in part: `pr:panel/effect-controls`: no controls of the source
                 "edit_effect_controls" => PanelKind::new(*title, move |_| {

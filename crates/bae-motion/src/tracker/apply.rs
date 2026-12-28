@@ -264,6 +264,7 @@ impl Command for ApplyTrack {
                         match_name: "ADBE Corner Pin".into(),
                         values: Default::default(),
                         definition: None,
+                        name: None,
                         index: None,
                     },
                 )?

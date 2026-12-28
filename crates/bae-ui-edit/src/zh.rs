@@ -17,6 +17,16 @@ pub(crate) const ZH: &[(&str, &str)] = &[
         "没有打开序列。打开一个工程，或者新建序列。",
     ),
     ("No clip is selected.", "没有选中片段。"),
+    ("No sound is selected.", "没有选中声音片段。"),
+    ("No effect is selected.", "没有选中效果。"),
+    (
+        "There is nothing in this preset for the selected clips.",
+        "这个预设里没有适合所选片段的内容。",
+    ),
+    (
+        "It is in the Effects panel, under Presets.",
+        "已存到“效果”面板的“预设”里。",
+    ),
     ("No caption is selected.", "没有选中字幕。"),
     ("Reference", "参考"),
     ("Motion Graphics Template", "动态图形模板"),
@@ -160,6 +170,10 @@ pub(crate) const ZH: &[(&str, &str)] = &[
     ("Create 4-point polygon mask", "创建 4 点多边形蒙版"),
     ("Free draw bezier", "自由绘制贝塞尔曲线"),
     ("Nothing was copied.", "还没有复制东西。"),
+    (
+        "The selected clips have nothing it could go to.",
+        "选中的剪辑上没有对应的效果。",
+    ),
     ("Linked Selection", "链接选择项"),
     ("Toggle Track Lock", "切换轨道锁定"),
     ("Toggle Track Output", "切换轨道输出"),

@@ -45,7 +45,7 @@ panel context.panel_timeline "Timeline Panel" "时间轴面板"
 
 panel context.panel_controls "Effect Controls Panel" "效果控件面板"
   menu "Effect Controls Panel" "效果控件面板"
-    item save_preset "Save Preset..." "存储预设..." opens=pr.save_view
+    item save_preset "Save Preset..." "存储预设..." opens=pr.save_preset
     item effect_on "Effect Enabled" "效果已启用"
     item effect_remove "Remove Selected Effect" "移除所选效果"
     item edit_remove_attributes "Remove Effects..." "移除效果..."

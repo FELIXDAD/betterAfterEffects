@@ -197,6 +197,7 @@ impl Command for SoundPart {
                         match_name: name.to_owned(),
                         values: values.collect(),
                         definition: None,
+                        name: None,
                         index: None,
                     };
                     let made = ApplyEffect::new(self.defs.clone()).run(tx, apply)?;

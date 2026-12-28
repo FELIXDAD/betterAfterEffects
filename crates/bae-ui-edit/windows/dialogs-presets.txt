@@ -19,6 +19,15 @@ dialog pr.save_view "Save Preset" "保存预设" wide=270
   choice key "Keyboard Shortcut:" "键盘快捷键:" wide=200
     - none "None" "无"
 
+# (As Premiere's manual has it, not measured.)
+dialog pr.save_preset "Save Preset" "保存预设" wide=330 runs=edit.save_preset
+  text name "Name:" "名称:" wide=230
+  radio anchor "Type:" "类型:" down
+    - scale "Scale" "缩放"
+    - in "Anchor to In Point" "定位到入点"
+    - out "Anchor to Out Point" "定位到出点"
+  text description "Description:" "描述:" wide=230
+
 dialog pr.save_track_heights "Save Track Height Preset" "保存轨道高度预设" wide=270
   text name "Name:" "名称:" wide=201
   choice key "Keyboard Shortcut:" "键盘快捷键:" wide=200

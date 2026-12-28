@@ -19,6 +19,7 @@ use std::sync::{Arc, Weak};
 use bae_edit::query::{self, Clip, TrackKind};
 use bae_edit::{Guest, Timeline, nearest_frame};
 use bae_model::{PrimPath, PrimType, Time};
+use bae_motion::KeyRef;
 use bae_ui::dock::{DocumentTab, DocumentTabAction};
 use bae_ui::drag::ItemDrag;
 use bae_ui::theme::color as colors;
@@ -35,6 +36,7 @@ use crate::markers;
 use crate::monitor::PartDrag;
 use crate::pictures::Pictures;
 use crate::session::{EditSession, Points, SharedEdit, Tool, View};
+use crate::took;
 use crate::windows::{self, State};
 use drag::{Drag, Grip, Held};
 use heads::HEADS;
@@ -853,6 +855,14 @@ impl TimelinePanel {
         });
         if ui.input(|i| i.pointer.button_pressed(PointerButton::Secondary)) {
             // What the menu is about is selected.
+            if let Some(on) = line.filter(|l| l.key.is_some()) {
+                if !session.selected.contains(&on.clip) {
+                    session.select(&on.clip, false, own.alone.on(keys));
+                }
+                session.key = on.key.map(|key| (on.clip, on.line.attr(), key));
+                self.context = Some("keys");
+                return;
+            }
             self.context = match (fade, hit) {
                 (Some(fade), _) => {
                     session.pick_fade(Some(fade));
@@ -1106,9 +1116,13 @@ impl TimelinePanel {
             state
         };
         let habits = session.habits;
+        let key = session.key.clone();
+        let key = key.map(|(clip, attr, at)| KeyRef::new(clip, attr, at));
         let mut menu = |r: &egui::Response, name: &str| {
-            let shown = egui::Popup::context_menu(r)
-                .show(|ui| windows::menu(ui, cx, (habits, name), &state));
+            let shown = egui::Popup::context_menu(r).show(|ui| match name {
+                "keys" => took::menu(ui, cx, habits, key.as_slice(), session.took.is_some()),
+                _ => windows::menu(ui, cx, (habits, name), &state),
+            });
             shown.and_then(|r| r.inner)
         };
         let done = menu(ruler, "ruler");

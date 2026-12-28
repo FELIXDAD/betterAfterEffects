@@ -13,6 +13,7 @@ use bae_edit::Timeline;
 use bae_edit::query::{Clip, TrackKind};
 use bae_model::effect::{ParamFlags, ParamKind};
 use bae_model::{EffectDef, EffectParamDef, PrimPath, Stage, Time, TimeRange, Value};
+use bae_motion::KeyRef;
 use bae_motion::effect::effects_of;
 use bae_ui::theme::{self, color as colors};
 use bae_ui::{Invocation, Panel, PanelContext, tr};
@@ -26,10 +27,11 @@ use egui::{Align2, CursorIcon, Modifiers, Rangef, Rect, Response, Sense, Stroke,
 use serde_json::json;
 
 use crate::actions;
-use crate::effects::{Lists, put_effect};
+use crate::effects::{Lists, put_effect, put_preset};
 use crate::monitor::masks;
 use crate::session::{EditSession, SharedEdit, Tool};
 use crate::timecode;
+use crate::took::{self, Took};
 use crate::windows::{self, State};
 
 /// Above the rows: whose they are, and the ruler. Below them: the time and the bar.
@@ -534,7 +536,16 @@ impl ControlsSide for Side<'_> {
             key,
         });
         let rect = Rect::from_x_y_ranges(self.span.x, beside.y_range());
-        self.lanes.row(ui, rect, &self.span, keys);
+        for key in self.lanes.row(ui, rect, &self.span, keys) {
+            let habits = self.session.habits;
+            let shown = egui::Popup::context_menu(&key).show(|ui| {
+                let keys: Vec<KeyRef> = self.lanes.selected().iter().map(KeyRef::from).collect();
+                took::menu(ui, cx, habits, &keys, self.session.took.is_some())
+            });
+            if let Some(done) = shown.and_then(|r| r.inner) {
+                cx.invoke_with(&done.id, done.params);
+            }
+        }
     }
 
     fn header(&mut self, ui: &mut Ui, cx: &mut PanelContext<'_>, of: &Controls, beside: Rect) {
@@ -905,10 +916,11 @@ impl Panel for ControlsPanel {
     fn menu(&mut self, ui: &mut Ui, cx: &mut PanelContext<'_>) {
         let (habits, some) = {
             let session = self.session.lock();
-            (session.habits, !session.effects.is_empty())
+            let effects = took::only_effects(cx.stage, &session.effects);
+            (session.habits, !effects.is_empty())
         };
         let own = |line: &str| {
-            (line == "effect_remove").then_some(State {
+            matches!(line, "effect_remove" | "save_preset").then_some(State {
                 off: !some,
                 on: false,
             })
@@ -929,6 +941,22 @@ impl Panel for ControlsPanel {
     }
 
     fn on_action(&mut self, action: &Invocation, cx: &mut PanelContext<'_>) -> bool {
+        let id = action.id.as_str();
+        if matches!(id, actions::CUT | actions::COPY) {
+            let keys: Vec<KeyRef> = self.lanes.selected().iter().map(KeyRef::from).collect();
+            let mut session = self.session.lock();
+            let effects = took::only_effects(cx.stage, &session.effects);
+            let took = session.timeline().and_then(|t| match keys.is_empty() {
+                true => Took::effects(cx.stage, t, &effects),
+                false => Took::keys(cx.stage, t, &keys),
+            });
+            if took.is_some() {
+                session.took = took;
+                drop(session);
+                // (What is cut is copied and cleared.)
+                return id == actions::COPY || self.on_action(&Invocation::new(actions::CLEAR), cx);
+            }
+        }
         if action.id == actions::CLEAR {
             let keys: Vec<_> = self.lanes.selected().iter().cloned().collect();
             if !keys.is_empty() {
@@ -994,9 +1022,9 @@ impl ControlsPanel {
         let Some(drag) = egui::DragAndDrop::payload::<EffectDrag>(ui.ctx()) else {
             return;
         };
-        let EffectDrag::Effect(name) = &*drag else {
+        if !matches!(&*drag, EffectDrag::Effect(_) | EffectDrag::Preset(..)) {
             return;
-        };
+        }
         if !ui.rect_contains_pointer(at) {
             return;
         }
@@ -1005,7 +1033,12 @@ impl ControlsPanel {
         p.rect_stroke(at.shrink(1.0), 0.0, line, egui::StrokeKind::Inside);
         bae_ui::drag::accept(ui.ctx());
         if ui.input(|i| i.pointer.any_released()) {
-            put_effect(&self.lists, name, &crate::effects::pictures(session), cx);
+            let clips = session.chosen();
+            match &*drag {
+                EffectDrag::Effect(name) => put_effect(&self.lists, name, session, &clips, cx),
+                EffectDrag::Preset(_, parts) => put_preset(session, parts, &clips, cx),
+                _ => {}
+            }
         }
     }
 }

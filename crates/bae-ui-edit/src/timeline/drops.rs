@@ -11,7 +11,7 @@ use egui::{Rect, Stroke, StrokeKind, Ui};
 
 use super::TimelinePanel;
 use super::scale::{Rows, Scale};
-use crate::effects::{is_fade, put_effect, put_transition};
+use crate::effects::{is_fade, of_sounds, put_effect, put_preset, put_transition};
 use crate::session::EditSession;
 
 /// How near to an end of a clip a transition is taken, and how near it lies over the cut instead
@@ -47,7 +47,12 @@ impl TimelinePanel {
         let line = Stroke::new(2.0, colors::ACCENT);
         let done = match (&*drag, clip) {
             _ if track.info.locked => false,
-            (EffectDrag::Effect(name), Some(clip)) if track.info.kind == TrackKind::Video => {
+            (EffectDrag::Effect(_) | EffectDrag::Preset(..), Some(clip))
+                if match &*drag {
+                    EffectDrag::Effect(name) => of_sounds(name) == sound,
+                    _ => true,
+                } && track.info.kind != TrackKind::Caption =>
+            {
                 let x = scale.x(clip.place.start())..=scale.x(clip.place.end());
                 let rect =
                     Rect::from_x_y_ranges(x, row.rect.y_range()).shrink2(egui::vec2(0.0, 1.0));
@@ -55,10 +60,14 @@ impl TimelinePanel {
                 if up && let Some(lists) = &self.lists {
                     // On one that is selected: on all that are.
                     let clips = match session.selected.contains(&clip.path) {
-                        true => crate::effects::pictures(session),
+                        true => session.chosen(),
                         false => vec![clip.path.clone()],
                     };
-                    put_effect(lists, name, &clips, cx);
+                    match &*drag {
+                        EffectDrag::Effect(name) => put_effect(lists, name, session, &clips, cx),
+                        EffectDrag::Preset(_, parts) => put_preset(session, parts, &clips, cx),
+                        _ => {}
+                    }
                 }
                 true
             }

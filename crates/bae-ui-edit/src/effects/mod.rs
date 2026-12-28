@@ -2,11 +2,13 @@
 //! drags are everybody's ([`bae_ui_panels::catalog`]); here is what an editor's has in it, what a
 //! double-click does and the default transition.
 
+mod presets;
+
 use std::sync::Arc;
 
 use bae_app::Registry;
 use bae_edit::{Edge, WhenShort};
-use bae_effects::premiere::{ClipEffect, category_zh};
+use bae_effects::premiere::{ClipEffect, SOUNDS, category_zh, is_sound, sound};
 use bae_effects::transitions::TransitionInfo;
 use bae_model::{PrimPath, Time};
 use bae_ui::i18n::{Lang, lang};
@@ -16,6 +18,8 @@ use bae_ui_panels::catalog::{Catalog, CatalogSide, Entry, Folder, Keys, Look, On
 use bae_ui_panels::effects::What;
 use egui::{Rect, Ui, pos2, vec2};
 use serde_json::{Value, json};
+
+pub(crate) use presets::{SAVE as SAVE_PRESET, name_now, put as put_preset, save as save_preset};
 
 use crate::actions;
 use crate::session::{EditSession, SharedEdit};
@@ -101,6 +105,7 @@ struct Made {
     zh: bool,
     fast: bool,
     marked: [String; 2],
+    presets: Vec<presets::Known>,
 }
 
 impl EffectsPanel {
@@ -157,6 +162,11 @@ impl Side {
                     });
                 }
             }
+            "A" => out.extend(SOUNDS.iter().map(|s| Listed {
+                category: pair(s.category, category_zh(s.category)),
+                name: pair(s.name, s.name_zh),
+                what: Some(What::Effect(s.id.to_owned())),
+            })),
             _ => {}
         }
         let known = |n: &Named, all: &[Listed]| all.iter().any(|l| l.name[0] == n.name[0]);
@@ -191,7 +201,9 @@ impl Side {
             ..Folder::default()
         };
         let mut old = Vec::new();
-        tree.folder(root("presets", "Presets"), |_| {});
+        tree.folder(root("presets", "Presets"), |tree| {
+            presets::fill(tree, "presets", tr("Presets"), &of.presets);
+        });
         tree.folder(root("lumetri", "Lumetri Presets"), |_| {});
         for (kind, title) in [
             ("A", "Audio Effects"),
@@ -269,6 +281,17 @@ impl Made {
 
 /// The parameters of `effect.apply` for `clips`. Those only Premiere has bring their definition.
 fn apply(lists: &Lists, name: &str, clips: &[PrimPath]) -> Option<Value> {
+    if let Some(own) = sound(name) {
+        let called = match lang() {
+            Lang::Zh => own.name_zh,
+            Lang::En => own.name,
+        };
+        // (One that is a setting of another one is called what it does.)
+        let called = (own.id != own.match_name).then_some(called);
+        return Some(json!({
+            "layers": clips, "match_name": own.match_name, "values": own.values(), "name": called,
+        }));
+    }
     let all = lists.effects.snapshot();
     let own = all.iter().find(|e| e.item().info.match_name == name)?;
     let own = own.item();
@@ -283,9 +306,22 @@ fn apply(lists: &Lists, name: &str, clips: &[PrimPath]) -> Option<Value> {
     }))
 }
 
-/// Puts an effect on clips: those of pictures, as sounds have others.
-pub(crate) fn put_effect(lists: &Lists, name: &str, clips: &[PrimPath], cx: &mut PanelContext<'_>) {
-    match apply(lists, name, clips) {
+/// Whether an effect, as the panel names it, is one of sounds.
+pub(crate) fn of_sounds(name: &str) -> bool {
+    sound(name).is_some() || is_sound(name)
+}
+
+/// Puts an effect on those of `clips` it is for: pictures, or sounds.
+pub(crate) fn put_effect(
+    lists: &Lists,
+    name: &str,
+    session: &EditSession,
+    clips: &[PrimPath],
+    cx: &mut PanelContext<'_>,
+) {
+    let clips = of_kind(session, clips, of_sounds(name));
+    match apply(lists, name, &clips) {
+        Some(_) if clips.is_empty() && of_sounds(name) => cx.notice("No sound is selected."),
         Some(_) if clips.is_empty() => cx.notice("No clip is selected."),
         Some(params) => cx.invoke_with("effect.apply", params),
         None => cx.notice("This effect is not made yet."),
@@ -405,11 +441,12 @@ pub(crate) fn meant(session: &EditSession, sound: bool, one: bool) -> Vec<(PrimP
 }
 
 impl CatalogSide for Side {
-    fn tree(&mut self, _: &PanelContext<'_>) -> Arc<Tree> {
+    fn tree(&mut self, cx: &PanelContext<'_>) -> Arc<Tree> {
         let of = Made {
             zh: lang() == Lang::Zh,
             fast: self.fast,
             marked: self.session.lock().fades.clone(),
+            presets: presets::known(cx),
         };
         if let Some((made, tree)) = &self.tree
             && *made == of
@@ -439,9 +476,7 @@ impl CatalogSide for Side {
         let session = self.session.lock();
         match &entry.what {
             What::Effect(name) => {
-                let clips = pictures(&session);
-                drop(session);
-                put_effect(&self.lists, name, &clips, cx);
+                put_effect(&self.lists, name, &session, &session.chosen(), cx);
             }
             What::Transition(name) => {
                 let ends = meant(&session, is_fade(name), false);
@@ -450,7 +485,7 @@ impl CatalogSide for Side {
                 let how = (bae_edit::Align::Center, bae_model::UndoGroup::new());
                 put_transition(name, &ends, long, how, cx);
             }
-            What::Preset(_) => {}
+            What::Preset(source) => put_preset(&session, &source.parts(), &session.chosen(), cx),
         }
     }
 
@@ -515,7 +550,7 @@ impl CatalogSide for Side {
         }
     }
 
-    fn menu(&mut self, ui: &mut Ui, _: &mut PanelContext<'_>, picked: Option<On<'_>>) {
+    fn menu(&mut self, ui: &mut Ui, cx: &mut PanelContext<'_>, picked: Option<On<'_>>) {
         let later = |ui: &mut Ui, title: &str| {
             let r = ui.add_enabled(false, egui::Button::new(tr(title)));
             r.on_disabled_hover_text(tr("Not made yet"));
@@ -527,7 +562,10 @@ impl CatalogSide for Side {
         self.default_item(ui, picked);
         later(ui, "Set Default Transition Duration...");
         ui.separator();
-        later(ui, "Import Presets...");
+        if ui.button(tr("Import Presets...")).clicked() {
+            ui.close();
+            presets::import(cx);
+        }
         later(ui, "Export Presets...");
         later(ui, "Preset Properties...");
         ui.separator();
@@ -578,17 +616,21 @@ impl Side {
     }
 }
 
-/// The clips of pictures that are selected.
-pub(crate) fn pictures(session: &EditSession) -> Vec<PrimPath> {
+/// Those of `clips` that are sounds, or pictures.
+fn of_kind(session: &EditSession, clips: &[PrimPath], sound: bool) -> Vec<PrimPath> {
     use bae_edit::query::TrackKind;
     let Some(t) = session.timeline() else {
         return Vec::new();
     };
-    let is = |c: &PrimPath| {
-        let track = t.clip(c).map(|(i, _)| t.tracks[i].info.kind);
-        track == Some(TrackKind::Video)
+    let kind = match sound {
+        true => TrackKind::Audio,
+        false => TrackKind::Video,
     };
-    session.chosen().into_iter().filter(|c| is(c)).collect()
+    let is = |c: &&PrimPath| {
+        let track = t.clip(c).map(|(i, _)| t.tracks[i].info.kind);
+        track == Some(kind)
+    };
+    clips.iter().filter(is).cloned().collect()
 }
 
 #[cfg(test)]
@@ -621,7 +663,7 @@ mod tests {
             count("T", true)
         );
         assert_eq!((count("B", true), count("B", false)), (3, 0));
-        assert_eq!(count("A", true), 0);
+        assert_eq!(count("A", true), SOUNDS.len());
         for kind in ["V", "T", "A", "B"] {
             for l in side.all(kind) {
                 assert!(!l.name[0].is_empty() && !l.name[1].is_empty());
@@ -643,6 +685,14 @@ mod tests {
             json!(bae_model::Value::Bool(true))
         );
         assert!(apply(&lists, "no such", &clip).is_none());
+        // One for sounds is another one, set so and called so.
+        let swap = apply(&lists, "swap", &clip).unwrap();
+        assert_eq!(swap["match_name"], "ADBE Aud Stereo Mixer");
+        assert_eq!(
+            swap["values"]["param:0003"],
+            json!(bae_model::Value::Float(100.0))
+        );
+        assert!(swap["name"].is_string() && of_sounds("swap") && !of_sounds(&own));
         // The two that Premiere draws in its own way keep the `AE.` a project file has.
         for name in bae_interop_edit::AS_PREMIERE {
             let all = side.all("V").into_iter();

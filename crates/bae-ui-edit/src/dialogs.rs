@@ -19,6 +19,7 @@ use serde_json::{Map, Value as Json, json};
 
 use crate::actions;
 use crate::captions;
+use crate::effects;
 use crate::export;
 use crate::loud::Loudest;
 use crate::markers;
@@ -106,6 +107,7 @@ fn missing(window: &str) -> &'static [&'static str] {
             "projection",
         ],
         "pr.add_guide" => &["color"],
+        "pr.save_preset" => &["description"],
         "pr.frame_hold" => &["filters"],
         "pr.mismatch" => &["*"],
         attributes::PASTE | attributes::REMOVE => {
@@ -497,6 +499,10 @@ impl DialogSide for Dialogs {
             }
             "pr.gain" => about.loudest = Loudest::of(cx, &session),
             "pr.nest" => _ = values.insert("name", numbered("Nested Sequence")),
+            "pr.save_preset" => {
+                let name = effects::name_now(&session, cx.stage);
+                values.insert("name", Value::Text(name.unwrap_or_default()));
+            }
             sync::MULTICAM_WINDOW => {
                 values.insert("name", Value::Text(tr("Multicam").to_owned()));
             }

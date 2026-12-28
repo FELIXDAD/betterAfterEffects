@@ -7,7 +7,7 @@ use std::sync::Arc;
 use bae_model::{EffectDef, Keyframe, ParamKind, Time, Value};
 use serde::Deserialize;
 
-use crate::effect::{PresetEffect, PresetLayerContent, PresetProperty, PresetStyle};
+use crate::effect::{Placed, PresetEffect, PresetLayerContent, PresetProperty, PresetStyle};
 
 /// What a preset file adds to a layer.
 #[derive(Clone, Debug, Default)]
@@ -16,6 +16,8 @@ pub struct PresetContent {
     pub properties: Vec<PresetProperty>,
     pub styles: Vec<PresetStyle>,
     pub contents: Vec<PresetLayerContent>,
+    /// It was saved from a clip.
+    pub placed: Option<Placed>,
     /// Parts of an AE preset BAE cannot apply yet, by their names.
     pub skipped: Vec<String>,
     /// Layer properties of an AE preset BAE keeps but does not use yet, by
@@ -44,6 +46,8 @@ pub fn read_preset(
         styles: Vec<PresetStyle>,
         #[serde(default)]
         contents: Vec<PresetLayerContent>,
+        #[serde(default)]
+        placed: Option<Placed>,
     }
     let file: File = bae_model::read_json(bytes)
         .map_err(|_| "the file is not an animation preset".to_owned())?;
@@ -55,6 +59,7 @@ pub fn read_preset(
         properties: file.properties,
         styles: file.styles,
         contents: file.contents,
+        placed: file.placed,
         skipped: Vec::new(),
         unused: Vec::new(),
     })
@@ -199,6 +204,7 @@ fn from_ffx(
     PresetContent {
         effects,
         properties,
+        placed: None,
         styles: ffx
             .styles
             .into_iter()

@@ -8,8 +8,9 @@ use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 
-use bae_model::ColdSort as _;
-use bae_motion::effect::{PresetEffect, PresetLayerContent, PresetProperty, PresetStyle};
+use bae_model::{ColdSort as _, EffectDef, Keyframe, PrimPath, Stage, Time};
+use bae_motion::effect::{Placed, PresetEffect, PresetLayerContent, PresetProperty, PresetStyle};
+use bae_motion::query;
 use bae_ui::tr;
 use serde::{Deserialize, Serialize};
 
@@ -40,6 +41,9 @@ pub struct Preset {
     /// Masks, shape items and text animators it adds.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub contents: Vec<PresetLayerContent>,
+    /// It was saved from a clip of a sequence.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub placed: Option<Placed>,
     /// Parts of an AE preset BAE cannot apply yet, by their names.
     #[serde(skip)]
     pub skipped: Vec<String>,
@@ -55,6 +59,7 @@ pub struct Parts {
     pub properties: Arc<[PresetProperty]>,
     pub styles: Arc<[PresetStyle]>,
     pub contents: Arc<[PresetLayerContent]>,
+    pub placed: Option<Placed>,
     /// What to tell when it is applied: that the file is no preset, what of
     /// an AE preset BAE leaves out, what it keeps but does not use.
     pub notes: Arc<[String]>,
@@ -91,8 +96,120 @@ impl From<Preset> for Parts {
             properties: p.properties.into(),
             styles: p.styles.into(),
             contents: p.contents.into(),
+            placed: p.placed,
         }
     }
+}
+
+impl Parts {
+    /// As it goes on a clip that shows its source from `span.0` to `span.1`: with the keyframes
+    /// where they are to be. `now`: where they begin when it does not know (After Effects').
+    pub fn on_clip(
+        &self,
+        span: (Time, Time),
+        now: Time,
+    ) -> (Vec<PresetEffect>, Vec<PresetProperty>) {
+        let at = |t: &mut Time| match &self.placed {
+            Some(placed) => *t = placed.at(*t, span),
+            None => *t += now,
+        };
+        let mut effects = self.effects.to_vec();
+        let keys = effects.iter_mut().flat_map(|e| e.keys.values_mut());
+        keys.flatten().for_each(|(t, _)| at(t));
+        let mut properties = self.properties.to_vec();
+        let keys = properties.iter_mut().flat_map(|p| &mut p.keys);
+        keys.for_each(|(t, _)| at(t));
+        (effects, properties)
+    }
+}
+
+/// The preset of `effects`: the keyframes of each parameter as far after `from` as they are, else
+/// its value at `t`. `from`: where the first of them is, as After Effects has it (it applies the
+/// earliest keyframe of a preset at the current time and the others at their distance from it).
+pub fn of_effects(stage: &Stage, effects: &[PrimPath], t: Time, from: Option<Time>) -> Preset {
+    let params = |e: &PrimPath| -> Vec<String> {
+        stage.prim(e).map_or_else(Vec::new, |v| {
+            v.attr_names()
+                .into_iter()
+                .filter(|a| a.starts_with("param:"))
+                .map(str::to_owned)
+                .collect()
+        })
+    };
+    // Keyframes in comp time; on a clip in its own.
+    let keys_of = |e: &PrimPath, a: &str| -> Vec<(Time, Keyframe)> {
+        query::attr_spec(stage, e, a).map_or_else(Vec::new, |s| {
+            s.keyframes
+                .iter()
+                .map(|(kt, k)| (query::to_comp_time(stage, e, *kt), k.clone()))
+                .collect()
+        })
+    };
+    let first = effects
+        .iter()
+        .flat_map(|e| params(e).into_iter().flat_map(move |a| keys_of(e, &a)))
+        .map(|(t, _)| t)
+        .min();
+    let first = from.or(first);
+    let effects = effects
+        .iter()
+        .filter_map(|e| {
+            let view = stage.prim(e)?;
+            let match_name = query::static_value(&view, "match_name")
+                .and_then(|v| v.as_str().map(str::to_owned))?;
+            // (One only Premiere has, or a pseudo effect, brings what it is made of.)
+            let own = view.value(bae_model::effect::DEFINITION_ATTR);
+            let definition = own.and_then(|v| serde_json::from_str::<EffectDef>(v.as_str()?).ok());
+            let mut preset = PresetEffect {
+                match_name,
+                definition,
+                disabled: query::static_value(&view, "enabled").and_then(|v| v.as_bool())
+                    == Some(false),
+                ..Default::default()
+            };
+            for a in params(e) {
+                let keys = keys_of(e, &a);
+                if let (Some(first), false) = (first, keys.is_empty()) {
+                    let keys = keys.into_iter().map(|(t, k)| (t - first, k)).collect();
+                    preset.keys.insert(a, keys);
+                } else if let Some(v) =
+                    query::sample_attr(stage, e, &a, query::to_key_time(stage, e, t))
+                        .or_else(|| query::static_value(&view, &a))
+                {
+                    preset.values.insert(a, v);
+                }
+            }
+            let state = bae_model::effect::STATE_ATTR;
+            if let Some(v) = view.value(state) {
+                preset.values.insert(state.to_owned(), v.clone());
+            }
+            Some(preset)
+        })
+        .collect();
+    Preset {
+        format: "bae-animation-preset".into(),
+        version: 1,
+        effects,
+        properties: Vec::new(),
+        styles: Vec::new(),
+        contents: Vec::new(),
+        placed: None,
+        skipped: Vec::new(),
+        unused: Vec::new(),
+    }
+}
+
+/// Writes a preset to `path`, and the panels list it.
+pub fn save(resources: &bae_app::Resources, path: &Path, preset: &Preset) -> std::io::Result<()> {
+    if let Some(folder) = path.parent() {
+        std::fs::create_dir_all(folder)?;
+    }
+    let data = serde_json::to_vec_pretty(preset).map_err(std::io::Error::other)?;
+    std::fs::write(path, data)?;
+    if let Some(index) = resources.get::<Arc<PresetIndex>>() {
+        index.refresh(true);
+    }
+    Ok(())
 }
 
 /// Whether `path` names a preset file (BAE's or AE's).
@@ -357,6 +474,7 @@ pub fn read(path: &Path) -> Option<Preset> {
         properties: content.properties,
         styles: content.styles,
         contents: content.contents,
+        placed: content.placed,
         unused: content.unused,
         skipped: content.skipped,
     })
@@ -515,6 +633,7 @@ mod tests {
             properties: Vec::new(),
             styles: Vec::new(),
             contents: Vec::new(),
+            placed: None,
             skipped: Vec::new(),
             unused: Vec::new(),
         };

@@ -7,8 +7,7 @@
 use std::path::Path;
 use std::sync::Arc;
 
-use bae_model::{Keyframe, PrimPath, Stage, Time};
-use bae_motion::effect::PresetEffect;
+use bae_model::{PrimPath, Stage, Time};
 use bae_motion::query;
 use bae_ui::files::{OpenRequest, SaveRequest, SharedFilePicker};
 use bae_ui::{PanelContext, tr};
@@ -37,75 +36,9 @@ pub(crate) fn effects_to_save(session: &SharedSession) -> Vec<PrimPath> {
         .collect()
 }
 
-/// The preset of `effects`: each parameter's keyframes, else its value at
-/// comp time `t`. AE applies a preset's earliest keyframe at the current
-/// time and the others at their distance from it (AE 26.2), so the keys are
-/// stored from the earliest one.
+/// The preset of `effects`, its first keyframe at the current time (AE 26.2).
 pub(crate) fn preset_of(stage: &Stage, effects: &[PrimPath], t: Time) -> Preset {
-    let params = |e: &PrimPath| -> Vec<String> {
-        stage.prim(e).map_or_else(Vec::new, |v| {
-            v.attr_names()
-                .into_iter()
-                .filter(|a| a.starts_with("param:"))
-                .map(str::to_owned)
-                .collect()
-        })
-    };
-    // Keyframes in comp time.
-    let keys_of = |e: &PrimPath, a: &str| -> Vec<(Time, Keyframe)> {
-        query::attr_spec(stage, e, a).map_or_else(Vec::new, |s| {
-            s.keyframes
-                .iter()
-                .map(|(kt, k)| (query::to_comp_time(stage, e, *kt), k.clone()))
-                .collect()
-        })
-    };
-    let first = effects
-        .iter()
-        .flat_map(|e| params(e).into_iter().flat_map(move |a| keys_of(e, &a)))
-        .map(|(t, _)| t)
-        .min();
-    let effects = effects
-        .iter()
-        .filter_map(|e| {
-            let view = stage.prim(e)?;
-            let match_name = query::static_value(&view, "match_name")
-                .and_then(|v| v.as_str().map(str::to_owned))?;
-            let mut preset = PresetEffect {
-                match_name,
-                disabled: query::static_value(&view, "enabled").and_then(|v| v.as_bool())
-                    == Some(false),
-                ..Default::default()
-            };
-            for a in params(e) {
-                let keys = keys_of(e, &a);
-                if let (Some(first), false) = (first, keys.is_empty()) {
-                    let keys = keys.into_iter().map(|(t, k)| (t - first, k)).collect();
-                    preset.keys.insert(a, keys);
-                } else if let Some(v) =
-                    query::sample_attr(stage, e, &a, query::to_key_time(stage, e, t))
-                        .or_else(|| query::static_value(&view, &a))
-                {
-                    preset.values.insert(a, v);
-                }
-            }
-            let state = bae_model::effect::STATE_ATTR;
-            if let Some(v) = view.value(state) {
-                preset.values.insert(state.to_owned(), v.clone());
-            }
-            Some(preset)
-        })
-        .collect();
-    Preset {
-        format: "bae-animation-preset".into(),
-        version: 1,
-        effects,
-        properties: Vec::new(),
-        styles: Vec::new(),
-        contents: Vec::new(),
-        skipped: Vec::new(),
-        unused: Vec::new(),
-    }
+    of_effects(stage, effects, t, None)
 }
 
 /// Animation ▸ Save Animation Preset...: the save panel in the presets folder,
@@ -138,18 +71,12 @@ pub(crate) fn save(cx: &PanelContext<'_>, session: &SharedSession) {
     let Some(path) = SharedFilePicker::save(cx.resources, &request) else {
         return;
     };
-    if serde_json::to_vec_pretty(&preset)
-        .map_err(std::io::Error::other)
-        .and_then(|data| std::fs::write(&path, data))
-        .is_err()
-    {
+    if bae_ui_panels::presets::save(cx.resources, &path, &preset).is_err() {
         crate::dialogs::alert(
             cx,
             tr("Save Animation Preset"),
             tr("The preset could not be saved.").to_owned(),
         );
-    } else if let Some(index) = cx.resources.get::<Arc<PresetIndex>>() {
-        index.refresh(true);
     }
 }
 

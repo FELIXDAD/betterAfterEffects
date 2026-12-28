@@ -391,6 +391,7 @@ impl Command for CaptionsToGraphics {
                     match_name: SHADOW.to_owned(),
                     values: own.into_iter().collect(),
                     definition: None,
+                    name: None,
                     index: None,
                 };
                 ApplyEffect::new(self.defs.clone()).run(tx, effect)?;
