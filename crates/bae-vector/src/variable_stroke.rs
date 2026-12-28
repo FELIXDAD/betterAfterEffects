@@ -437,9 +437,15 @@ fn turn(out: &mut BezPath, t: &Turn, style: &StrokeStyle) {
 }
 
 /// Goes round the end at `t` (walking out along `before`), from its left to
-/// its right. `slope`: how the half width changes there, outward.
-fn cap(out: &mut BezPath, t: &Turn, slope: f64, style: &StrokeStyle) {
-    let (d, r) = (t.before, t.r_before);
+/// its right, which is `other` away. `slope`: how the half width changes
+/// there, outward.
+fn cap(out: &mut BezPath, t: &Turn, other: f64, slope: f64, style: &StrokeStyle) {
+    // (Around the middle of the two.)
+    let (d, r) = (t.before, (t.r_before + other) / 2.0);
+    let t = Turn {
+        p: t.p + left(d, (t.r_before - other) / 2.0),
+        ..*t
+    };
     out.line_to(t.p + left(d, r));
     match style.cap {
         LineCap::Butt => {}
@@ -483,6 +489,45 @@ pub fn outline(path: &BezPath, style: &StrokeStyle, tolerance: f64) -> BezPath {
             }
             None if sub.closed => ring(&mut out, &nodes, &radius, style),
             None => open(&mut out, &nodes, &radius, style),
+        }
+    }
+    out
+}
+
+/// The outline of `path` stroked with `style` where each side has a width of
+/// its own: `sides` says how far the left and the right one are from the path,
+/// as factors of half the stroke's width, at a part (0–1) of each contour's
+/// length. `breaks`: the parts between which straight edges are near enough.
+pub fn with_sides(
+    path: &BezPath,
+    style: &StrokeStyle,
+    breaks: &[f64],
+    sides: &dyn Fn(f64) -> [f64; 2],
+    tolerance: f64,
+) -> BezPath {
+    let mut out = BezPath::new();
+    let half = style.width.max(0.0) / 2.0;
+    if half <= 0.0 {
+        return out;
+    }
+    for sub in flatten(path, tolerance) {
+        let total = sub.nodes.last().map_or(0.0, |n| n.s);
+        if total <= 0.0 {
+            continue;
+        }
+        let at: Vec<f64> = breaks.iter().map(|part| part * total).collect();
+        let nodes = refine(&sub.nodes, &at);
+        let side = |i: usize| move |s: f64| half * sides((s / total).clamp(0.0, 1.0))[i].max(0.0);
+        let (left, right) = (side(0), side(1));
+        let radii: [&dyn Fn(f64) -> f64; 2] = [&left, &right];
+        match dashes(style, total) {
+            Some(runs) => {
+                for (from, to) in runs {
+                    open_between(&mut out, &cut(&nodes, from, to), radii, style);
+                }
+            }
+            None if sub.closed => ring_between(&mut out, &nodes, radii, style),
+            None => open_between(&mut out, &nodes, radii, style),
         }
     }
     out
@@ -586,6 +631,16 @@ fn directions(nodes: &[Node]) -> Vec<Vec2> {
 }
 
 fn open(out: &mut BezPath, nodes: &[Node], radius: &dyn Fn(f64) -> f64, style: &StrokeStyle) {
+    open_between(out, nodes, [radius; 2], style);
+}
+
+/// `radii`: of the left side and of the right one.
+fn open_between(
+    out: &mut BezPath,
+    nodes: &[Node],
+    radii: [&dyn Fn(f64) -> f64; 2],
+    style: &StrokeStyle,
+) {
     let nodes: Vec<Node> = {
         let mut kept: Vec<Node> = Vec::with_capacity(nodes.len());
         for n in nodes {
@@ -599,11 +654,10 @@ fn open(out: &mut BezPath, nodes: &[Node], radius: &dyn Fn(f64) -> f64, style: &
     let (Some(&first), Some(&last)) = (dirs.first(), dirs.last()) else {
         return;
     };
-    let slopes = slopes(&nodes, radius);
-    let turns: Vec<Turn> = nodes
-        .iter()
-        .enumerate()
-        .map(|(i, n)| {
+    let side = |radius: &dyn Fn(f64) -> f64| -> Vec<Turn> {
+        let slopes = slopes(&nodes, radius);
+        let all = nodes.iter().enumerate();
+        all.map(|(i, n)| {
             let r = radius(n.s);
             Turn {
                 p: n.p,
@@ -616,33 +670,47 @@ fn open(out: &mut BezPath, nodes: &[Node], radius: &dyn Fn(f64) -> f64, style: &
                 corner: n.corner,
             }
         })
-        .collect();
-    let n = turns.len();
+        .collect()
+    };
+    let [lefts, rights] = radii.map(side);
+    let n = lefts.len();
     // How the half width goes on changing past each end.
     let slope = |end: f64, inside: f64| {
         let out = (end - inside).signum() * 0.01;
-        (radius(end + out) - radius(end)) / 0.01
+        let one = |radius: &dyn Fn(f64) -> f64| (radius(end + out) - radius(end)) / 0.01;
+        (one(radii[0]) + one(radii[1])) / 2.0
     };
     let (s0, s1) = (nodes[0].s, nodes[n - 1].s);
-    out.move_to(turns[0].p + left(first, turns[0].r_after));
-    for t in &turns[1..n - 1] {
+    out.move_to(lefts[0].p + left(first, lefts[0].r_after));
+    for t in &lefts[1..n - 1] {
         turn(out, t, style);
     }
-    cap(out, &turns[n - 1], slope(s1, s0), style);
-    for t in turns[1..n - 1].iter().rev() {
+    let end = rights[n - 1].r_before;
+    cap(out, &lefts[n - 1], end, slope(s1, s0), style);
+    for t in rights[1..n - 1].iter().rev() {
         turn(out, &t.back(), style);
     }
-    cap(out, &turns[0].back(), slope(s0, s1), style);
+    let end = lefts[0].r_after;
+    cap(out, &rights[0].back(), end, slope(s0, s1), style);
     out.close_path();
 }
 
 fn ring(out: &mut BezPath, nodes: &[Node], radius: &dyn Fn(f64) -> f64, style: &StrokeStyle) {
+    ring_between(out, nodes, [radius; 2], style);
+}
+
+fn ring_between(
+    out: &mut BezPath,
+    nodes: &[Node],
+    radii: [&dyn Fn(f64) -> f64; 2],
+    style: &StrokeStyle,
+) {
     let dirs = directions(nodes);
     let n = dirs.len();
     let total = nodes[n].s;
-    let slopes = slopes(nodes, radius);
-    let turns: Vec<Turn> = (0..n)
-        .map(|i| {
+    let side = |radius: &dyn Fn(f64) -> f64| -> Vec<Turn> {
+        let slopes = slopes(nodes, radius);
+        let all = (0..n).map(|i| {
             let r = radius(nodes[i].s);
             Turn {
                 p: nodes[i].p,
@@ -656,13 +724,15 @@ fn ring(out: &mut BezPath, nodes: &[Node], radius: &dyn Fn(f64) -> f64, style: &
                 slope_after: slopes[i],
                 corner: nodes[i].corner,
             }
-        })
-        .collect();
-    for back in [false, true] {
+        });
+        all.collect()
+    };
+    for (back, radius) in [false, true].into_iter().zip(radii) {
+        let turns = side(radius);
         let walk: Vec<Turn> = if back {
             turns.iter().rev().map(|t| t.back()).collect()
         } else {
-            turns.clone()
+            turns
         };
         out.move_to(walk[0].p + left(walk[0].before, walk[0].r_before));
         for t in &walk {
@@ -870,5 +940,36 @@ mod tests {
         line.move_to((0.0, 0.0));
         line.line_to((3.0, 0.0));
         assert!(merged(&line, &style(20.0, LineJoin::Miter), 0.01).is_none());
+    }
+
+    /// Each side is as far away as it says, and the same on both is the usual outline.
+    #[test]
+    fn sides_have_widths_of_their_own() {
+        let mut path = BezPath::new();
+        path.move_to((0.0, 0.0));
+        path.line_to((100.0, 0.0));
+        let style = StrokeStyle {
+            width: 10.0,
+            ..StrokeStyle::default()
+        };
+        // From nothing to 5 above it, and 10 below all along.
+        let out = with_sides(&path, &style, &[], &|t| [t, 2.0], 0.1);
+        near(out.area().abs(), 100.0 * 2.5 + 100.0 * 10.0, 1e-6);
+        let around = out.bounding_box();
+        near(around.y0, -5.0, 1e-6);
+        near(around.y1, 10.0, 1e-6);
+        let mut round = path.clone();
+        round.line_to((100.0, 60.0));
+        round.close_path();
+        for path in [path, round] {
+            for cap in [LineCap::Butt, LineCap::Round, LineCap::Projecting] {
+                let style = StrokeStyle {
+                    cap,
+                    ..style.clone()
+                };
+                let same = with_sides(&path, &style, &[], &|_| [1.0; 2], 0.1);
+                near(same.area(), outline(&path, &style, 0.1).area(), 1e-6);
+            }
+        }
     }
 }

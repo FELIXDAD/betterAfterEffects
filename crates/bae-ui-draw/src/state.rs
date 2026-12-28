@@ -124,6 +124,9 @@ pub struct DrawState {
     pub finding: crate::find::Finding,
     /// The canvas is to show this one in its middle.
     pub go_to: Option<PrimPath>,
+    /// The place of a stroke's width that was clicked last with the width tool: whose, and which
+    /// part of the length.
+    pub width_at: Option<(PrimPath, f64)>,
     /// Edit ▸ Preferences.
     pub prefs: crate::prefs::Prefs,
     /// The page of its dialog a line of the menu asked for, and how often it was opened.
@@ -250,6 +253,7 @@ impl Default for DrawState {
             edited: None,
             warp: None,
             prefs: Default::default(),
+            width_at: None,
             page: (0, 0),
             stroke_in_front: false,
             recent: Vec::new(),

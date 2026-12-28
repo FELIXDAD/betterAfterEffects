@@ -6,7 +6,7 @@
 //! let go of: that is one command.
 // Covers in part: `ai:panel/AdobeTransformObjects1`, `ai:menu/AdobeTransformObjects1`: size without strokes, corners of a kind are one for all four
 // Covers in part: `ai:panel/AdobeAlignObjects2`, `ai:menu/AdobeAlignObjects2`: to the selection and to the first artboard, no key object, not by what texts cover
-// Covers in part: `ai:panel/Adobe Stroke Palette`, `ai:menu/Adobe Stroke Palette`: weight, cap, corner, limit, side, dashes and arrowheads; no profiles, dashes are not fitted to corners
+// Covers in part: `ai:panel/Adobe Stroke Palette`, `ai:menu/Adobe Stroke Palette`: weight, cap, corner, limit, side, dashes, arrowheads and profiles of our own; dashes are not fitted to corners
 // Covers in part: `ai:panel/AdobePathfinderPalette1`, `ai:menu/AdobePathfinderPalette1`: no Outline, no compound shapes, no options and trap
 // Covers in part: `ai:panel/Adobe Transparency Palette Menu Item`, `ai:menu/Adobe Transparency Palette Menu Item`: opacity, blending, isolation and masks; masks go along with what they mask, no knockout groups, not compared with Illustrator in a window yet
 // Covers in part: `ai:panel/Adobe Property Palette`, `ai:menu/Adobe Property Palette`: place, color, weight, opacity and aligning of the selection, units and rulers of the document
@@ -14,6 +14,7 @@
 use std::collections::{BTreeMap, HashMap};
 use std::sync::Arc;
 
+use bae_draw::widths::{self, Widths};
 use bae_draw::{look, query};
 use bae_model::{PREVIEW, PrimPath, PrimType, Stage, Value};
 use bae_ui::action::ids::REVERT_PREVIEW;
@@ -59,6 +60,20 @@ const ARROWS: [(&str, &str, &str); 2] = [
     ("arrow_end", "stroke:arrow_end", "end"),
 ];
 const BEYOND: &str = "stroke:arrow_beyond";
+const PROFILE: &str = "stroke:profile";
+/// A profile that is none of those to choose from.
+const CUSTOM: &str = "Custom";
+
+/// What the menu calls it.
+fn profile_of(widths: Option<Widths>) -> String {
+    let Some(widths) = widths else {
+        return "uniform".to_owned();
+    };
+    let same = |(_, places): &&(&str, &[widths::Place])| *places == widths.places();
+    let known = widths::KNOWN.iter().find(same);
+    known.map_or(CUSTOM, |(name, _)| name).to_owned()
+}
+
 /// The buttons of the Align panel, as the command calls them.
 pub const ALIGN: &[(&str, &str)] = &[
     ("left", "left"),
@@ -143,7 +158,7 @@ impl Seen {
         }
         let paint = ["fill:kind", "fill:color", "stroke:kind", "stroke:color"];
         let of_paint = PAINT.iter().map(|(_, a)| *a).chain([DASHES]).chain(paint);
-        let arrows = ARROWS.iter().map(|(_, a, _)| *a).chain([BEYOND]);
+        let arrows = ARROWS.iter().map(|(_, a, _)| *a).chain([BEYOND, PROFILE]);
         let of_paint = of_paint.chain(arrows);
         for attr in of_paint {
             let value = same(stage, &out.painted, attr);
@@ -199,7 +214,7 @@ fn same(stage: &Stage, objects: &[PrimPath], attr: &str) -> Option<Value> {
         };
         // (No dashes at all are none of them, and no arrowhead is one without a name.)
         value.or_else(|| match attr {
-            DASHES => Some(Value::FloatList(Vec::new())),
+            DASHES | PROFILE => Some(Value::FloatList(Vec::new())),
             _ if ARROWS.iter().any(|(_, a, _)| *a == attr) => Some(Value::String(String::new())),
             _ => None,
         })
@@ -292,6 +307,18 @@ impl Selected {
             false => vec![("art.set_look", json!({"objects": objects, "set": set}))],
         };
         self.shows.run(cx, all, step);
+    }
+
+    /// How wide the strokes are along their paths. `None`: not all in one way; `Some(None)`: each is
+    /// equally wide.
+    fn widths(&self) -> Option<Option<Widths>> {
+        let value = self.seen.values.get(PROFILE)?.as_ref()?;
+        Some(Widths::of(Some(value)))
+    }
+
+    fn set_profile(&mut self, cx: &mut PanelContext<'_>, places: Vec<f64>, step: Step) {
+        let set = json!({PROFILE: {"type": "float_list", "value": places}});
+        self.set_look(cx, &self.seen.painted.clone(), set, step);
     }
 
     /// The point of the frame that the numbers are about.
@@ -629,6 +656,15 @@ impl Side for Selected {
                 (Some(a), Some(b)) if has_stroke && a != b => Is::Now(Shown::On(false)),
                 _ => Is::Idle(None),
             },
+            "profile" if has_stroke => {
+                let name = self.widths().map(|widths| Shown::Text(profile_of(widths)));
+                known(name)
+            }
+            "profile" => Is::Idle(None),
+            "flip_along" | "flip_across" => match self.widths() {
+                Some(Some(_)) if has_stroke => Is::Now(Shown::On(false)),
+                _ => Is::Idle(None),
+            },
             "link" => Is::Now(Shown::On(self.linked)),
             "to" => Is::Now(Shown::Text(
                 if self.to_artboard {
@@ -696,6 +732,11 @@ impl Side for Selected {
             ("link_scales", Shown::On(on)) => self.linked_arrows = on,
             ("arrow_align", Shown::Text(at)) => {
                 self.set_arrows(cx, json!({"beyond": at == "extend"}), step);
+            }
+            ("profile", Shown::Text(name)) if name != CUSTOM => {
+                let known = widths::KNOWN.iter().find(|(known, _)| *known == name);
+                let places = known.map_or_else(Vec::new, |(_, places)| places.concat());
+                self.set_profile(cx, places, step);
             }
             ("link", Shown::On(on)) => self.linked = on,
             ("to", Shown::Text(to)) => self.to_artboard = to == "artboard",
@@ -770,6 +811,12 @@ impl Side for Selected {
                 let set = none(id.trim_end_matches("_none"));
                 self.set_look(cx, &self.seen.painted.clone(), set, Step::Done);
             }
+            "flip_along" | "flip_across" => {
+                if let Some(Some(widths)) = self.widths() {
+                    let places = widths.flipped(id == "flip_along").places().concat();
+                    self.set_profile(cx, places, Step::Done);
+                }
+            }
             "more_appearance" => cx.open_panel("ai.appearance"),
             "swap_arrows" => {
                 let named = |attr: &str| match self.arrow(attr) {
@@ -784,6 +831,16 @@ impl Side for Selected {
     }
 
     fn choices(&self, cx: &PanelContext<'_>, control: &Part) -> Option<Vec<(String, String)>> {
+        if control.id == "profile" {
+            let named = |name: &str| (name.to_owned(), tr(name).to_owned());
+            let mut out = vec![("uniform".to_owned(), tr("Uniform").to_owned())];
+            out.extend(widths::KNOWN.iter().map(|(name, _)| named(name)));
+            // (One that was made with the width tool.)
+            if matches!(self.widths(), Some(Some(w)) if profile_of(Some(w.clone())) == CUSTOM) {
+                out.push(named(CUSTOM));
+            }
+            return Some(out);
+        }
         ARROWS.iter().find(|(id, ..)| *id == control.id)?;
         let mut out = vec![("none".to_owned(), tr("None").to_owned())];
         let known = bae_draw::arrow::KNOWN.into_iter();
@@ -989,6 +1046,14 @@ pub const ZH: &[(&str, &str)] = &[
     ("BAI Bar", "竖线"),
     ("Arrowheads", "箭头"),
     ("None", "无"),
+    ("Uniform", "等比"),
+    (CUSTOM, "自定"),
+    ("Pointed Ends", "两头尖"),
+    ("Pointed End", "终点尖"),
+    ("Pointed Start", "起点尖"),
+    ("Narrow Middle", "中间细"),
+    ("Drop", "水滴"),
+    ("One Side", "单侧"),
     ("Mixed", "不一样"),
     ("Gradient", "渐变"),
     ("Pattern", "图案"),
@@ -1131,7 +1196,17 @@ mod tests {
             desk.is(stroke, "join"),
             Is::Now(Shown::Text("miter".into()))
         );
-        assert_eq!(desk.is(stroke, "profile"), Is::NotDone);
+        let text = |v: &str| Is::Now(Shown::Text(v.into()));
+        assert_eq!(desk.is(stroke, "profile"), text("uniform"));
+        let pointed = widths::KNOWN[1].0;
+        desk.set(stroke, "profile", Shown::Text(pointed.into()), Step::Done);
+        assert_eq!(desk.is(stroke, "profile"), text(pointed));
+        let window = crate::windows::tables().get(stroke).unwrap();
+        let flip = window.part("flip_along").unwrap();
+        desk.go(|side, cx| side.press(cx, flip));
+        assert_eq!(desk.is(stroke, "profile"), text(widths::KNOWN[2].0));
+        desk.set(stroke, "profile", Shown::Text("uniform".into()), Step::Done);
+        assert_eq!(desk.is(stroke, "profile"), text("uniform"));
         // Without a stroke there is nothing to be wider.
         let window = crate::windows::tables().get(crate::PROPERTIES).unwrap();
         let none = window.part("stroke_none").unwrap();

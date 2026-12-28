@@ -61,8 +61,9 @@ pub enum Tool {
     Scale,
     Shear,
     Eyedropper,
-    // (And of this: `canvas/distort.rs`.)
+    // (And of these: `canvas/distort.rs`, `canvas/width.rs`.)
     FreeTransform,
+    Width,
     // (And of these: `canvas/liquify.rs`, `canvas/measure.rs`.)
     Warp,
     Twirl,
@@ -162,6 +163,7 @@ impl Tool {
             "eyedropper" => Tool::Eyedropper,
             "blend" => Tool::Blend,
             "free_transform" => Tool::FreeTransform,
+            "width" => Tool::Width,
             "warp" => Tool::Warp,
             "twirl" => Tool::Twirl,
             "pucker" => Tool::Pucker,

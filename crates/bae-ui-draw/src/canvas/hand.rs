@@ -1939,3 +1939,36 @@ fn a_corner_is_dragged_round() {
     hand.desk.undo();
     assert_eq!(radius(&hand, 1), 0.0);
 }
+
+/// The width tool: pulled away from a path its stroke is as wide there as the pointer is away, on
+/// both sides; with Alt on one. Delete takes that place away again.
+#[test]
+fn a_stroke_is_pulled_wider() {
+    use bae_draw::widths::Widths;
+    let mut hand = hand(Tool::Width);
+    let art = hand.desk.objects[3].clone();
+    let widths = |hand: &Hand| {
+        let view = hand.desk.stage.prim(&art).unwrap();
+        Widths::of(view.value("stroke:profile")).map(|w| w.places().to_vec())
+    };
+    // The upper side of D, 180 to 340 at 390: its stroke is 2 wide, its way round 520.
+    hand.drag([260.0, 390.0], [260.0, 380.0], NONE);
+    let now = widths(&hand).unwrap();
+    assert_eq!(now.len(), 3);
+    let [part, left, right] = now[1];
+    let near = |a: f64, b: f64| assert!((a - b).abs() < 1e-3, "{a} {b}");
+    near(part, 80.0 / 520.0);
+    near(left, 10.0);
+    near(right, 10.0);
+    // One of its handles again, with Alt: that side alone.
+    hand.drag([260.0, 380.0], [260.0, 385.0], ALT);
+    let now = widths(&hand).unwrap();
+    near(now[1][1], 5.0);
+    near(now[1][2], 10.0);
+    // On the path it goes along.
+    hand.drag([260.0, 390.0], [300.0, 390.0], NONE);
+    near(widths(&hand).unwrap()[1][0], 120.0 / 520.0);
+    let act = |cx: &mut bae_ui::PanelContext<'_>| crate::objects::act("draw.clear", cx);
+    assert!(hand.desk.go(act));
+    assert_eq!(widths(&hand), None);
+}

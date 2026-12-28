@@ -13,6 +13,7 @@ use super::order::{home, in_order};
 use super::pathfinder::{look_of, new_path, outline_of, parts};
 use super::*;
 use crate::scene::{NoSources, Painter};
+use crate::widths::Widths;
 use crate::{look, place, query, shape};
 
 pub struct DivideBelow;
@@ -142,7 +143,10 @@ fn covered(view: &bae_model::PrimView<'_>, item: &str, path: &BezPath) -> BezPat
         ..StrokeStyle::default()
     };
     let options = kurbo::StrokeOpts::default();
-    let stroke = kurbo::stroke(path.iter(), &style.to_kurbo(), &options, 0.01);
+    let stroke = match Widths::of(of("profile")) {
+        Some(widths) => widths.outline(path, &style, 0.01),
+        None => kurbo::stroke(path.iter(), &style.to_kurbo(), &options, 0.01),
+    };
     let stroke = operators::uncrossed(&stroke, false).unwrap_or(stroke);
     match align.as_str() {
         "inside" => operators::merge(&[stroke, path.clone()], MergeMode::Intersect),

@@ -36,6 +36,7 @@ pub mod tiling;
 pub mod tones;
 pub mod trace;
 pub mod units;
+pub mod widths;
 
 pub use commands::{
     ColorMode, DrawModule, DrawingOutput, NewArt, NewArtboard, NewEffect, NewKind, NewMask, build,

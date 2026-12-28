@@ -25,6 +25,7 @@ use crate::place::{self, Placed};
 use crate::query::Shown;
 use crate::repeat::Repeat;
 use crate::tiling::Tiling;
+use crate::widths::Widths;
 use crate::{effects, look, query, shape, swatches};
 
 /// What this crate cannot make itself: letters need fonts, pictures their files. Where there is
@@ -1104,6 +1105,9 @@ fn fill_rule(view: &PrimView<'_>, item: &str) -> FillRule {
         .map_or(FillRule::NonZero, FillRule::from_token)
 }
 
+/// How far the outline of a stroke whose width changes is from it at most, in points.
+const NEAR_ENOUGH: f64 = 0.02;
+
 fn stroke(
     view: &PrimView<'_>,
     item: &str,
@@ -1134,14 +1138,23 @@ fn stroke(
     if align != "center" {
         style.width *= 2.0;
     }
-    let draw = DrawItem::Stroke(StrokeDraw {
-        path: path.clone(),
-        transform,
-        style,
-        brush,
-        opacity,
-        outline: None,
-    });
+    let draw = match Widths::of(of("profile")) {
+        Some(widths) => DrawItem::Fill(FillDraw {
+            path: widths.outline(path, &style, NEAR_ENOUGH),
+            transform,
+            rule: FillRule::NonZero,
+            brush,
+            opacity,
+        }),
+        None => DrawItem::Stroke(StrokeDraw {
+            path: path.clone(),
+            transform,
+            style,
+            brush,
+            opacity,
+            outline: None,
+        }),
+    };
     if align == "center" {
         return vec![draw];
     }
@@ -1172,6 +1185,7 @@ pub fn around(view: &PrimView<'_>) -> f64 {
             return 0.0;
         }
         let wide = of("width").and_then(Value::as_f64).unwrap_or(1.0);
+        let wide = wide * Widths::of(of("profile")).map_or(1.0, |w| w.most());
         match of("align").and_then(Value::as_str) {
             Some("inside") => 0.0,
             Some("outside") => wide,
@@ -1268,6 +1282,7 @@ fn stroke_outline(view: &PrimView<'_>, item: &str, path: &BezPath) -> BezPath {
                 0.05,
             )
         }
+        [DrawItem::Fill(f)] => f.path.clone(),
         _ => path.clone(),
     }
 }

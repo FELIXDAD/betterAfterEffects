@@ -309,6 +309,11 @@ pub fn act(id: &str, cx: &mut PanelContext<'_>) -> bool {
                 run("artboard.delete", json!({"artboards": [board]}));
             }
         }
+        "draw.clear" if state.tool == Tool::Width && state.width_at.is_some() => {
+            if let Some((command, params)) = crate::canvas::width::without(stage, &mut state) {
+                run(command, params);
+            }
+        }
         _ if selection.is_empty() => {}
         "draw.clear" => {
             state.select(Vec::new());

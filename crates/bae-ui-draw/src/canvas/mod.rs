@@ -30,6 +30,7 @@ mod turn;
 pub mod viewing;
 pub mod wand;
 mod way;
+pub mod width;
 
 use std::collections::HashMap;
 use std::sync::Arc;
@@ -135,6 +136,7 @@ pub struct Canvas {
     repeats: repeats::Repeats,
     distort: distort::Distort,
     corners: corners::Corners,
+    width: width::Width,
     liquify: liquify::Liquify,
     measure: measure::Measure,
     letters: Letters,
@@ -179,6 +181,7 @@ impl Canvas {
             repeats: repeats::Repeats::default(),
             distort: distort::Distort::default(),
             corners: corners::Corners::default(),
+            width: width::Width::default(),
             liquify: liquify::Liquify::default(),
             measure: measure::Measure::default(),
             letters: Letters::default(),
@@ -448,6 +451,7 @@ impl Canvas {
             self.repeats.stop(cx);
             self.distort.stop(cx);
             self.corners.stop(cx);
+            self.width.stop(cx);
             self.liquify.stop();
             self.measure.stop(state);
             self.pen.stop();
@@ -595,6 +599,9 @@ impl Canvas {
                     (self.select).pointer(ui, cx, response, screen, units, state, false);
                 }
             }
+            Tool::Width if free || self.width.is_busy() => {
+                (self.width).pointer(ui, cx, response, screen, units, state);
+            }
             Tool::Measure if free || self.measure.is_busy() => {
                 let units = state.units(cx.stage);
                 self.measure.pointer(ui, response, screen, &units, state);
@@ -660,7 +667,7 @@ impl Canvas {
                 if self.letters.is_open() => {}
             Tool::Artboard => (self.boards).paint(&painter, stage, screen, state, pointer),
             _ => {
-                let boxed = ![Tool::GroupSelection, Tool::Gradient].contains(&tool);
+                let boxed = ![Tool::GroupSelection, Tool::Gradient, Tool::Width].contains(&tool);
                 let boxed = boxed && !tool.turns() && !viewing.no_box;
                 (self.select).paint(&painter, stage, screen, state, pointer, boxed);
                 if tool.turns() {
@@ -668,6 +675,9 @@ impl Canvas {
                 }
                 if tool == Tool::FreeTransform {
                     self.distort.paint(&painter, screen);
+                }
+                if tool == Tool::Width {
+                    (self.width).paint(&painter, stage, screen, state, pointer);
                 }
                 if tool == Tool::Selection {
                     (self.repeats).paint(&painter, stage, screen, state);
