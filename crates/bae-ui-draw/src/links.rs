@@ -131,6 +131,21 @@ fn links(stage: &Stage, art: &PrimPath, out: &mut Vec<Link>) {
     }
 }
 
+/// The files of the pictures in `drawing`, each once.
+pub fn files(stage: &Stage, drawing: &PrimPath) -> Vec<AssetFile> {
+    let mut all = Vec::new();
+    for layer in query::layers(stage, drawing) {
+        links(stage, &layer, &mut all);
+    }
+    let mut out: Vec<AssetFile> = Vec::new();
+    for link in all {
+        if !out.iter().any(|file| file.original == link.file.original) {
+            out.push(link.file);
+        }
+    }
+    out
+}
+
 /// How the file is now, and where.
 fn found(file: &AssetFile, resolver: &AssetResolver) -> About {
     let missing = About {

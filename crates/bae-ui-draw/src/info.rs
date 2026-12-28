@@ -128,7 +128,7 @@ fn each(stage: &Stage, within: Vec<PrimPath>, does: &mut dyn FnMut(&PrimPath, &P
     }
 }
 
-fn told(stage: &Stage, drawing: &PrimPath, within: Vec<PrimPath>, kind: &str) -> Vec<String> {
+pub fn told(stage: &Stage, drawing: &PrimPath, within: Vec<PrimPath>, kind: &str) -> Vec<String> {
     let mut out = Vec::new();
     let mut names: BTreeSet<String> = BTreeSet::new();
     let name = |path: &PrimPath| crate::layers::name_of(stage, path);

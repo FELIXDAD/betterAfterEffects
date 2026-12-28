@@ -172,6 +172,7 @@ impl DialogSide for Dialogs {
         let known = known.chain(swatches::COMMANDS);
         let known = known.chain(crate::texts::COMMANDS);
         let known = known.chain([&crate::prefs::SET, &crate::raster::ASKED]);
+        let known = known.chain([&crate::package::RUN]);
         let known = known.chain([
             &crate::symbols::RUN,
             &crate::brushes::RUN,
@@ -196,6 +197,7 @@ impl DialogSide for Dialogs {
             && !crate::texts::is_missing(window.id, control.id)
             && !crate::prefs::is_missing(window.id, control.id)
             && !crate::raster::is_missing(window.id, control.id)
+            && !crate::package::is_missing(window.id, control.id)
             && !crate::tool_options::is_missing(window, control.id)
             && !LATER.contains(&(window.id, control.id))
     }
@@ -205,6 +207,7 @@ impl DialogSide for Dialogs {
             crate::tool_options::RUN,
             crate::prefs::SET,
             crate::raster::RUN,
+            crate::package::RUN,
         ];
         !own.contains(&does.id.as_str())
     }
@@ -230,6 +233,7 @@ impl DialogSide for Dialogs {
         crate::find::opens(cx, window, values);
         crate::texts::opens(cx, window, values);
         crate::prefs::opens(cx, window, values);
+        crate::package::opens(cx, window, values);
         crate::blends::opens(cx, window, values);
         crate::repeats::opens(cx, window, values);
         crate::envelopes::opens(cx, window, values);

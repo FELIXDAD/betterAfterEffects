@@ -33,6 +33,7 @@ mod masks;
 mod names;
 mod objects;
 mod open;
+mod package;
 mod paint;
 mod pattern_options;
 mod prefs;
@@ -268,6 +269,7 @@ impl ActionHandler for Views {
                 prefs::SET,
                 raster::PUT,
                 raster::RUN,
+                package::RUN,
             ]);
         all.map(str::to_owned).collect()
     }
@@ -285,6 +287,8 @@ impl ActionHandler for Views {
             open::has_loaded(cx.resources, &action.params);
         } else if action.id == open::PUT {
             open::put(cx, &action.params);
+        } else if action.id == package::RUN {
+            package::start(cx, &action.params);
         } else if action.id == canvas::REOPEN {
             state::of(cx.resources).lock().reopen(cx.stage);
         } else if action.id == save::SAVE {

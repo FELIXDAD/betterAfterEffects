@@ -90,7 +90,7 @@ pub fn ask(saving: &Saving, cx: &PanelContext<'_>, drawing: &PrimPath) {
 }
 
 /// The file it was opened from: `Ok(None)`: from none.
-fn original(
+pub fn original(
     stage: &Stage,
     drawing: &PrimPath,
     resources: &Resources,
@@ -176,7 +176,7 @@ pub fn name(file: &Path) -> String {
 
 /// What is said before it is saved; `None`: all of it is there. `gone`: why the file it was opened
 /// from is not to be had.
-fn lost(file: &Path, lost: &[Lost], gone: Option<&str>) -> Option<String> {
+pub fn lost(file: &Path, lost: &[Lost], gone: Option<&str>) -> Option<String> {
     let mut kinds: BTreeMap<LostKind, Vec<&str>> = BTreeMap::new();
     for one in lost {
         kinds

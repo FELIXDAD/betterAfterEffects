@@ -463,7 +463,7 @@ pub fn runs(cx: &PanelContext<'_>, window: &str, values: &Map<String, Json>) -> 
 }
 
 /// `name` as a file can be called.
-fn clean(name: &str) -> String {
+pub fn clean(name: &str) -> String {
     let no = |c: char| c.is_control() || r#"/\:*?"<>|"#.contains(c);
     let name: String = name.chars().map(|c| if no(c) { '-' } else { c }).collect();
     let name = name.trim().trim_end_matches('.');
