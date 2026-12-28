@@ -111,6 +111,8 @@ pub struct DrawState {
     pub wand_from: Option<egui::Pos2>,
     /// The blend tool was used: its next click goes with what is selected.
     pub blending: bool,
+    /// What is seen of a pattern while it is worked on.
+    pub pattern_view: crate::pattern_options::PatternView,
     /// What the dialog of Recolor Artwork works on.
     pub recolor: crate::recolor::Recolor,
     /// What the measure tool said last.
@@ -232,6 +234,7 @@ impl Default for DrawState {
             tool_options: Default::default(),
             wand_from: None,
             blending: false,
+            pattern_view: Default::default(),
             recolor: Default::default(),
             measured: None,
             figures: Default::default(),

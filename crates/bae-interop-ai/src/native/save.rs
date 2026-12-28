@@ -84,18 +84,24 @@ pub enum LostKind {
 }
 
 /// `drawing` in a copy of `stage` where the blends, repeats and envelopes BAI makes are groups of all
-/// that is seen of them, and which these were. `None`: it has none.
+/// that is seen of them, and which these were; and patterns of bricks or hexagons plain ones of
+/// larger pieces, which look the same. `None`: it has none.
 pub(crate) fn without_made(stage: &Stage, drawing: &PrimPath) -> Option<(Stage, Vec<Lost>)> {
-    let mut found = Vec::new();
+    let (mut found, mut tiled) = (Vec::new(), Vec::new());
     let mut open = vec![drawing.clone()];
     while let Some(path) = open.pop() {
-        let view = stage.prim(&path);
-        if view.is_some_and(|v| bae_draw::made::Made::of(&v).is_some()) {
-            found.push(path.clone());
+        if let Some(view) = stage.prim(&path) {
+            if bae_draw::made::Made::of(&view).is_some() {
+                found.push(path.clone());
+            }
+            let kind = view.value("tile_type").and_then(Value::as_str);
+            if kind.is_some_and(|kind| kind != "grid") {
+                tiled.push(path.clone());
+            }
         }
         open.extend(stage.children(&path));
     }
-    if found.is_empty() {
+    if found.is_empty() && tiled.is_empty() {
         return None;
     }
     let lost = found.iter().map(|path| Lost {
@@ -109,7 +115,9 @@ pub(crate) fn without_made(stage: &Stage, drawing: &PrimPath) -> Option<(Stage, 
     found.sort_by_key(|path| std::cmp::Reverse(path.as_str().len()));
     let expand = |tx: &mut bae_model::Transaction<'_>| {
         let mut all = found.iter();
-        all.try_for_each(|path| bae_draw::commands::expand_made(tx, path))
+        all.try_for_each(|path| bae_draw::commands::expand_made(tx, path))?;
+        let mut all = tiled.iter();
+        all.try_for_each(|path| bae_draw::commands::plain_pattern(tx, path))
     };
     copy.preview(&author, &|_| true, expand).ok()?;
     Some((copy, lost))

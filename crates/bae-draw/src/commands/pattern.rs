@@ -5,10 +5,13 @@ use std::collections::{BTreeMap, HashSet};
 use bae_vector::kurbo::Affine;
 use serde::Deserialize;
 
+use super::art::copies;
 use super::brush::take;
+use super::order::{GroupArt, GroupArtParams};
 use super::swatch::{self, NewSwatch};
 use super::symbol::numbered;
 use super::*;
+use crate::tiling::{Tile, Tiling};
 use crate::{PATTERNS, SWATCHES, query};
 
 #[derive(Clone, Debug, Serialize, JsonSchema)]
@@ -117,6 +120,24 @@ pub struct UpdatePatternParams {
     /// Of the piece that is repeated, from the left top corner of its artwork's coordinates on.
     #[serde(default)]
     pub size: Option<[f64; 2]>,
+    /// How the pieces lie side by side.
+    #[serde(default)]
+    pub tile: Option<TileKind>,
+    /// Of bricks: how much of a piece each row or column begins later, 0 to 1.
+    #[serde(default)]
+    pub offset: Option<f64>,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Deserialize, Serialize, JsonSchema)]
+#[serde(rename_all = "snake_case")]
+pub enum TileKind {
+    Grid,
+    BrickRow,
+    BrickColumn,
+    /// Hexagons that stand in columns.
+    HexColumn,
+    /// Hexagons that lie in rows.
+    HexRow,
 }
 
 impl Command for UpdatePattern {
@@ -153,6 +174,61 @@ impl Command for UpdatePattern {
             }
             set(tx, &p.pattern, "tile_size", Value::Vec2(size))?;
         }
+        if let Some(tile) = p.tile {
+            set(tx, &p.pattern, "tile_type", super::repeat::token(tile))?;
+        }
+        if let Some(offset) = p.offset {
+            if !(0.0..=1.0).contains(&offset) {
+                return Err(fail("a row of bricks begins less than a brick later"));
+            }
+            set(tx, &p.pattern, "brick_offset", Value::Float(offset))?;
+        }
         Ok(())
     }
+}
+
+/// Has `pattern` be a plain grid of larger pieces that look the same, for programs that know no
+/// other; one that is a grid stays as it is.
+pub fn plain_pattern(tx: &mut Transaction<'_>, pattern: &PrimPath) -> Result<(), CommandError> {
+    let tiling = Tiling::of(&tx.stage().require_prim(pattern)?);
+    let Some(tiling) = tiling.filter(|t| t.tile != Tile::Grid) else {
+        return Ok(());
+    };
+    let objects = query::artwork(tx.stage(), pattern);
+    let (size, places) = tiling.plain();
+    if objects.is_empty() || places.is_empty() {
+        return Ok(());
+    }
+    // One piece, cut to its size, and that as often as it is in the larger one.
+    let [w, h] = tiling.size;
+    let several = GroupArtParams {
+        objects,
+        name: None,
+        clip: false,
+        prim: None,
+    };
+    let piece = GroupArt.run(tx, several)?.path;
+    let edge = NewArt {
+        kind: NewKind::Shape {
+            shape: "rectangle".into(),
+            at: [w / 2.0, h / 2.0],
+            size: tiling.size,
+        },
+        name: None,
+        set: BTreeMap::from([("clips".to_owned(), Value::Bool(true))]),
+        mask: None,
+        effects: Vec::new(),
+    };
+    // (In the coordinates of the group, which are those of the pattern moved.)
+    let edge = super::art::add(tx, &piece, 0, edge)?;
+    let own = crate::place::Placed::of(&tx.stage().require_prim(&piece)?).matrix();
+    shift(tx, &edge, own.inverse())?;
+    for at in &places[1..] {
+        let copy = copies(tx, std::slice::from_ref(&piece), Vec::new())?;
+        shift(tx, &copy[0], Affine::translate(*at))?;
+    }
+    shift(tx, &piece, Affine::translate(places[0]))?;
+    set(tx, pattern, "tile_size", Value::Vec2(size))?;
+    set(tx, pattern, "tile_type", Value::Enum("grid".into()))?;
+    Ok(())
 }

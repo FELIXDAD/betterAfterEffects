@@ -114,6 +114,8 @@ pub struct Canvas {
     tiles: Option<Tiles>,
     /// What is worked on alone, above the others.
     inner: Option<Tiles>,
+    /// The other pieces of a pattern that is worked on.
+    around: Option<Tiles>,
     select: Select,
     shapes: Shapes,
     direct: Direct,
@@ -156,6 +158,7 @@ impl Canvas {
             looks: HashMap::new(),
             tiles: None,
             inner: None,
+            around: None,
             select: Select::default(),
             shapes: Shapes::default(),
             direct: Direct::default(),
@@ -261,7 +264,19 @@ impl Canvas {
             Some(_) if self.inner.is_none() => self.inner = tiles_of(cx),
             Some(_) => {}
         }
-        let carried = self.state.lock().carried.clone();
+        let (carried, copies, edge) = {
+            let state = self.state.lock();
+            let copies = isolated
+                .and_then(|one| crate::pattern_options::around(cx.stage, &state, &one.path));
+            let edge =
+                isolated.and_then(|one| crate::pattern_options::edge(cx.stage, &state, &one.path));
+            (state.carried.clone(), copies, edge)
+        };
+        match copies {
+            None => self.around = None,
+            Some(_) if self.around.is_none() => self.around = tiles_of(cx),
+            Some(_) => {}
+        }
         let view = |from: [f64; 2]| View {
             scale,
             origin: [0, 1]
@@ -269,7 +284,7 @@ impl Canvas {
             size: size.map(|v| v as u32),
             outline: viewing.outline,
         };
-        let put = |tiles: &Tiles| {
+        let put = |tiles: &Tiles, tint: Color32| {
             let place = |x: f64, y: f64| {
                 let at = [0, 1].map(|k| ([x, y][k] + corner[k]) / pixels);
                 pos2(at[0] as f32, at[1] as f32)
@@ -284,8 +299,7 @@ impl Canvas {
                 }
                 let uv = Rect::from_min_max(pos2(0.0, 0.0), pos2(1.0, 1.0));
                 let texture = egui::TextureId::User(tile.handle);
-                p.with_clip_rect(seen)
-                    .image(texture, whole, uv, Color32::WHITE);
+                p.with_clip_rect(seen).image(texture, whole, uv, tint);
             }
         };
         if let Some(tiles) = &mut self.tiles {
@@ -298,13 +312,28 @@ impl Canvas {
             };
             let carried = carried.as_ref().filter(|_| isolated.is_none());
             tiles.look_at(cx.stage, (drawing, &part), view([0.0; 2]), carried);
-            put(tiles);
+            put(tiles, Color32::WHITE);
         }
         if let (Some(one), Some(inner)) = (isolated, &mut self.inner) {
             p.rect_filled(area, 0.0, VEIL);
+            if let (Some((copies, dim)), Some(around)) = (copies, &mut self.around) {
+                let part = Part::Around(one.path.clone(), copies);
+                around.look_at(cx.stage, (drawing, &part), view(one.at), None);
+                put(
+                    around,
+                    Color32::from_white_alpha((dim * 255.0).round() as u8),
+                );
+            }
             let part = Part::Only(one.path.clone());
             inner.look_at(cx.stage, (drawing, &part), view(one.at), carried.as_ref());
-            put(inner);
+            put(inner, Color32::WHITE);
+            if let Some([w, h]) = edge {
+                let at =
+                    |x: f64, y: f64| on_screen((one.at[0] + x) * scale, (one.at[1] + y) * scale);
+                let edge = Rect::from_min_max(at(0.0, 0.0), at(w, h));
+                let line = Stroke::new(1.0, Color32::from_rgb(79, 128, 255));
+                p.rect_stroke(edge, 0.0, line, egui::StrokeKind::Middle);
+            }
         }
         let (rulers, active) = {
             let mut state = self.state.lock();

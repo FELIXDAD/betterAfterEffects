@@ -35,6 +35,8 @@ pub enum Part {
     /// A group, a layer, an object; or a symbol, about its registration point.
     Only(PrimPath),
     Without(PrimPath),
+    /// The pieces of a pattern around its own: so many columns and rows with that.
+    Around(PrimPath, [i64; 2]),
 }
 
 /// The lowest first.
@@ -309,6 +311,7 @@ impl Units {
             Part::Without(art) => (query::layers(stage, drawing), Some(art)),
             Part::Only(root) if query::is_apart(stage, root) => (query::artwork(stage, root), None),
             Part::Only(root) => (vec![root.clone()], None),
+            Part::Around(..) => (Vec::new(), None),
         };
         let kept = kept.unwrap_or(&none);
         for art in all.iter().rev() {
@@ -317,6 +320,18 @@ impl Units {
                 _ => Affine::IDENTITY,
             };
             read(stage, painter, art, within, (kept, without), &mut list);
+        }
+        if let Part::Around(pattern, copies) = part {
+            // (One piece: all of it follows whatever is done to the pattern.)
+            let scene = VectorScene {
+                items: painter.around_pattern(pattern, *copies),
+            };
+            list.extend(scene.bounds(true).map(|bounds| Unit {
+                path: pattern.clone(),
+                scene: Arc::new(scene),
+                by: Affine::IDENTITY,
+                bounds: bounds.inflate(1.0, 1.0),
+            }));
         }
         let places = list.iter().enumerate();
         let places = places.map(|(i, u): (usize, &Unit)| (u.path.clone(), i as u32));

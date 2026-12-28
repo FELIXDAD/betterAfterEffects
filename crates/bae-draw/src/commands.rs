@@ -71,7 +71,7 @@ pub use paste::{Copied, copied};
 pub use path::AnchorChange;
 pub use pathfinder::{OffsetJoins, PathfinderHow, new_outline};
 pub use paths::AverageAxis;
-pub use pattern::PatternOutput;
+pub use pattern::{PatternOutput, TileKind, plain_pattern};
 pub use points::{DeletePoints, PointsOf, split};
 pub use repeat::{GridFlip, GridKind, RepeatKind, RepeatOptions, expand_made};
 pub use simplify::FewerOutput;

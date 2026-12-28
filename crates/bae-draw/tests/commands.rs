@@ -3591,3 +3591,62 @@ fn what_is_in_a_box_goes_with_its_corners() {
     let flat = json!({"objects": [a], "from": [[0, 0], [1, 0], [2, 0], [3, 0]], "to": to});
     assert!(me.tries("art.distort", flat).is_err());
 }
+
+/// Bricks and hexagons: what is painted with them, and the same as a plain grid.
+#[test]
+fn a_pattern_of_bricks_is_also_a_plain_one() {
+    let mut me = Person::new("me");
+    let (drawing, layer, [a, _, c]) = abc(&mut me);
+    let fill = json!({"fill:kind": kind("color"), "fill:color": color(1.0)});
+    me.run("art.set_look", json!({"objects": [a], "set": fill}));
+    let made = me.run(
+        "pattern.create",
+        json!({"drawing": drawing, "objects": [a]}),
+    );
+    let pattern = made["pattern"].clone();
+    let with = json!({"type": "prim_ref", "value": pattern});
+    let set = json!({"fill:kind": kind("pattern"), "fill:pattern": with});
+    me.run("art.set_look", json!({"objects": [c], "set": set}));
+    // Where the pieces are: each is a red square, 20 by 20.
+    let pieces = |me: &Person| {
+        use bae_vector::scene::DrawItem;
+        fn go(items: &[DrawItem], out: &mut Vec<[i64; 2]>) {
+            for item in items {
+                match item {
+                    DrawItem::Layer(l) => go(&l.items, out),
+                    DrawItem::Fill(f) => {
+                        use bae_vector::kurbo::Shape as _;
+                        let is = (f.transform * f.path.clone()).bounding_box();
+                        out.push([is.x0.round() as i64, is.y0.round() as i64]);
+                    }
+                    other => panic!("{other:?}"),
+                }
+            }
+        }
+        let within = place::in_drawing(&me.stage, &p(&layer));
+        let painter =
+            bae_draw::scene::Painter::new(&me.stage, &p(&drawing), &bae_draw::scene::NoSources);
+        let mut out = Vec::new();
+        go(&painter.art(&p(&c), within), &mut out);
+        out.sort_unstable();
+        out.dedup();
+        out
+    };
+    let grid = pieces(&me);
+    let bricks = json!({"pattern": pattern, "tile": "brick_row", "offset": 0.5});
+    me.run("pattern.update", bricks);
+    let is = pieces(&me);
+    assert_ne!(is, grid);
+    me.stage
+        .transact(&me.author.clone(), "Plain", |tx| {
+            bae_draw::commands::plain_pattern(tx, &p(&pattern))
+        })
+        .unwrap();
+    let size = Some(Value::Vec2([20.0, 40.0]));
+    assert_eq!(me.value(&pattern, "tile_size"), size);
+    // (What only touches the outline can be there as well.)
+    let now = pieces(&me);
+    assert!(is.iter().all(|at| now.contains(at)), "{is:?} {now:?}");
+    let wrong = json!({"pattern": pattern, "offset": 1.5});
+    assert!(me.tries("pattern.update", wrong).is_err());
+}

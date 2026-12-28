@@ -435,7 +435,19 @@ pub(super) const SWATCH_GROUP: PrimSchema = PrimSchema {
 pub(super) const PATTERN: PrimSchema = PrimSchema {
     prim_type: PrimType::PATTERN,
     doc: "Pattern swatch of a drawing: the artwork of its tile, topmost first.",
-    attrs: &[string("name"), vec2("tile_size", [100.0, 100.0]).fixed()],
+    attrs: &[
+        string("name"),
+        vec2("tile_size", [100.0, 100.0]).fixed(),
+        choice(
+            "tile_type",
+            "grid",
+            &["grid", "brick_row", "brick_column", "hex_column", "hex_row"],
+        )
+        .doc("How the pieces lie side by side."),
+        float("brick_offset", 0.5)
+            .within(0.0, 1.0)
+            .doc("Of bricks: how much of a piece each row or column begins later."),
+    ],
 };
 
 /// What a brush goes by that is not always the same.

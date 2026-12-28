@@ -8,7 +8,7 @@ use std::sync::Arc;
 
 use bae_model::gradient::GradientColors;
 use bae_model::{PrimPath, PrimType, PrimView, Stage, TextDocument, Value};
-use bae_vector::kurbo::{Affine, BezPath, Point, Rect, Shape as _};
+use bae_vector::kurbo::{Affine, BezPath, Point, Rect, Shape as _, Vec2};
 use bae_vector::scene::{
     ClipDraw, DrawItem, FillDraw, ImageDraw, LayerDraw, MaskBy, MaskDraw, StrokeDraw, VectorScene,
 };
@@ -24,6 +24,7 @@ use crate::made::Made;
 use crate::place::{self, Placed};
 use crate::query::Shown;
 use crate::repeat::Repeat;
+use crate::tiling::Tiling;
 use crate::{effects, look, query, shape, swatches};
 
 /// What this crate cannot make itself: letters need fonts, pictures their files. Where there is
@@ -516,10 +517,7 @@ impl<'s> Painter<'s> {
             return None;
         }
         let pattern = of("pattern")?.as_prim_ref()?;
-        let size = match self.stage.prim(pattern)?.value("tile_size") {
-            Some(Value::Vec2(size)) if size.iter().all(|v| *v > 0.0) => *size,
-            _ => return None,
-        };
+        let tiling = Tiling::of(&self.stage.prim(pattern)?)?;
         let at = match of("pattern_at") {
             Some(Value::FloatList(at)) => Affine::new(at.as_slice().try_into().ok()?),
             _ => Affine::IDENTITY,
@@ -529,40 +527,10 @@ impl<'s> Painter<'s> {
             return None;
         }
         let area = (to.inverse() * transform * path.clone()).bounding_box();
-        let first = [area.x0 / size[0], area.y0 / size[1]].map(f64::floor);
-        // (One that only begins where the outline ends is not seen.)
-        let last = [area.x1 / size[0], area.y1 / size[1]].map(|v| v.ceil() - 1.0);
-        let last = [last[0].max(first[0]), last[1].max(first[1])];
-        let inside = query::artwork(self.stage, pattern);
-        let piece = self.all(&inside, Affine::IDENTITY, MAX_DEPTH);
-        let count = (last[0] - first[0] + 1.0) * (last[1] - first[1] + 1.0);
-        if count * weight(&piece).max(1) as f64 > MOST as f64 {
-            return None;
-        }
-        // What of the piece is beyond it is not seen.
-        let tile = Rect::new(0.0, 0.0, size[0], size[1]);
-        let covers = bounds(&piece).unwrap_or_default();
-        let piece = if tile.union(covers) == tile {
-            piece
-        } else {
-            let mut cut = LayerDraw::new(1.0, BlendMode::Normal, piece);
-            cut.clip = Some(Box::new(ClipDraw {
-                path: tile.to_path(0.1),
-                transform: Affine::IDENTITY,
-                rule: FillRule::NonZero,
-            }));
-            vec![DrawItem::Layer(cut)]
-        };
-        let mut items = Vec::with_capacity(count as usize * piece.len());
-        for y in 0..=(last[1] - first[1]) as usize {
-            for x in 0..=(last[0] - first[0]) as usize {
-                let by = [first[0] + x as f64, first[1] + y as f64];
-                let to = to * Affine::translate((by[0] * size[0], by[1] * size[1]));
-                let from = items.len();
-                items.extend(piece.iter().cloned());
-                items[from..].iter_mut().for_each(|i| place_item(i, to));
-            }
-        }
+        let piece = self.piece(pattern, tiling.size);
+        let most = MOST / weight(&piece).max(1);
+        let places = tiling.places(area, most)?;
+        let items = side_by(&piece, &places, to);
         let mut all = LayerDraw::new(1.0, BlendMode::Normal, items);
         all.clip = Some(Box::new(ClipDraw {
             path: path.clone(),
@@ -570,6 +538,36 @@ impl<'s> Painter<'s> {
             rule: fill_rule(view, item),
         }));
         Some(DrawItem::Layer(all))
+    }
+
+    /// The piece of a pattern, `size` large. What of it is beyond that is not seen.
+    fn piece(&self, pattern: &PrimPath, size: [f64; 2]) -> Vec<DrawItem> {
+        let inside = query::artwork(self.stage, pattern);
+        let piece = self.all(&inside, Affine::IDENTITY, MAX_DEPTH);
+        let tile = Rect::new(0.0, 0.0, size[0], size[1]);
+        let covers = bounds(&piece).unwrap_or_default();
+        if tile.union(covers) == tile {
+            return piece;
+        }
+        let mut cut = LayerDraw::new(1.0, BlendMode::Normal, piece);
+        cut.clip = Some(Box::new(ClipDraw {
+            path: tile.to_path(0.1),
+            transform: Affine::IDENTITY,
+            rule: FillRule::NonZero,
+        }));
+        vec![DrawItem::Layer(cut)]
+    }
+
+    /// The pieces of a pattern around its own, `copies` columns and rows with that, which is not
+    /// among them.
+    pub fn around_pattern(&self, pattern: &PrimPath, copies: [i64; 2]) -> Vec<DrawItem> {
+        let view = self.stage.prim(pattern);
+        let Some(tiling) = view.and_then(|view| Tiling::of(&view)) else {
+            return Vec::new();
+        };
+        let mut places = tiling.around(copies);
+        places.retain(|at| at.hypot() > 1e-9);
+        side_by(&self.piece(pattern, tiling.size), &places, Affine::IDENTITY)
     }
 
     fn group(
@@ -1230,6 +1228,18 @@ fn side_by_side(items: Vec<DrawItem>) -> Vec<DrawItem> {
     }
     end(&mut faces, &mut out);
     out
+}
+
+/// `piece` at each of `places`, and then brought elsewhere by `to`.
+fn side_by(piece: &[DrawItem], places: &[Vec2], to: Affine) -> Vec<DrawItem> {
+    let mut items = Vec::with_capacity(places.len() * piece.len());
+    for at in places {
+        let to = to * Affine::translate(*at);
+        let from = items.len();
+        items.extend(piece.iter().cloned());
+        items[from..].iter_mut().for_each(|i| place_item(i, to));
+    }
+    items
 }
 
 /// What a stroke covers.

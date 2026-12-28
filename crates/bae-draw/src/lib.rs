@@ -31,6 +31,7 @@ pub mod scene;
 pub mod shape;
 pub mod stretch;
 pub mod swatches;
+pub mod tiling;
 pub mod tones;
 pub mod trace;
 pub mod units;

@@ -30,6 +30,7 @@ mod names;
 mod objects;
 mod open;
 mod paint;
+mod pattern_options;
 mod previews;
 mod recolor;
 mod repeats;

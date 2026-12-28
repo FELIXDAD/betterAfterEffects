@@ -80,9 +80,9 @@ pub const ITEMS: &[Item] = &[
     // Covers in part: `ai:menu/Knife Tool2`: not of texts and pictures, not compared in a window yet
     item("draw.divide_below", true),
     item("draw.isolate", true),
-    // Covers in part: `ai:menu/Adobe Make Pattern`: the piece is as large as the objects, no options and no pieces around it while it is edited, not compared in a window yet
+    // Covers in part: `ai:menu/Adobe Make Pattern`: the piece is as large as the objects, not compared in a window yet
     item("draw.pattern_make", true),
-    // Covers in part: `ai:menu/Adobe Edit Pattern`: its artwork alone, without the pieces around it, not compared in a window yet
+    // Covers in part: `ai:menu/Adobe Edit Pattern`: not compared in a window yet
     item("draw.pattern_edit", false),
     // Covers in part: `ai:menu/OffsetPath v22`: not of texts, not compared in a window yet
     item("draw.outline_stroke", true),
@@ -185,7 +185,7 @@ pub fn all_items() -> impl Iterator<Item = &'static Item> {
 }
 
 /// The pattern of the swatch that is selected, or that something selected is painted with.
-fn pattern(stage: &Stage, swatches: &[PrimPath], selection: &[PrimPath]) -> Option<PrimPath> {
+pub fn pattern(stage: &Stage, swatches: &[PrimPath], selection: &[PrimPath]) -> Option<PrimPath> {
     let of = |path: &PrimPath, attrs: &[&str]| {
         let view = stage.prim(path)?;
         let mut all = attrs.iter().filter_map(|a| view.value(a)?.as_prim_ref());
