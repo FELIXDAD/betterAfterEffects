@@ -71,7 +71,7 @@ dialog pr.offline_file "Offline File" "脱机文件" wide=384
     text end "Media End:" "媒体结束:" is=00:00:09:24 wide=96
     text duration "Media Duration:" "媒体持续时间:" is=00:00:10:00 wide=96
 
-dialog pr.adjustment_layer "Adjustment Layer" "调整图层" wide=294
+dialog pr.adjustment_layer "Adjustment Layer" "调整图层" wide=294 runs=item.new
   group "Video Settings" "视频设置"
     number width "Width:" "宽度:" 1..30000 is=960 wide=72
     number height "Height:" "高度:" 1..30000 is=540 wide=72
@@ -89,7 +89,7 @@ dialog pr.photoshop_file "New Photoshop File" "新建 Photoshop 文件" wide=294
     choice pixels "Pixel Aspect Ratio:" "像素长宽比:" wide=200
       - square "Square Pixels (1.0)" "方形像素 (1.0)"
 
-dialog pr.black_video "New Black Video" "新建黑场视频" wide=294
+dialog pr.black_video "New Black Video" "新建黑场视频" wide=294 runs=item.new
   group "Video Settings" "视频设置"
     number width "Width:" "宽度:" 1..30000 is=960 wide=72
     number height "Height:" "高度:" 1..30000 is=540 wide=72
@@ -98,7 +98,7 @@ dialog pr.black_video "New Black Video" "新建黑场视频" wide=294
     choice pixels "Pixel Aspect Ratio:" "像素长宽比:" wide=200
       - square "Square Pixels (1.0)" "方形像素 (1.0)"
 
-dialog pr.transparent_video "New Transparent Video" "新建透明视频" wide=294
+dialog pr.transparent_video "New Transparent Video" "新建透明视频" wide=294 runs=item.new
   group "Video Settings" "视频设置"
     number width "Width:" "宽度:" 1..30000 is=960 wide=72
     number height "Height:" "高度:" 1..30000 is=540 wide=72
@@ -108,7 +108,7 @@ dialog pr.transparent_video "New Transparent Video" "新建透明视频" wide=29
       - square "Square Pixels (1.0)" "方形像素 (1.0)"
 
 # The color comes from the color picker all programs share, afterwards.
-dialog pr.color_matte "New Color Matte" "新建颜色遮罩" wide=294
+dialog pr.color_matte "New Color Matte" "新建颜色遮罩" wide=294 runs=item.new
   group "Video Settings" "视频设置"
     number width "Width:" "宽度:" 1..30000 is=960 wide=72
     number height "Height:" "高度:" 1..30000 is=540 wide=72

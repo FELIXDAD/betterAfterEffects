@@ -24,7 +24,7 @@ use crate::captions;
 use crate::dialogs;
 use crate::habits::Habits;
 use crate::pictures::Pictures;
-use crate::session::SharedEdit;
+use crate::session::{EditSession, SharedEdit};
 use crate::windows::{self, State};
 
 /// A sequence, for the Project panel of any workspace.
@@ -170,9 +170,13 @@ pub(crate) fn ask(program: &SharedEdit, cx: &mut PanelContext<'_>) {
 
 /// The folder that is selected, or that of what is.
 fn folder(program: &SharedEdit, cx: &PanelContext<'_>) -> Option<PrimPath> {
-    let first = program.lock().items.first()?.clone();
+    folder_of(&program.lock(), cx.stage)
+}
+
+pub(crate) fn folder_of(session: &EditSession, stage: &Stage) -> Option<PrimPath> {
+    let first = session.items.first()?.clone();
     let is = |p: &PrimPath| {
-        let view = cx.stage.prim(p);
+        let view = stage.prim(p);
         view.is_some_and(|v| v.is_a(&PrimType::FOLDER))
     };
     match is(&first) {

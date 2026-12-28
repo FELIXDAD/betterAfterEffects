@@ -28,6 +28,7 @@ pub(crate) const FIT: &str = "pr.fit";
 /// The Marker window, which opens where a marker is already.
 pub(crate) const MARKER: &str = "pr.marker";
 
+// Covers in part: `pr:menu/file.new.adjustment-layer`, `pr:menu/file.new.black-video`, `pr:menu/file.new.color-matte`, `pr:menu/file.new.transparent-video`, `pr:PR-PRJ-020`: no bars, no countdown, nobody is asked for a name
 // Covers in part: `pr:menu/file.new.sequence`: its size, its rate and how many tracks only
 // Covers in part: `pr:menu/clip.speed-duration`: no pitch, no interpolation, always linked
 // Covers in part: `pr:menu/clip.video-options.frame-hold-options`: no filters; what it says of a clip that holds a frame already was not measured
@@ -55,6 +56,8 @@ fn missing(window: &str) -> &'static [&'static str] {
         "pr.add_tracks" => &["audio_kind", "submix_at", "submix_kind"],
         "pr.delete_tracks" => &["submix", "submix_which"],
         "pr.caption_track" => &["format", "stream", "style"],
+        // (A still has no rate of its own.)
+        _ if is_new_item(window) => &["rate", "pixels"],
         captions::EXPORT => &["format", "rate", "styling"],
         "pr.start_time" => &["default", "from_clip"],
         "pr.marker" => &["parameters", "add_parameter", "remove_parameter"],
@@ -67,6 +70,35 @@ fn missing(window: &str) -> &'static [&'static str] {
         _ => &[],
     }
 }
+
+/// File > New: an item without a file.
+fn is_new_item(window: &str) -> bool {
+    NEW_ITEMS.iter().any(|(id, ..)| *id == window)
+}
+
+/// Their windows, what they are, what they are called and their colour.
+type NewItem = (&'static str, &'static str, &'static str, Option<[f64; 4]>);
+const NEW_ITEMS: [NewItem; 4] = [
+    (
+        "pr.adjustment_layer",
+        "adjustment",
+        "Adjustment Layer",
+        None,
+    ),
+    (
+        "pr.black_video",
+        "solid",
+        "Black Video",
+        Some([0.0, 0.0, 0.0, 1.0]),
+    ),
+    ("pr.color_matte", "solid", "Color Matte", None),
+    (
+        "pr.transparent_video",
+        "solid",
+        "Transparent Video",
+        Some([0.0; 4]),
+    ),
+];
 
 fn is_missing(window: &str, control: &str) -> bool {
     let all = missing(window);
@@ -394,6 +426,16 @@ impl DialogSide for Dialogs {
                     .entry(OPEN)
                     .or_insert_with(|| Value::Text("HD 1080p".into()));
             }
+            // As large as the sequence in front.
+            id if is_new_item(id) => {
+                let size = t.map_or([1920, 1080], |t| t.sequence.size);
+                let rate = t.map_or(FrameRate::FPS_25, |t| t.sequence.frame_rate);
+                values.extend([
+                    ("width", Value::Number(size[0].into())),
+                    ("height", Value::Number(size[1].into())),
+                    ("rate", Value::Text(name_of(rate))),
+                ]);
+            }
             "pr.add_tracks" => {
                 let Some(t) = t else { return };
                 for (at, kind) in [
@@ -586,6 +628,19 @@ impl DialogSide for Dialogs {
                     .filter(|k| k["count"].as_f64() > Some(0.0));
                 let some: Vec<_> = some.collect();
                 (!some.is_empty()).then(|| does(json!({"sequence": sequence, "all": some})))?
+            }
+            id if let Some((_, kind, name, color)) =
+                NEW_ITEMS.iter().find(|(own, ..)| *own == id) =>
+            {
+                let folder = crate::project::folder_of(&session, cx.stage);
+                let folder = folder.map_or("/assets".to_owned(), |f| f.to_string());
+                let color = color.map_or(values.get("color").cloned(), |c| Some(json!(c)));
+                let aspect = session.timeline().map(|t| t.sequence.pixel_aspect);
+                does(json!({
+                    "kind": kind, "name": tr(name), "parent": folder, "color": color,
+                    "width": values.get("width"), "height": values.get("height"),
+                    "pixel_aspect": aspect,
+                }))
             }
             "pr.caption_track" => {
                 let sequence = &session.timeline()?.sequence.path;

@@ -313,6 +313,8 @@ pub struct NewItem;
 pub enum NewItemKind {
     Solid,
     Placeholder,
+    /// What its clip has done to it is done to all that is below that.
+    Adjustment,
 }
 
 #[derive(Deserialize, JsonSchema)]
@@ -352,7 +354,7 @@ impl Command for NewItem {
     type Output = NewItemOutput;
     const ID: &'static str = "item.new";
     const TITLE: &'static str = "New Item";
-    const DESCRIPTION: &'static str = "A solid (color, size, pixel aspect) or placeholder (size, frame rate, duration) item in the Project panel without a layer: AE File > Import > Solid... and Placeholder.... One undo step.";
+    const DESCRIPTION: &'static str = "A solid (color, size, pixel aspect), placeholder (size, frame rate, duration) or adjustment item (for clips of a sequence) in the Project panel without a layer: AE File > Import > Solid... and Placeholder.... One undo step.";
 
     fn run(
         &self,
@@ -373,6 +375,11 @@ impl Command for NewItem {
             .parent
             .or_else(|| p.replace.as_ref().and_then(PrimPath::parent))
         {
+            // (The folder of everything that is imported is made where it is missing.)
+            Some(parent) if parent.as_str() == ASSETS_FOLDER => {
+                ensure_folder(tx, &parent)?;
+                parent
+            }
             Some(parent) => {
                 tx.stage().require_prim(&parent)?;
                 parent
@@ -380,7 +387,7 @@ impl Command for NewItem {
             None => {
                 let folder = match p.kind {
                     NewItemKind::Solid => query::SOLIDS_FOLDER,
-                    NewItemKind::Placeholder => ASSETS_FOLDER,
+                    NewItemKind::Placeholder | NewItemKind::Adjustment => ASSETS_FOLDER,
                 };
                 let folder = PrimPath::new(folder).expect("valid");
                 ensure_folder(tx, &folder)?;
@@ -408,6 +415,9 @@ impl Command for NewItem {
                 set(tx, &item, "kind", Value::Enum("solid".into()))?;
                 let color = p.color.unwrap_or([0.5, 0.5, 0.5, 1.0]);
                 set(tx, &item, "solid_color", Value::Color(color))?;
+            }
+            NewItemKind::Adjustment => {
+                set(tx, &item, "kind", Value::Enum("adjustment".into()))?;
             }
             NewItemKind::Placeholder => {
                 set(tx, &item, "kind", Value::Enum("placeholder".into()))?;
