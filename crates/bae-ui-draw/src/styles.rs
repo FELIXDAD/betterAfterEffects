@@ -1,6 +1,6 @@
 //! The Graphic Styles panel: looks with a name. A click gives one to what is selected, which
 //! follows it from then on; and the dialog of its name.
-// Covers in part: `ai:panel/Adobe Style Palette`: no libraries, no merging, texts keep their colors, always a square as the preview, not compared with Illustrator in a window yet
+// Covers in part: `ai:panel/Adobe Style Palette`, `ai:menu/Adobe Style Palette`: no libraries, no merging, texts keep their colors, always a square as the preview, not compared with Illustrator in a window yet
 
 use bae_draw::commands::new_name;
 use bae_draw::query;

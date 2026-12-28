@@ -4,12 +4,12 @@
 //!
 //! A number that is dragged and a color that is picked only show (`live_preview`) until they are
 //! let go of: that is one command.
-// Covers in part: `ai:panel/AdobeTransformObjects1`: size without strokes, corners of a kind are one for all four
-// Covers in part: `ai:panel/AdobeAlignObjects2`: to the selection and to the first artboard, no key object, not by what texts cover
-// Covers in part: `ai:panel/Adobe Stroke Palette`: weight, cap, corner, limit, side, dashes and arrowheads; no profiles, dashes are not fitted to corners
-// Covers in part: `ai:panel/AdobePathfinderPalette1`: no Outline, no compound shapes, no options and trap
-// Covers in part: `ai:panel/Adobe Transparency Palette Menu Item`: opacity, blending and isolation; no masks and knockout groups
-// Covers in part: `ai:panel/Adobe Property Palette`: place, color, weight, opacity and aligning of the selection, units and rulers of the document
+// Covers in part: `ai:panel/AdobeTransformObjects1`, `ai:menu/AdobeTransformObjects1`: size without strokes, corners of a kind are one for all four
+// Covers in part: `ai:panel/AdobeAlignObjects2`, `ai:menu/AdobeAlignObjects2`: to the selection and to the first artboard, no key object, not by what texts cover
+// Covers in part: `ai:panel/Adobe Stroke Palette`, `ai:menu/Adobe Stroke Palette`: weight, cap, corner, limit, side, dashes and arrowheads; no profiles, dashes are not fitted to corners
+// Covers in part: `ai:panel/AdobePathfinderPalette1`, `ai:menu/AdobePathfinderPalette1`: no Outline, no compound shapes, no options and trap
+// Covers in part: `ai:panel/Adobe Transparency Palette Menu Item`, `ai:menu/Adobe Transparency Palette Menu Item`: opacity, blending and isolation; no masks and knockout groups
+// Covers in part: `ai:panel/Adobe Property Palette`, `ai:menu/Adobe Property Palette`: place, color, weight, opacity and aligning of the selection, units and rulers of the document
 
 use std::collections::{BTreeMap, HashMap};
 use std::sync::Arc;
@@ -41,7 +41,7 @@ const PAINT: &[(&str, &str)] = &[
     ("align", "stroke:align"),
     ("arrow_start_scale", "stroke:arrow_start_scale"),
     ("arrow_end_scale", "stroke:arrow_end_scale"),
-    // Covers in part: `ai:panel/internal palettes posing as plug-in menus-attributes`: no center point, image map, web address and note, not compared with Illustrator in a window yet
+    // Covers in part: `ai:panel/internal palettes posing as plug-in menus-attributes`, `ai:menu/internal palettes posing as plug-in menus-attributes`: no center point, image map, web address and note, not compared with Illustrator in a window yet
     ("overprint_fill", "fill:overprint"),
     ("overprint_stroke", "stroke:overprint"),
     ("rule", "fill:fill_rule"),

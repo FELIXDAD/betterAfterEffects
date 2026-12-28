@@ -1,6 +1,6 @@
 //! The Gradient panel: of the fill or the stroke, whichever its two squares have in front, of all that
 //! is selected; of what is drawn next while nothing is.
-// Covers in part: `ai:panel/Adobe Gradient Palette`: linear and radial, no freeform, presets and gradients along strokes, not compared with Illustrator in a window yet
+// Covers in part: `ai:panel/Adobe Gradient Palette`, `ai:menu/Adobe Gradient Palette`: linear and radial, no freeform, presets and gradients along strokes, not compared with Illustrator in a window yet
 
 use std::collections::BTreeMap;
 

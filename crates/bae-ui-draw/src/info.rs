@@ -1,7 +1,7 @@
 //! The Info panel: where the pointer is, how large what is selected is and what it is painted with.
 //! The Document Info panel: lines about the document and about what is in it.
-// Covers in part: `ai:panel/internal palettes posing as plug-in menus-info`: no distance and angle while something is dragged, no density under the eyedropper, not compared with Illustrator in a window yet
-// Covers in part: `ai:panel/DocInfo1`: document, objects, colors, fonts and pictures; no styles, brushes, repeats, details of fonts and no saving, not compared with Illustrator in a window yet
+// Covers in part: `ai:panel/internal palettes posing as plug-in menus-info`, `ai:menu/internal palettes posing as plug-in menus-info`: no distance and angle while something is dragged, no density under the eyedropper, not compared with Illustrator in a window yet
+// Covers in part: `ai:panel/DocInfo1`, `ai:menu/DocInfo1`: document, objects, colors, fonts and pictures; no styles, brushes, repeats, details of fonts and no saving, not compared with Illustrator in a window yet
 
 use std::collections::BTreeSet;
 

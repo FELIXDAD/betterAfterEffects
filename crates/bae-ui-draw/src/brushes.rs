@@ -1,6 +1,6 @@
 //! The Brushes panel: what strokes can be drawn with, and the dialogs of a brush. A click gives it
 //! to what is selected, and to the lines the paintbrush draws from then on.
-// Covers in part: `ai:panel/Adobe BrushManager Menu Item`: only calligraphic and art brushes draw, no libraries, strokes have no options of their own, not compared with Illustrator in a window yet
+// Covers in part: `ai:panel/Adobe BrushManager Menu Item`, `ai:menu/Adobe BrushManager Menu Item`: only calligraphic and art brushes draw, no libraries, strokes have no options of their own, not compared with Illustrator in a window yet
 
 use bae_draw::brush;
 use bae_draw::commands::new_name;

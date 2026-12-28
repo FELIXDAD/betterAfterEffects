@@ -1,6 +1,6 @@
 //! The Appearance panel: all fills and strokes of what is selected, the topmost first, and how
 //! it is seen as a whole.
-// Covers in part: `ai:panel/Style Palette`: effects of one object only, not of an item, no thumbnail, no styles, opacity of an item without its blending, not compared with Illustrator in a window yet
+// Covers in part: `ai:panel/Style Palette`, `ai:menu/Style Palette`: effects of one object only, not of an item, no thumbnail, no styles, opacity of an item without its blending, not compared with Illustrator in a window yet
 
 use std::collections::{BTreeMap, HashSet};
 

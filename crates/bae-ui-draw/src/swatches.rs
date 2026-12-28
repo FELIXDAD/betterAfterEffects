@@ -1,5 +1,5 @@
 //! The Swatches panel: the colors, gradients and patterns of a drawing, and its dialogs.
-// Covers in part: `ai:panel/Adobe Swatches Menu Item`: no libraries, no ASE files, no search, no merging, options of one at a time, not compared with Illustrator in a window yet
+// Covers in part: `ai:panel/Adobe Swatches Menu Item`, `ai:menu/Adobe Swatches Menu Item`: no libraries, no ASE files, no search, no merging, options of one at a time, not compared with Illustrator in a window yet
 
 use std::collections::{BTreeMap, HashSet};
 

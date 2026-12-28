@@ -1,19 +1,19 @@
 //! The Effect menu: which of its lines work, what their dialogs are to `art.add_effect`, and an
 //! effect that is there opened again.
-// Covers in part: `ai:effect/Live Adobe Round Corners`, `ai:effect/Live Pucker & Bloat`: not compared in a window yet
-// Covers in part: `ai:effect/Live Zig Zag`, `ai:effect/Live Offset Path`: not compared in a window yet
-// Covers in part: `ai:effect/Live Roughen`: other random numbers
-// Covers in part: `ai:effect/Live Twist`: not compared in a window yet
-// Covers in part: `ai:effect/Live Transform`: about the middle only, patterns go along, no random
-// Covers in part: `ai:effect/Live Adobe Drop Shadow`: not compared in a window yet
-// Covers in part: `ai:effect/Live Outer Glow`, `ai:effect/Live Feather`: not compared in a window yet
-// Covers in part: `ai:effect/Live Inner Glow`: not compared in a window yet
-// Covers in part: `ai:effect/Live Adobe PSL Gaussian Blur`: its dialog has no picture
-// Covers in part: `ai:effect/Live Deform Arc`, `ai:effect/Live Deform Arc Lower`, `ai:effect/Live Deform Arc Upper`: a bend with a distortion is a little off, not compared in a window yet
-// Covers in part: `ai:effect/Live Deform Arch`, `ai:effect/Live Deform Bulge`, `ai:effect/Live Deform Shell Lower`: a bend with a distortion is a little off, not compared in a window yet
-// Covers in part: `ai:effect/Live Deform Shell Upper`, `ai:effect/Live Deform Flag`, `ai:effect/Live Deform Wave`: a bend with a distortion is a little off, not compared in a window yet
-// Covers in part: `ai:effect/Live Deform Fish`, `ai:effect/Live Deform Rise`, `ai:effect/Live Deform Fisheye`: a bend with a distortion is a little off, not compared in a window yet
-// Covers in part: `ai:effect/Live Deform Inflate`, `ai:effect/Live Deform Squeeze`, `ai:effect/Live Deform Twist`: a bend with a distortion is a little off, not compared in a window yet
+// Covers in part: `ai:effect/Live Adobe Round Corners`, `ai:menu/Live Adobe Round Corners`, `ai:effect/Live Pucker & Bloat`, `ai:menu/Live Pucker & Bloat`: not compared in a window yet
+// Covers in part: `ai:effect/Live Zig Zag`, `ai:menu/Live Zig Zag`, `ai:effect/Live Offset Path`, `ai:menu/Live Offset Path`: not compared in a window yet
+// Covers in part: `ai:effect/Live Roughen`, `ai:menu/Live Roughen`: other random numbers
+// Covers in part: `ai:effect/Live Twist`, `ai:menu/Live Twist`: not compared in a window yet
+// Covers in part: `ai:effect/Live Transform`, `ai:menu/Live Transform`: about the middle only, patterns go along, no random
+// Covers in part: `ai:effect/Live Adobe Drop Shadow`, `ai:menu/Live Adobe Drop Shadow`: not compared in a window yet
+// Covers in part: `ai:effect/Live Outer Glow`, `ai:menu/Live Outer Glow`, `ai:effect/Live Feather`, `ai:menu/Live Feather`: not compared in a window yet
+// Covers in part: `ai:effect/Live Inner Glow`, `ai:menu/Live Inner Glow`: not compared in a window yet
+// Covers in part: `ai:effect/Live Adobe PSL Gaussian Blur`, `ai:menu/Live Adobe PSL Gaussian Blur`: its dialog has no picture
+// Covers in part: `ai:effect/Live Deform Arc`, `ai:menu/Live Deform Arc`, `ai:effect/Live Deform Arc Lower`, `ai:menu/Live Deform Arc Lower`, `ai:effect/Live Deform Arc Upper`, `ai:menu/Live Deform Arc Upper`: a bend with a distortion is a little off, not compared in a window yet
+// Covers in part: `ai:effect/Live Deform Arch`, `ai:menu/Live Deform Arch`, `ai:effect/Live Deform Bulge`, `ai:menu/Live Deform Bulge`, `ai:effect/Live Deform Shell Lower`, `ai:menu/Live Deform Shell Lower`: a bend with a distortion is a little off, not compared in a window yet
+// Covers in part: `ai:effect/Live Deform Shell Upper`, `ai:menu/Live Deform Shell Upper`, `ai:effect/Live Deform Flag`, `ai:menu/Live Deform Flag`, `ai:effect/Live Deform Wave`, `ai:menu/Live Deform Wave`: a bend with a distortion is a little off, not compared in a window yet
+// Covers in part: `ai:effect/Live Deform Fish`, `ai:menu/Live Deform Fish`, `ai:effect/Live Deform Rise`, `ai:menu/Live Deform Rise`, `ai:effect/Live Deform Fisheye`, `ai:menu/Live Deform Fisheye`: a bend with a distortion is a little off, not compared in a window yet
+// Covers in part: `ai:effect/Live Deform Inflate`, `ai:menu/Live Deform Inflate`, `ai:effect/Live Deform Squeeze`, `ai:menu/Live Deform Squeeze`, `ai:effect/Live Deform Twist`, `ai:menu/Live Deform Twist`: a bend with a distortion is a little off, not compared in a window yet
 use bae_draw::effects::{self, Set};
 use bae_model::{PrimPath, Stage, Value};
 use bae_ui::{Invocation, PanelContext};

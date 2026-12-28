@@ -1,7 +1,7 @@
 //! The Character and Paragraph panels: of the text that is being typed, of the texts that are
 //! selected, else of what is typed next.
-// Covers in part: `ai:panel/internal palettes posing as plug-in menus-character`: no rotation, aki, underline, language, anti-aliasing and glyph snapping, not compared with Illustrator in a window yet
-// Covers in part: `ai:panel/internal palettes posing as plug-in menus-paragraph`: no lists, kinsoku, mojikumi and hyphens, not compared with Illustrator in a window yet
+// Covers in part: `ai:panel/internal palettes posing as plug-in menus-character`, `ai:menu/internal palettes posing as plug-in menus-character`: no rotation, aki, underline, language, anti-aliasing and glyph snapping, not compared with Illustrator in a window yet
+// Covers in part: `ai:panel/internal palettes posing as plug-in menus-paragraph`, `ai:menu/internal palettes posing as plug-in menus-paragraph`: no lists, kinsoku, mojikumi and hyphens, not compared with Illustrator in a window yet
 
 use std::ops::Range;
 

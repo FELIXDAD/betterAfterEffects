@@ -3,7 +3,7 @@
 //! As in Illustrator (docs/reference/ai/interaction/layers.md) a row that is blue and an object that
 //! is selected are two things: a click on a name makes the row blue, a click on the circle or on the
 //! place of the square at its right selects what is there.
-// Covers in part: `ai:panel/AdobeLayerPalette1`: New Layer asks nothing first, no outlines of other layers, not compared with Illustrator in a window yet
+// Covers in part: `ai:panel/AdobeLayerPalette1`, `ai:menu/AdobeLayerPalette1`: New Layer asks nothing first, no outlines of other layers, not compared with Illustrator in a window yet
 
 use std::collections::{HashMap, HashSet};
 

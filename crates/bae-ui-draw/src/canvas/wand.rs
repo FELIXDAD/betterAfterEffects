@@ -1,7 +1,7 @@
 //! The magic wand: a click selects all that looks like what was pressed on, wherever it is. Shift
 //! adds these, Alt takes them out.
 // Covers in part: `ai:tool/Adobe Magic Wand Tool`: colors are compared by their light only, not compared with Illustrator in a window yet
-// Covers in part: `ai:panel/AI Magic Wand`: its groups of options are always seen, all layers are used, not compared with Illustrator in a window yet
+// Covers in part: `ai:panel/AI Magic Wand`, `ai:menu/AI Magic Wand`: its groups of options are always seen, all layers are used, not compared with Illustrator in a window yet
 
 use bae_draw::units::Units;
 use bae_draw::{look, pick, query};

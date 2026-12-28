@@ -1,6 +1,6 @@
 //! The Links panel: the pictures of a drawing, whether their files are there, and what can be done
 //! about these.
-// Covers in part: `ai:panel/Adobe LinkPalette Menu Item`: nothing is embedded, no placement options and options of its own, neither color space nor transparency are told, not compared with Illustrator in a window yet
+// Covers in part: `ai:panel/Adobe LinkPalette Menu Item`, `ai:menu/Adobe LinkPalette Menu Item`: nothing is embedded, no placement options and options of its own, neither color space nor transparency are told, not compared with Illustrator in a window yet
 
 use std::collections::HashMap;
 use std::path::PathBuf;

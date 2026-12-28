@@ -1,5 +1,5 @@
 //! The Image Trace panel, and Object ▸ Image Trace: a picture becomes paths.
-// Covers in part: `ai:panel/Adobe Vectorize Panel`: Trace makes paths at once, there is no live tracing and no preview; no strokes, no Snap Curves to Lines, no palettes of the document; which areas there are is not compared with Illustrator
+// Covers in part: `ai:panel/Adobe Vectorize Panel`, `ai:menu/Adobe Vectorize Panel`: Trace makes paths at once, there is no live tracing and no preview; no strokes, no Snap Curves to Lines, no palettes of the document; which areas there are is not compared with Illustrator
 
 use std::collections::HashMap;
 

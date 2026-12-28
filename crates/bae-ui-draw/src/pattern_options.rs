@@ -1,6 +1,6 @@
 //! The Pattern Options panel: how the pieces of a pattern lie, how large one is, and how many are
 //! seen around it while it is worked on.
-// Covers in part: `ai:panel/Adobe Pattern Panel Toggle`: the piece does not follow the artwork's size, no overlapping, no swatch bounds, no colors for the edge, not compared with Illustrator in a window yet
+// Covers in part: `ai:panel/Adobe Pattern Panel Toggle`, `ai:menu/Adobe Pattern Panel Toggle`: the piece does not follow the artwork's size, no overlapping, no swatch bounds, no colors for the edge, not compared with Illustrator in a window yet
 
 use bae_draw::query;
 use bae_draw::tiling::{Tile, Tiling};

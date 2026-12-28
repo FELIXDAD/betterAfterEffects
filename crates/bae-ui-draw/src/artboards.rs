@@ -1,5 +1,5 @@
 //! The Artboards panel: all of the document in front, in their order.
-// Covers in part: `ai:panel/Adobe Artboard Palette`: new, delete, order, convert and options; no duplicating and dragging, names are written in the options, not compared with Illustrator in a window yet
+// Covers in part: `ai:panel/Adobe Artboard Palette`, `ai:menu/Adobe Artboard Palette`: new, delete, order, convert and options; no duplicating and dragging, names are written in the options, not compared with Illustrator in a window yet
 
 use bae_draw::place;
 use bae_draw::query::{self, ArtboardInfo};

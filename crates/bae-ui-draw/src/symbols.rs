@@ -1,6 +1,6 @@
 //! The Symbols panel: what a drawing keeps once and shows wherever an instance of it is, and the
 //! dialog of its options.
-// Covers in part: `ai:panel/Adobe Symbol Palette`: no libraries, nothing is dragged onto the canvas, not compared with Illustrator in a window yet
+// Covers in part: `ai:panel/Adobe Symbol Palette`, `ai:menu/Adobe Symbol Palette`: no libraries, nothing is dragged onto the canvas, not compared with Illustrator in a window yet
 
 use bae_draw::commands::new_name;
 use bae_draw::query;

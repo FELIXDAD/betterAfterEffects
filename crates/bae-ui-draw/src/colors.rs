@@ -1,5 +1,5 @@
 //! The Color panel: of the fill or the stroke, whichever is in front.
-// Covers in part: `ai:panel/Adobe Color Palette`: no warning for colors that inks cannot have, not compared with Illustrator in a window yet
+// Covers in part: `ai:panel/Adobe Color Palette`, `ai:menu/Adobe Color Palette`: no warning for colors that inks cannot have, not compared with Illustrator in a window yet
 
 use bae_model::Value;
 use bae_ui::color_picker;
