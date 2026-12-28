@@ -100,6 +100,15 @@ impl Bench {
         bench
     }
 
+    /// With the program's effects, and the commands for them.
+    fn with_effects() -> Self {
+        let mut app = bae_app::AppBuilder::new();
+        app.add_module(bae_effects::EffectsModule);
+        let mut bench = Bench::new();
+        bae_motion::effect::register_effect_commands(&mut bench.commands, app.registry());
+        bench
+    }
+
     fn run(&mut self, id: &str, params: Value) -> Value {
         let done = self
             .commands
