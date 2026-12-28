@@ -5,7 +5,7 @@
 use std::collections::{BTreeMap, HashSet};
 
 use bae_draw::look::{self, CONTENTS};
-use bae_model::{PREVIEW, PrimPath, Stage, Value};
+use bae_model::{PREVIEW, PrimPath, PrimType, Stage, Value};
 use bae_ui::action::ids::REVERT_PREVIEW;
 use bae_ui::color_picker::{self, ColorEdit};
 use bae_ui::icons::Icon;
@@ -307,7 +307,12 @@ impl Appearance {
     fn item(&mut self, ui: &mut Ui, cx: &mut PanelContext<'_>, item: &Item) -> Rect {
         let chosen = self.chosen.as_deref() == Some(&item.name);
         let (rect, response) = self.row(ui, chosen);
+        let is_text = || {
+            let view = self.of.first().and_then(|o| cx.stage.prim(o));
+            view.is_some_and(|v| v.is_a(&PrimType::ART_TEXT))
+        };
         let name = match () {
+            () if item.is_contents() && is_text() => tr("Characters"),
             () if item.is_contents() => tr("Contents"),
             () if item.is_stroke() => tr("Stroke:"),
             () => tr("Fill:"),
@@ -780,6 +785,7 @@ impl Panel for AppearancePanel {
 
 pub const ZH: &[(&str, &str)] = &[
     ("Contents", "内容"),
+    ("Characters", "字符"),
     ("Fill:", "填色："),
     ("Stroke:", "描边："),
     ("Opacity:", "不透明度："),

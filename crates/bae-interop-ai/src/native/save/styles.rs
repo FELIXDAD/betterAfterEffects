@@ -140,7 +140,7 @@ impl Save<'_, '_> {
             ))
         });
         let done: Vec<(Set, bool)> = done.collect();
-        appearance::look_of(&lines, &done, whole(&view), "0 0", self.cmyk)
+        appearance::look_of(&lines, &done, whole(&view), "0 0", self.cmyk, None)
     }
 
     /// Brings the graphic styles in what is written up to `head` up to date; how long that is now.

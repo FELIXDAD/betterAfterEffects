@@ -1,16 +1,47 @@
 //! Effects that draw something else instead of artwork: scribbles, a pathfinder over a group, a
 //! shape around it, outlined strokes; and what Expand Appearance makes of these.
 
-use bae_draw::scene::{NoSources, Painter};
+use std::sync::Arc;
+
+use bae_draw::effects::Soft;
+use bae_draw::scene::{Along, Painter, Sources};
 use bae_draw::{effects, query};
-use bae_model::{AuthorId, CommandRegistry, PrimPath, Stage, Value};
-use bae_vector::Brush;
-use bae_vector::kurbo::{BezPath, Rect, Shape as _};
-use bae_vector::scene::DrawItem;
+use bae_model::{AuthorId, CommandRegistry, PrimPath, Stage, TextDocument, Value};
+use bae_vector::kurbo::{Affine, BezPath, Rect, Shape as _};
+use bae_vector::scene::{DrawItem, FillDraw};
+use bae_vector::{Brush, FillRule, Picture};
 use serde_json::{Value as Json, json};
 
 const RED: [f32; 3] = [1.0, 0.0, 0.0];
 const BLUE: [f32; 3] = [0.0, 0.0, 1.0];
+
+/// Every letter is a black box of 10 by 20 points on the line.
+struct Letters;
+
+impl Sources for Letters {
+    fn text(&self, _: &PrimPath, text: &TextDocument, _: Option<&Along>) -> Option<Vec<DrawItem>> {
+        let wide = text.text.chars().count() as f64 * 10.0;
+        Some(vec![DrawItem::Fill(FillDraw {
+            path: Rect::new(0.0, -20.0, wide, 0.0).to_path(0.1),
+            transform: Affine::IDENTITY,
+            rule: FillRule::NonZero,
+            brush: Brush::Solid([0.0, 0.0, 0.0, 1.0]),
+            opacity: 1.0,
+        })])
+    }
+
+    fn picture(&self, _: &Stage, _: &PrimPath) -> Option<Arc<Picture>> {
+        None
+    }
+
+    fn ink(&self, _: &PrimPath, _: [f64; 4]) -> Option<[f64; 3]> {
+        None
+    }
+
+    fn soft(&self, _: &[DrawItem], _: &Soft, _: f64) -> Option<DrawItem> {
+        None
+    }
+}
 
 struct Me {
     stage: Stage,
@@ -86,7 +117,7 @@ impl Me {
                 }
             }
         }
-        let painter = Painter::new(&self.stage, &self.drawing, &NoSources);
+        let painter = Painter::new(&self.stage, &self.drawing, &Letters);
         let mut out = Vec::new();
         all(&painter.art(art, Default::default()), &mut out);
         out
@@ -395,4 +426,51 @@ fn an_effect_of_one_fill_leaves_the_others_alone() {
         .commands
         .execute(&mut me.stage, &me_too, "art.add_effect", wrong);
     assert!(done.is_err());
+}
+
+/// The box behind a title: a fill of the text below its letters, made a rectangle around them.
+#[test]
+fn a_text_has_a_box_behind_it_that_goes_along() {
+    let mut me = Me::new();
+    let source = TextDocument::new("Title", "Any", 20.0);
+    let text = me.make(json!({"kind": "text", "at": [100.0, 50.0], "source": source}));
+    assert_eq!(me.drawn(&text).len(), 1);
+    // (Something that was said of its first fill before is no fill of the text.)
+    let red = json!({"type": "color", "value": [1.0, 0.0, 0.0, 1.0]});
+    let kind = json!({"type": "enum", "value": "color"});
+    let stray = json!({"fill:kind": kind, "fill:color": red});
+    me.run("art.set_look", json!({"objects": [text], "set": stray}));
+    assert_eq!(me.drawn(&text).len(), 1);
+    let shape = json!({"effect": effects::SHAPE, "params": {"RelWidth": 4.0, "RelHeight": 2.0}});
+    let add = json!([{"item": "fill", "set": {"color": red}, "effects": [shape]}]);
+    let added = me.run("art.set_look", json!({"objects": [text], "add": add}))["added"][0].clone();
+    let order = json!(["contents", added]);
+    me.run("art.set_look", json!({"objects": [text], "order": order}));
+    let area = |me: &Me| -> Vec<(Rect, Option<[f32; 3]>)> {
+        let all = me.drawn(&text);
+        all.iter()
+            .map(|d| (d.path.bounding_box(), d.color))
+            .collect()
+    };
+    let letters = Rect::new(100.0, 30.0, 150.0, 50.0);
+    let black = Some([0.0; 3]);
+    assert_eq!(
+        area(&me),
+        [(letters.inflate(4.0, 2.0), Some(RED)), (letters, black)]
+    );
+    let longer = TextDocument::new("A longer title", "Any", 20.0);
+    me.run("art.set_text", json!({"art": text, "source": longer}));
+    let letters = Rect::new(100.0, 30.0, 240.0, 50.0);
+    assert_eq!(
+        area(&me),
+        [(letters.inflate(4.0, 2.0), Some(RED)), (letters, black)]
+    );
+    // A group's own fill is around the texts in it, too.
+    let group = me.run("art.group", json!({"objects": [text]}));
+    let group = p(&group["path"]);
+    let look = json!([{"item": "fill", "set": {"color": red}, "effects": [shape]}]);
+    me.run("art.set_look", json!({"objects": [group], "add": look}));
+    let all = me.drawn(&group);
+    let last = all.last().unwrap();
+    assert_eq!(last.path.bounding_box(), letters.inflate(4.0, 2.0));
 }

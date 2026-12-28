@@ -433,7 +433,18 @@ impl<'s> Painter<'s> {
                 self.looks(view, &path, own, &on, None)
             })
         } else if is(&PrimType::ART_TEXT) {
-            self.text(art, view, own)
+            let letters = self.text(art, view, own);
+            match look::items(view).len() < 2 {
+                true => letters,
+                // Fills and strokes of its own are on the outlines of its letters.
+                false => {
+                    let [.., x, y] = own.as_coeffs();
+                    let mut path = BezPath::new();
+                    outlines_of(&letters, &mut path);
+                    let path = Affine::translate((-x, -y)) * path;
+                    self.looks(view, &path, own, &on, Some(letters))
+                }
+            }
         } else if is(&PrimType::ART_IMAGE) {
             self.image(view, own)
         } else if is(&PrimType::ART_INSTANCE) && deep < MAX_DEPTH {
@@ -765,6 +776,9 @@ impl<'s> Painter<'s> {
         let outline = view.is_a(&PrimType::ART_PATH);
         if let Some(outline) = outline.then(|| shape::outline(&view)).flatten() {
             out.extend(own * place::bez_path(&outline));
+        }
+        if view.is_a(&PrimType::ART_TEXT) {
+            return outlines_of(&self.text(art, &view, own), out);
         }
         for inside in query::artwork(self.stage, art) {
             let parent = inside.parent().unwrap_or_else(PrimPath::root);
@@ -1224,6 +1238,22 @@ fn stroke(
         rule,
     }));
     vec![DrawItem::Layer(cut)]
+}
+
+/// The outlines of letters. (Of those without a fill that of their stroke.)
+fn outlines_of(letters: &[DrawItem], out: &mut BezPath) {
+    let is_fill = |item: &DrawItem| matches!(item, DrawItem::Fill(_));
+    let filled = letters.iter().any(is_fill);
+    for item in letters {
+        match item {
+            DrawItem::Fill(f) => out.extend((f.transform * f.path.clone()).iter()),
+            DrawItem::Stroke(s) if !filled => {
+                out.extend((s.transform * s.path.clone()).iter());
+            }
+            DrawItem::Layer(l) => outlines_of(&l.items, out),
+            _ => {}
+        }
+    }
 }
 
 /// How far the widest stroke of a path goes beyond its outline.

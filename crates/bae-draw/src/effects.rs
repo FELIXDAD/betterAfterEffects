@@ -102,7 +102,7 @@ pub const SCRIBBLE: &str = "Adobe Scribble Fill";
 pub const OUTLINE_STROKE: &str = "Adobe Outline Stroke";
 pub const PATHFINDER: &str = "Adobe Pathfinder";
 pub const SHAPE: &str = "Adobe Shape Effects";
-pub use made::is_made;
+pub use made::{is_made, is_made_name};
 pub const WARP: &str = "Adobe Deform";
 pub use warp::{STYLES as WARPS, Warp, bent, warped};
 pub const SHADOW: &str = "Adobe Drop Shadow";
@@ -526,7 +526,7 @@ pub fn sets(stage: &Stage, art: &PrimPath) -> Vec<Set> {
 
 /// Whether it changes outlines before they are painted, where nothing else was done before it.
 pub fn is_first(effect: &str) -> bool {
-    effect != TRANSFORM && !is_soft_name(effect) && !made::is_made_name(effect)
+    effect != TRANSFORM && !is_soft_name(effect) && !is_made_name(effect)
 }
 
 /// The outline of a path after those of `effects` that come before any other kind; how many these

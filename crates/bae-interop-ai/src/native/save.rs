@@ -826,7 +826,7 @@ impl<'p> Save<'_, 'p> {
         if is(&PrimType::ART_PATH) {
             return self.path(art, view, own, to);
         }
-        if !effects::of(self.stage, art).is_empty() {
+        if !effects::of(self.stage, art).is_empty() || !Item::all(view).is_empty() {
             if self.with_effects(art, view, own, within) {
                 return;
             }
@@ -1361,7 +1361,7 @@ impl<'p> Save<'_, 'p> {
         if inside.is_empty() {
             return;
         }
-        if !Item::all(view).is_empty() {
+        if !bare && !Item::all(view).is_empty() {
             self.lose(LostKind::Look, name(view));
         }
         self.flags(view);
@@ -1823,7 +1823,8 @@ impl<'p> Save<'_, 'p> {
             }
             None => {
                 lines.reverse();
-                let look = appearance::look_of(&lines, effects, whole(view), "0 0", self.cmyk);
+                let look =
+                    appearance::look_of(&lines, effects, whole(view), "0 0", self.cmyk, None);
                 let name = match self.style_name(view, &look) {
                     Some(style) => style,
                     None => self.looks.name(look),
@@ -1864,6 +1865,7 @@ impl<'p> Save<'_, 'p> {
         within: Affine,
     ) -> bool {
         let all = effects::of(self.stage, art).into_iter();
+        let all = all.filter(|e| effects::item(self.stage, e).is_none());
         let all = all.map(|effect| {
             let set = Set::read_any(self.stage, &effect).filter(appearance::is_said)?;
             Some((set, !flag(&self.stage.prim(&effect)?, "enabled", true)))
@@ -1873,10 +1875,11 @@ impl<'p> Save<'_, 'p> {
         };
         // (Where Illustrator has the mask of such a group is not known.)
         let is_layer = view.is_a(&PrimType::ART_LAYER);
-        let has_look = !Item::all(view).is_empty();
-        if is_layer || has_look || query::mask(self.stage, art).is_some() {
+        if is_layer || query::mask(self.stage, art).is_some() {
             return false;
         }
+        // Fills and strokes beside those of what is in it.
+        let items = self.items_of(view);
         let to = within * Placed::of(view).matrix();
         let itself = own.map(|own| match view.value("live:kind") {
             None => own.itself.as_deref().unwrap_or(own),
@@ -1884,9 +1887,10 @@ impl<'p> Save<'_, 'p> {
             Some(_) => own,
         });
         let on = || all.iter().filter(|(_, off)| !off).map(|(set, _)| set);
-        let active = on().next().is_some();
+        let active = on().next().is_some() || !items.is_empty();
         // Letters are drawn as outlines: a second text would be one in another place, too.
-        let as_items = has_text(self.stage, art) || !on().all(bae_draw::effects::is_soft);
+        let as_items =
+            has_text(self.stage, art) || !on().all(bae_draw::effects::is_soft) || !items.is_empty();
         let drawn = match as_items || active {
             true => self.undimmed(art),
             false => Vec::new(),
@@ -1940,7 +1944,17 @@ impl<'p> Save<'_, 'p> {
         }
         self.out.extend(commented(&made_of));
         self.now = now;
-        let look = appearance::look_of(&[], &all, whole(view), &apart(view), self.cmyk);
+        let square = bae_vector::kurbo::Rect::new(-50.0, -50.0, 50.0, 50.0).to_path(0.1);
+        let mut lines = Vec::with_capacity(items.len());
+        for item in &items {
+            let found = [false, true].map(|stroke| Some(item).filter(|i| i.stroke == stroke));
+            let how = (item.opacity, item.blend);
+            let (coat, want) = self.paint(view, None, found, how, &square, Affine::IDENTITY);
+            lines.push((item, want.of_look(item.stroke, self.cmyk, &coat)));
+        }
+        let contents = Item::above_contents(view, &items);
+        let whole = whole(view);
+        let look = appearance::look_of(&lines, &all, whole, &apart(view), self.cmyk, contents);
         let name = self.looks.name(look);
         self.line(&format!("1 ({name}) XW"));
         true

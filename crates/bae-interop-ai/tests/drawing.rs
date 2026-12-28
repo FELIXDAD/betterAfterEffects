@@ -2514,6 +2514,71 @@ fn texts_with_effects_are_read_and_saved() {
     assert!(same.lost.is_empty(), "{:?}", same.lost);
 }
 
+/// A text and a group with a fill of their own below what is in them, and a stroke above it.
+#[test]
+fn texts_and_groups_have_fills_of_their_own() {
+    let low = rectangle([0.0, 0.0, 40.0, 30.0], "f", "low");
+    let file = file(&[layer("Art", USUAL, &low)]);
+    let mut shown = Shown::new(open_drawing(file.as_bytes()).unwrap());
+    let layer = query::layers(&shown.0, &shown.1)[0].to_string();
+    let red = json!({"fill:kind": {"type": "enum", "value": "color"},
+        "fill:color": {"type": "color", "value": [1.0, 0.0, 0.0, 1.0]}});
+    let square = |x: f64| {
+        json!({"kind": "shape", "shape": "rectangle", "at": [x, 50.0], "size": [40.0, 40.0],
+            "set": red})
+    };
+    let objects = json!([
+        {"kind": "text", "name": "title", "at": [100.0, 200.0],
+            "source": TextDocument::new("Title", "MyriadPro-Regular", 60.0)},
+        {"kind": "group", "name": "both", "objects": [square(200.0), square(260.0)]},
+    ]);
+    shown.run("art.create", json!({"within": layer, "objects": objects}));
+    let both = [shown.named("title"), shown.named("both")];
+    let color = |c: [f64; 4]| json!({"type": "color", "value": c});
+    let wide = json!({"effect": "Adobe Offset Path", "params": {"ofst": 6.0, "jntp": 0.0}});
+    let look = json!({"objects": both, "add": [
+        {"item": "fill", "above": "contents", "effects": [wide],
+            "set": {"color": color([1.0, 1.0, 0.0, 1.0])}},
+        {"item": "stroke", "above": "contents",
+            "set": {"color": color([0.0, 0.0, 1.0, 1.0]), "width": {"type": "float", "value": 2.0}}},
+    ]});
+    let out = shown.run("art.set_look", look);
+    let [fill, stroke] = [0, 1].map(|i| out["added"][i].as_str().unwrap().to_owned());
+    let order = json!([stroke, "contents", fill]);
+    shown.run("art.set_look", json!({"objects": both, "order": order}));
+    let sources = Letters(Drawn::default());
+    let saved = save_drawing_file(&shown.0, &shown.1, &sources, None).unwrap();
+    if let Some(folder) = std::env::var_os("BAE_AI_WRITE_OUT") {
+        let at = std::path::Path::new(&folder).join("own-fills.ai");
+        std::fs::write(at, &saved.data).unwrap();
+    }
+    assert!(saved.lost.is_empty(), "{:?}", saved.lost);
+    let opened = open_drawing(&saved.data).unwrap();
+    assert!(opened.notes.is_empty(), "{:?}", opened.notes);
+    let again = Shown::new(opened);
+    for name in ["title", "both"] {
+        let path = again.named(name);
+        let look = again.of(name, "look");
+        assert_eq!(
+            look,
+            Some(Value::String("stroke contents fill".into())),
+            "{name}"
+        );
+        let yellow = Value::Color([1.0, 1.0, 0.0, 1.0]);
+        assert_eq!(again.of(name, "fill:color"), Some(yellow), "{name}");
+        let done = bae_draw::effects::Done::of(&again.0, &path);
+        assert!(
+            done.whole.is_empty() && done.on("fill").len() == 1,
+            "{name}: {done:?}"
+        );
+    }
+    assert_eq!(query::artwork(&again.0, &again.named("both")).len(), 2);
+    // Opened and saved without a change: the same.
+    let file = Some(&saved.data[..]);
+    let same = save_drawing_file(&again.0, &again.1, &NoSources, file).unwrap();
+    assert!(same.lost.is_empty(), "{:?}", same.lost);
+}
+
 /// Symbols: new ones, one in another, with a gradient and a text in them, others later.
 #[test]
 fn symbols_are_saved() {

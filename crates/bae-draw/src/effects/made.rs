@@ -19,7 +19,7 @@ pub fn is_made(effect: &Set) -> bool {
     is_made_name(effect.name)
 }
 
-pub(super) fn is_made_name(effect: &str) -> bool {
+pub fn is_made_name(effect: &str) -> bool {
     [SCRIBBLE, OUTLINE_STROKE, PATHFINDER].contains(&effect)
 }
 

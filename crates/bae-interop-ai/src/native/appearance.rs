@@ -97,6 +97,14 @@ impl Item {
         look::items(view).into_iter().filter_map(one).collect()
     }
 
+    /// How many of `items`, those of `view`, are above what is in it. `None`: it is a path.
+    pub fn above_contents(view: &PrimView<'_>, items: &[Self]) -> Option<usize> {
+        let all = look::items(view);
+        let at = all.iter().position(|item| item == look::CONTENTS)?;
+        let is = |name: &&String| items.iter().any(|i| i.name == **name);
+        Some(all[..at].iter().filter(is).count())
+    }
+
     /// The fill and the stroke of an object that says these itself, and how it is seen as a whole;
     /// `None`: it needs a look.
     pub fn plain(all: &[Self], whole: (f64, usize)) -> Option<Plain<'_>> {
@@ -237,13 +245,15 @@ fn shade(set: &Set) -> Vec<f64> {
 }
 
 /// The look with these `items`, topmost first; of each the lines that say how it is painted.
-/// `effects`: and whether each is off. Without items it is that of a group, a text or a picture.
+/// `effects`: and whether each is off. Without items it is that of a group, a text or a picture;
+/// `contents`: how many of the items of one are above what is in it.
 pub(super) fn look_of(
     items: &[(&Item, Vec<String>)],
     effects: &[(Set, bool)],
     whole: (f64, usize),
     apart: &str,
     cmyk: bool,
+    contents: Option<usize>,
 ) -> String {
     let conduit = "/BasicFilter :\r(Conduit Filter) 0 0 /Filter ,\r1 /Visible ,\r;\r /Part ,\r";
     let mut out = String::from(
@@ -253,6 +263,7 @@ pub(super) fn look_of(
     // (Where the object itself is, if it has something in it: as Illustrator has it, over the
     // fills.)
     let inner = items.iter().position(|(item, _)| !item.stroke);
+    let inner = contents.or(inner).filter(|n| *n < items.len());
     for (n, (item, lines)) in items.iter().enumerate() {
         if inner == Some(n) {
             out += conduit;

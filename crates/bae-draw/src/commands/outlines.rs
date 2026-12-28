@@ -10,12 +10,14 @@ use serde::Deserialize;
 
 use super::art::{NewArt, NewKind};
 use super::cut::replace;
+use super::expand::as_new;
 use super::order::{home, in_order};
 use super::pathfinder::new_path;
 use super::*;
+use crate::effects::Done;
 use crate::letters::laid_out;
 use crate::scene::Along;
-use crate::{place, query, tones};
+use crate::{look, place, query, tones};
 
 pub struct CreateOutlines;
 
@@ -70,15 +72,29 @@ pub(super) fn as_letters(stage: &Stage, art: &PrimPath) -> Result<Option<NewArt>
     let to = place::in_drawing(stage, art);
     let letters = letters(text, along.as_ref(), to, around);
     let whole = ["transform:opacity", "blend_mode", "isolated", "knockout"];
-    let whole = whole.into_iter();
-    let whole = whole.filter_map(|a| Some((a.to_owned(), view.value(a)?.clone())));
-    let set = whole.collect();
+    // (Its own fills and strokes are those of the group then.)
+    let own = look::items(&view);
+    let own = own.iter().filter(|_| own.len() > 1);
+    let own: Vec<String> = own.map(|item| format!("{item}:")).collect();
+    let names = view.attr_names().into_iter().filter(|name| {
+        whole.contains(name)
+            || *name == "look" && !own.is_empty()
+            || own.iter().any(|item| name.starts_with(item.as_str()))
+    });
+    let set = names.filter_map(|a| Some((a.to_owned(), view.value(a)?.clone())));
+    let set = set.collect();
+    let effects = Done::of(stage, art).items.into_iter();
+    let effects = effects.map(|(item, set)| NewEffect {
+        on: Some(item),
+        ..as_new(&set, false)
+    });
+    let effects = effects.filter(|_| !own.is_empty()).collect();
     Ok((!letters.is_empty()).then_some(NewArt {
         set,
         kind: NewKind::Group { objects: letters },
         name: None,
         mask: None,
-        effects: Vec::new(),
+        effects,
     }))
 }
 

@@ -110,12 +110,16 @@ impl Styles {
             whole: (1.0, BlendMode::Normal),
             apart: [false; 2],
             effects: Vec::new(),
+            contents: None,
         };
         let mut blended = false;
         for part in &all.within {
             match part.name.as_str() {
                 "Stack Style Filter" if out.items.is_empty() && !part.hidden => {
                     for one in &part.within {
+                        if one.name == CONDUIT {
+                            out.contents = Some(out.items.len());
+                        }
                         out.items.extend(painted(one, setup)?);
                     }
                 }
@@ -203,7 +207,12 @@ pub(super) struct LookOf<'s> {
     pub apart: [bool; 2],
     /// The first done first.
     pub effects: Vec<NewEffect>,
+    /// How many items are above what the object itself is: its letters, what is in it.
+    pub contents: Option<usize>,
 }
+
+/// Where the object itself is among its fills and strokes.
+const CONDUIT: &str = "Conduit Filter";
 
 /// Settings of effects that say again what others say, or what every one of them has, or what only
 /// an older Illustrator needs to know.
@@ -315,7 +324,7 @@ fn painted<'f>(part: &'f Filter, setup: &Setup) -> Option<Option<Painted<'f>>> {
     }
     let on = |key: &str| one.settings.get(key).is_some_and(|v| *v != 0.0);
     let (stroke, side) = match one.name.as_str() {
-        "Conduit Filter" => return Some(None),
+        CONDUIT => return Some(None),
         "Stroke Style Filter" => (true, None),
         "Adobe Stroke Offset" => (true, Some(on("StrokeOffsetInside"))),
         "Fill Style Filter" => (false, None),

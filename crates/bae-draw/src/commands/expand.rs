@@ -405,7 +405,7 @@ fn text(tx: &mut Transaction<'_>, art: &PrimPath) -> Result<Vec<PrimPath>, Comma
         return Ok(Vec::new());
     };
     letters.name = name.as_ref().and_then(Value::as_str).map(str::to_owned);
-    letters.effects = rest;
+    letters.effects.extend(rest);
     let new = replace(tx, art, vec![letters])?;
     if made && let [group] = new.as_slice() {
         let all = expand(tx, group)?;

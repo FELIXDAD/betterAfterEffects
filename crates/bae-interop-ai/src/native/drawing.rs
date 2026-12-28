@@ -1457,7 +1457,8 @@ impl<'d> Reader<'d> {
         Some((self.looks(), named))
     }
 
-    /// `own`, which is no path, with the effects of its look, if that has nothing else.
+    /// `own`, which is no path, with the effects of its look, and the fills and strokes it has beside
+    /// those of what is in it.
     fn of_whole(&mut self, part: &Part, own: &NewArt, drawn: &[NewArt]) -> Option<NewArt> {
         // (In comments nothing says what a plug-in's object is made of.)
         fn is_plugins(part: &Part) -> bool {
@@ -1469,20 +1470,62 @@ impl<'d> Reader<'d> {
         }
         let (styles, named) = self.look_name(part)?;
         let look = styles.painted(&named, &self.setup)?;
+        if look.items.is_empty() && look.effects.is_empty() {
+            return None;
+        }
+        // (Where a gradient of all of it is, or how far a brush goes, nothing says.)
+        let is_flat = |i: &super::style::Painted<'_>| {
+            let op = if i.stroke { "s" } else { "f" };
+            i.look.gradient(i.stroke, &self.setup).is_none()
+                && i.look.patterns(op).iter().all(Option::is_none)
+                && i.brush.is_none()
+                && i.arrows.iter().all(Option::is_none)
+        };
+        let has_inside = matches!(own.kind, NewKind::Group { .. } | NewKind::Text { .. });
+        if !look.items.iter().all(|i| has_inside && is_flat(i)) {
+            return None;
+        }
         let is_soft = |e: &NewEffect| bae_draw::effects::is_soft_name(&e.effect);
         // (Where letters are nothing here says: about their middle nothing can be turned.)
-        let turns = |e: &NewEffect| e.effect == bae_draw::effects::TRANSFORM;
-        let known = look.effects.iter().all(is_soft)
+        let goes_by_place = |e: &NewEffect| {
+            let all = [bae_draw::effects::TRANSFORM, bae_draw::effects::SHAPE];
+            all.contains(&e.effect.as_str()) || bae_draw::effects::is_made_name(&e.effect)
+        };
+        let mut of_each = look.items.iter().flat_map(|i| &i.effects);
+        let known = look.effects.iter().all(is_soft) && of_each.clone().all(is_soft)
             || match own.kind {
-                NewKind::Group { .. } => covers_as(own, &[(&look.effects, 0.0)], drawn),
-                NewKind::Text { .. } => !look.effects.iter().any(turns),
+                NewKind::Group { .. } => {
+                    let seen = look.items.iter().filter(|i| !i.hidden);
+                    let done = seen.map(|i| {
+                        let all = i.effects.iter().chain(&look.effects).cloned();
+                        (all.collect::<Vec<_>>(), beyond(i))
+                    });
+                    let mut done: Vec<_> = done.collect();
+                    done.push((look.effects.clone(), 0.0));
+                    let done: Vec<(&[NewEffect], f64)> =
+                        done.iter().map(|(e, a)| (e.as_slice(), *a)).collect();
+                    covers_as(own, &done, drawn)
+                }
+                NewKind::Text { .. } => {
+                    !look.effects.iter().any(goes_by_place) && !of_each.any(goes_by_place)
+                }
                 _ => false,
             };
-        if !look.items.is_empty() || look.effects.is_empty() || !known {
+        if !known {
             return None;
         }
         let mut art = own.clone();
-        art.effects = look.effects;
+        art.effects.clear();
+        if !look.items.is_empty() {
+            let (set, mut order) = self.look_set(&look.items, Point::ZERO, None)?;
+            art.effects = of_items(&look.items, &order);
+            let at = look.contents.unwrap_or(order.len());
+            order.insert(at, bae_draw::look::CONTENTS.to_owned());
+            art.set.extend(set);
+            art.set
+                .insert("look".into(), Value::String(order.join(" ")));
+        }
+        art.effects.extend(look.effects);
         let mut whole = Look::default();
         (whole.opacity, whole.blend) = look.whole;
         art.set.remove("transform:opacity");
@@ -1510,12 +1553,6 @@ impl<'d> Reader<'d> {
         let (styles, named) = self.look_name(part)?;
         let look = styles.painted(&named, &self.setup)?;
         let (items, (opacity, blend), effects) = (look.items, look.whole, look.effects);
-        // How far each goes beyond the outline.
-        let around = |i: &super::style::Painted<'_>| match (i.stroke, i.side) {
-            (false, _) => 0.0,
-            (_, None) => i.look.style.width / 2.0,
-            (_, Some(inside)) => i.look.style.width * f64::from(u8::from(!inside)),
-        };
         // (With effects nothing here says how far a brush goes.)
         let has_brush = |i: &super::style::Painted<'_>| {
             i.brush.is_some() || i.arrows.iter().any(Option::is_some)
@@ -1530,7 +1567,7 @@ impl<'d> Reader<'d> {
         let is_seen = |i: &&super::style::Painted<'_>| !i.hidden;
         let done = items.iter().filter(is_seen).map(|i| {
             let all: Vec<NewEffect> = i.effects.iter().chain(&effects).cloned().collect();
-            (all, around(i))
+            (all, beyond(i))
         });
         let mut done: Vec<(Vec<NewEffect>, f64)> = done.collect();
         if items.iter().all(|i| i.effects.is_empty()) {
@@ -1811,6 +1848,15 @@ struct MadeOf {
     flags: BTreeMap<String, Value>,
     pictures: Vec<AiImage>,
     notes: Vec<Kept>,
+}
+
+/// How far it goes beyond the outline.
+fn beyond(item: &super::style::Painted<'_>) -> f64 {
+    match (item.stroke, item.side) {
+        (false, _) => 0.0,
+        (_, None) => item.look.style.width / 2.0,
+        (_, Some(inside)) => item.look.style.width * f64::from(u8::from(!inside)),
+    }
 }
 
 /// What is done to one of `items` alone; `names`: what these are called now.
