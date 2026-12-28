@@ -1,6 +1,6 @@
 //! Text put into a sequence: a comp of its own on a track above all that is there.
 
-use bae_anim::Evaluator;
+use bae_anim::{Evaluator, LayerSource};
 use bae_edit::Timeline;
 use bae_edit::query::TrackKind;
 use bae_model::{AuthorId, CommandRegistry, PrimPath, PrimType, Stage, Time, Value};
@@ -25,6 +25,7 @@ impl Cut {
         let mut commands = CommandRegistry::with_builtins();
         bae_edit::register_commands(&mut commands).unwrap();
         bae_motion::register_commands(&mut commands);
+        bae_motion::effect::register_effect_commands(&mut commands, Default::default());
         let mut cut = Cut {
             stage: Stage::new(),
             commands,
@@ -227,4 +228,47 @@ fn shapes_where_they_were_drawn() {
         let own = cut.stage.prim(path).unwrap().value("size").cloned();
         assert_eq!(own, Some(Value::Vec2(size)));
     }
+}
+
+/// Captions become graphics that look the same as long, and are gone.
+#[test]
+fn captions_as_graphics() {
+    let mut cut = Cut::new();
+    let captions = [(1.0, "one"), (14.0, "two\nlines")].map(|(at, text)| {
+        let new = json!({
+            "sequence": cut.sequence, "at": s(at), "duration": s(2.0), "text": text,
+        });
+        cut.run("caption.add", new)["clips"][0].clone()
+    });
+    let seen = |cut: &Cut, at: f64| {
+        let now = Evaluator::new().evaluate_comp(&cut.stage, &cut.sequence, s(at));
+        let layer = now.unwrap().layers.remove(0);
+        let inner = match layer.source {
+            LayerSource::Comp {
+                nested: Some(mut inner),
+                ..
+            } => inner.layers.remove(0),
+            _ => layer,
+        };
+        let there = (inner.transform.position, inner.transform.anchor_point);
+        assert_eq!(there, Default::default());
+        inner.text.unwrap()
+    };
+    let before = [1.5, 15.0].map(|at| seen(&cut, at));
+    assert_eq!(before[1].text, "two\nlines");
+
+    let params = json!({"sequence": cut.sequence, "captions": captions});
+    let made = cut.run("graphic.from_captions", params);
+    // One track for all, above everything that is there at any of their times.
+    let there = [0, 1].map(|i| cut.place(&made["clips"][i]));
+    assert_eq!(there, ["V3 1-3", "V3 14-16"]);
+    assert_eq!([1.5, 15.0].map(|at| seen(&cut, at)), before);
+    let count = |cut: &Cut| {
+        let t = Timeline::read(&cut.stage, &cut.sequence).unwrap();
+        t.clips().filter(|(_, c)| c.caption.is_some()).count()
+    };
+    assert_eq!(count(&cut), 0);
+    assert!(cut.stage.undo(&cut.author).is_some());
+    assert_eq!(count(&cut), 2);
+    assert!(cut.stage.prims_of(&PrimType::COMP).is_empty());
 }

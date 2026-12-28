@@ -5,18 +5,20 @@
 use std::rc::Rc;
 use std::time::Instant;
 
+use bae_anim::glam::DVec2;
 use bae_anim::{AttrOverride, EvaluatedComp, EvaluatedLayer, Evaluator, LayerSource};
 use bae_edit::Timeline;
 use bae_model::{LayerKind, PrimPath, Stage, TextDocument, Time, Value};
 use bae_motion::graphics::{USUAL, is_graphic};
 use bae_ui::PanelContext;
+use bae_ui_panels::arrange::Bounds;
 use bae_ui_panels::typing::End;
 use bae_ui_panels::values::Scrub;
 use egui::{
     Color32, CursorIcon, Key, PointerButton, Pos2, Rect, Response, Sense, Shape, Stroke,
     StrokeKind, Ui, vec2,
 };
-use serde_json::json;
+use serde_json::{Value as Json, json};
 
 use super::writing::Writing;
 use crate::session::{EditSession, Tool};
@@ -73,7 +75,7 @@ impl Lie {
 
 /// A clip, or a layer of a graphic, as it is in the picture.
 #[derive(Clone, Debug, PartialEq)]
-pub(super) struct Thing {
+pub(crate) struct Thing {
     clip: PrimPath,
     /// Of a graphic.
     layer: Option<PrimPath>,
@@ -130,6 +132,25 @@ impl Thing {
     /// The prim whose values these are.
     fn prim(&self) -> &PrimPath {
         self.layer.as_ref().unwrap_or(&self.clip)
+    }
+
+    pub fn is_selected(&self, session: &EditSession) -> bool {
+        session.selected.contains(&self.clip)
+    }
+
+    /// How far it reaches in the frame.
+    pub fn bounds(&self) -> Bounds {
+        let corners = self.corners().map(DVec2::from_array);
+        Bounds {
+            min: corners.into_iter().fold(corners[0], DVec2::min),
+            max: corners.into_iter().fold(corners[0], DVec2::max),
+        }
+    }
+
+    /// What it takes to have it so much further on in the frame.
+    pub fn moved(&self, by: DVec2) -> Option<Change> {
+        let (attr, value) = self.dragged(Part::All, [0.0; 2], by.to_array(), false)?;
+        Some((self.prim().clone(), attr, self.time, value))
     }
 
     /// Its corners in the frame.
@@ -272,9 +293,50 @@ fn things(stage: &Stage, comp: &EvaluatedComp, t: &Timeline, now: Time) -> Vec<T
     out
 }
 
+/// One value of something in the picture that is another one now.
+pub(crate) type Change = (PrimPath, &'static str, Time, Value);
+
+/// The command that writes them, all in one step.
+pub(crate) fn written(changes: &[Change]) -> Option<(&'static str, Json)> {
+    let edit = |(path, attr, time, value): &Change| json!({"path": path, "attr": attr, "time": time, "value": value});
+    Some(match changes {
+        [] => return None,
+        [one] => ("attr.set_at", edit(one)),
+        all => {
+            let edits: Vec<_> = all.iter().map(edit).collect();
+            ("attr.set_many", json!({ "edits": edits }))
+        }
+    })
+}
+
+/// What shows them before the project has them: the same value of several things. `revision`: the
+/// project's when they were written, if they were.
+pub(crate) fn shown(changes: Vec<Change>, revision: Option<u64>) -> Option<Scrub> {
+    let mut changes = changes.into_iter();
+    let (path, attr, time, value) = changes.next()?;
+    let peers = changes.filter(|(_, own, ..)| *own == attr);
+    Some(Scrub {
+        auto_key: false,
+        path,
+        attr: attr.to_owned(),
+        value,
+        peers: peers.map(|(path, _, _, value)| (path, value)).collect(),
+        time,
+        committed: revision.map(|r| (r, Instant::now())),
+    })
+}
+
+/// All that is in the picture of `session` now.
+pub(crate) fn now(stage: &Stage, session: &EditSession, t: &Timeline) -> Vec<Thing> {
+    let now = session.playhead();
+    let comp = Evaluator::new().evaluate_comp(stage, &t.sequence.path, now);
+    comp.map_or(Vec::new(), |comp| things(stage, &comp, t, now))
+}
+
 /// What the pointer has taken, and where.
 struct Grip {
-    thing: Thing,
+    /// The last one is the one that is scaled and turned.
+    things: Vec<Thing>,
     part: Part,
     from: [f64; 2],
     moved: bool,
@@ -431,14 +493,16 @@ impl Handles {
             let writing = self.writing.as_ref();
             writing.is_some_and(|w| t.layer.as_ref().is_some_and(|l| w.is_of(l)))
         };
-        let chosen = chosen(session, all).filter(|t| !typed(t)).cloned();
-        if let Some(thing) = &chosen {
+        let own = chosen(session, all).into_iter().filter(|t| !typed(t));
+        let chosen: Vec<Thing> = own.cloned().collect();
+        for thing in &chosen {
             draw(ui, r.rect, place, thing);
         }
         let Some(p) = pointer else { return };
         let at = place.in_frame(p);
         let under = all.iter().find(|t| t.has(at));
-        let part = chosen.as_ref().and_then(|t| place.part(t, p));
+        let part = chosen.last().and_then(|t| place.part(t, p));
+        let part = part.or_else(|| chosen.iter().any(|t| t.has(at)).then_some(Part::All));
         let icon = match self.grip.as_ref().map(|g| g.part).or(part) {
             Some(Part::Corner(0 | 2)) => Some(CursorIcon::ResizeNwSe),
             Some(Part::Corner(_)) => Some(CursorIcon::ResizeNeSw),
@@ -452,14 +516,21 @@ impl Handles {
         }
         if r.drag_started_by(PointerButton::Primary) {
             // What is selected goes before what is over it; a layer of a graphic need not be
-            // selected first.
-            let own = chosen.clone().zip(part);
+            // selected first. All that is selected is moved together, one is scaled and turned.
+            let own = part.map(|part| match part {
+                Part::All => (chosen.clone(), part),
+                _ => (chosen.last().cloned().into_iter().collect(), part),
+            });
             let other = under.filter(|t| t.layer.is_some());
-            let other = other.map(|t| (t.clone(), Part::All));
-            self.grip = own.or(other).map(|(thing, part)| {
-                pick(session, &thing);
+            let other = other.map(|t| (vec![t.clone()], Part::All));
+            self.grip = own.or(other).map(|(things, part)| {
+                if let [one] = &things[..]
+                    && chosen.len() < 2
+                {
+                    pick(session, one, false);
+                }
                 Grip {
-                    thing,
+                    things,
                     part,
                     from: at,
                     moved: false,
@@ -474,23 +545,17 @@ impl Handles {
             let far = place.on_screen(grip.from).distance(p) > 2.0;
             grip.moved |= far;
             let ends = r.drag_stopped();
-            let value = grip.thing.dragged(grip.part, grip.from, at, straight);
-            if let Some((attr, value)) = value.filter(|_| grip.moved) {
-                let prim = grip.thing.prim();
-                let time = grip.thing.time;
-                if ends {
-                    let params = json!({"path": prim, "attr": attr, "time": time, "value": value});
-                    cx.invoke_with("attr.set_at", params);
-                }
-                session.scrub = Some(Scrub {
-                    auto_key: false,
-                    path: prim.clone(),
-                    attr: attr.to_owned(),
-                    value,
-                    peers: Vec::new(),
-                    time,
-                    committed: ends.then(|| (cx.stage.revision(), Instant::now())),
-                });
+            let (part, from) = (grip.part, grip.from);
+            let changes = grip.things.iter().rev().filter(|_| grip.moved).map(|t| {
+                let (attr, value) = t.dragged(part, from, at, straight)?;
+                Some((t.prim().clone(), attr, t.time, value))
+            });
+            let changes: Vec<Change> = changes.flatten().collect();
+            if let Some((id, params)) = written(&changes).filter(|_| ends) {
+                cx.invoke_with(id, params);
+            }
+            if !changes.is_empty() {
+                session.scrub = shown(changes, ends.then(|| cx.stage.revision()));
             }
             if ends || !r.dragged() {
                 self.grip = None;
@@ -501,18 +566,18 @@ impl Handles {
             match under {
                 Some(t) if t.text.is_some() => {
                     self.finish(cx);
-                    pick(session, t);
+                    pick(session, t, false);
                     self.writing = goes_on(t, p);
                 }
                 Some(t) => {
-                    pick(session, t);
+                    pick(session, t, false);
                     session.handled = Some(t.clip.clone());
                 }
                 None => {}
             }
         } else if back.clicked() {
             match under {
-                Some(t) if t.layer.is_some() => pick(session, t),
+                Some(t) if t.layer.is_some() => pick(session, t, straight),
                 Some(t) if session.handled.as_ref() == Some(&t.clip) => {}
                 _ => session.handled = None,
             }
@@ -530,7 +595,7 @@ impl Handles {
         self.finish(cx);
         let at = place.in_frame(p);
         if let Some(thing) = all.iter().find(|t| t.text.is_some() && t.has(at)) {
-            pick(session, thing);
+            pick(session, thing, false);
             self.writing = goes_on(thing, p);
             return;
         }
@@ -545,7 +610,7 @@ impl Handles {
             "sequence": t.sequence.path, "at": session.playhead(), "clip": clip,
             "position": own.map_or(at, |o| o.at(at)), "vertical": vertical,
         });
-        session.layer = None;
+        session.layers.clear();
         self.writing = Some(Writing::new(new, at, vertical));
     }
 
@@ -603,7 +668,7 @@ impl Handles {
         if clip.is_none() {
             session.pasted(now, now + USUAL);
         }
-        session.layer = None;
+        session.layers.clear();
         let params = json!({
             "sequence": t.sequence.path, "at": now, "clip": clip, "kind": session.tool.id(),
             "place": rect,
@@ -628,27 +693,40 @@ fn graphic_here(stage: &Stage, session: &EditSession, t: &Timeline) -> Option<Pr
     found.map(|c| c.path.clone())
 }
 
-/// Selects the clip of `thing`, and its layer.
-fn pick(session: &mut EditSession, thing: &Thing) {
+/// Selects the clip of `thing`, and its layer; `more`: beside the others, or not any more.
+fn pick(session: &mut EditSession, thing: &Thing, more: bool) {
     if !session.selected.contains(&thing.clip) {
         session.pick_fade(None);
         session.select(&thing.clip, false, false);
+        session.layers.clear();
     }
-    session.layer.clone_from(&thing.layer);
-    if thing.layer.is_some() {
-        session.handled = None;
+    let Some(layer) = &thing.layer else {
+        return session.layers.clear();
+    };
+    session.handled = None;
+    let there = session.layers.iter().position(|l| l == layer);
+    match there {
+        Some(i) if more => _ = session.layers.remove(i),
+        _ if more => session.layers.push(layer.clone()),
+        _ => session.layers = vec![layer.clone()],
     }
 }
 
-/// What has the frame around it: a selected layer of a graphic that is selected, or a clip that
-/// was taken in the picture.
-fn chosen<'t>(session: &EditSession, all: &'t [Thing]) -> Option<&'t Thing> {
-    let own = |t: &&Thing| session.selected.contains(&t.clip);
-    let layers = || all.iter().filter(own).filter(|t| t.layer.is_some());
+/// What has a frame around it: the selected layers of a graphic that is selected, or a clip that
+/// was taken in the picture. The last one is the one that is scaled and turned.
+pub(crate) fn chosen<'t>(session: &EditSession, all: &'t [Thing]) -> Vec<&'t Thing> {
+    let own = all.iter().filter(|t| session.selected.contains(&t.clip));
+    let own: Vec<&Thing> = own.collect();
+    let layer = |l: &PrimPath| own.iter().copied().find(|t| t.layer.as_ref() == Some(l));
+    let layers: Vec<_> = session.layers.iter().filter_map(layer).collect();
+    if !layers.is_empty() {
+        return layers;
+    }
+    let mut each = own.iter().copied();
+    let first = each.find(|t| t.layer.is_some());
     let film = |t: &&Thing| t.layer.is_none() && session.handled.as_ref() == Some(&t.clip);
-    let same = |t: &&Thing| t.layer == session.layer;
-    let layer = layers().find(same).or_else(|| layers().next());
-    layer.or_else(|| all.iter().filter(own).find(film))
+    let one = first.or_else(|| own.iter().copied().find(film));
+    one.into_iter().collect()
 }
 
 fn draw(ui: &Ui, room: Rect, place: Place, thing: &Thing) {

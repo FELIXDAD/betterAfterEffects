@@ -136,6 +136,15 @@ pub(crate) fn run(shared: &SharedEdit, cx: &mut PanelContext<'_>, params: &Value
                 }
             }
         }
+        "to_graphics" => {
+            let own = chosen(&session, &t);
+            let own: Vec<_> = own.iter().map(|c| &c.path).collect();
+            if own.is_empty() {
+                return cx.notice("No caption is selected.");
+            }
+            let params = json!({"sequence": sequence, "captions": own});
+            cx.invoke_with("graphic.from_captions", params);
+        }
         "split" => {
             // At the playhead where that is within it, else in the middle.
             let own = chosen(&session, &t);

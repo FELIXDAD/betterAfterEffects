@@ -8,6 +8,7 @@
 //! What a craft adds to the project (compositions, drawings, sequences) it registers for all of
 //! them ([`project::ItemKind`]): with several packs installed each lists the others' items.
 
+pub mod arrange;
 pub mod catalog;
 pub mod columns;
 pub mod dates;

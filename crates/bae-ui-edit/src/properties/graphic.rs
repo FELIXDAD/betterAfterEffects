@@ -6,16 +6,13 @@ use bae_edit::Timeline;
 use bae_edit::query::Clip;
 use bae_model::{PrimPath, PrimType, Stage, TextDocument, Time, Value as Of};
 use bae_motion::graphics::is_graphic;
-use bae_ui_panels::table::{Cell, Row, Value};
+use bae_ui_panels::table::{Cell, Is, Row, Value};
 use serde_json::{Value as Json, json};
 
+use super::place::Placed;
+use super::same;
+use crate::monitor::handles::Change;
 use crate::session::EditSession;
-
-const POSITION: &str = "transform:position";
-const ANCHOR: &str = "transform:anchor_point";
-const SCALE: &str = "transform:scale";
-const ROTATION: &str = "transform:rotation";
-const OPACITY: &str = "transform:opacity";
 
 /// A layer of a graphic.
 #[derive(Clone, Debug, PartialEq)]
@@ -61,23 +58,29 @@ fn paints(stage: &Stage, of: &PrimPath, out: &mut [Option<Paint>; 2]) {
     }
 }
 
-/// The graphic that is selected, as it is at the playhead.
+/// A layer that is selected.
 #[derive(Clone, Debug, PartialEq)]
-pub(super) struct Graphic {
-    pub layers: Vec<Layer>,
-    /// The one that is selected, among them.
-    pub at: usize,
-    /// The time of its layers.
-    pub time: Time,
+pub(super) struct Own {
+    placed: Placed,
     /// Of a text layer.
     pub text: Option<TextDocument>,
     /// Of a shape: its fill and its stroke.
     shape: Option<[Option<Paint>; 2]>,
-    position: [f64; 3],
-    anchor: [f64; 3],
-    scale: [f64; 3],
-    rotation: f64,
-    opacity: f64,
+}
+
+/// The graphic that is selected, as it is at the playhead.
+#[derive(Clone, Debug, PartialEq)]
+pub(super) struct Graphic {
+    pub layers: Vec<Layer>,
+    /// Those that are selected; there is always one.
+    pub chosen: Vec<Own>,
+}
+
+/// What a control comes to.
+#[derive(Clone, Debug, PartialEq)]
+pub(super) enum Do {
+    Values(Vec<Change>),
+    Command(&'static str, Json),
 }
 
 /// The clip of a graphic that is selected.
@@ -95,12 +98,12 @@ pub(super) fn chosen<'t>(
 }
 
 impl Graphic {
-    /// `layer`: the one that was selected; else the first.
+    /// `chosen`: the layers that were selected; else it is the first.
     pub fn of(
         stage: &Stage,
         eval: &mut Evaluator,
         (clip, now, frame): (&Clip, Time, Time),
-        layer: Option<&PrimPath>,
+        chosen: &[PrimPath],
     ) -> Option<Self> {
         let comp = clip.source.as_ref()?;
         let all = stage.children(&bae_motion::query::layers_folder(comp));
@@ -120,52 +123,17 @@ impl Graphic {
             })
         };
         let layers: Vec<Layer> = all.into_iter().filter_map(named).collect();
-        let at = layers.iter().position(|l| Some(&l.path) == layer);
-        let at = at.unwrap_or(0);
-        let own = &layers.get(at)?.path;
         // (Before it begins and after it has ended it is as at its ends.)
         let last = (clip.place.end() - frame).max(clip.place.start());
         let time = clip.shows(now.clamp(clip.place.start(), last), frame);
-        let mut value = |attr: &str| eval.evaluate_attribute(stage, own, attr, time).ok();
-        let mut three = |attr: &str, usual: f64| match value(attr) {
-            Some(Of::Vec3(v)) => v,
-            Some(Of::Vec2([x, y])) => [x, y, 0.0],
-            _ => [usual; 3],
-        };
-        let (position, anchor) = (three(POSITION, 0.0), three(ANCHOR, 0.0));
-        let scale = three(SCALE, 100.0);
-        let mut one =
-            |attr: &str, usual: f64| value(attr).and_then(|v| v.as_f64()).unwrap_or(usual);
-        let (rotation, opacity) = (one(ROTATION, 0.0), one(OPACITY, 100.0));
-        let text = match value(TEXT) {
-            Some(Of::TextDocument(doc)) => Some(*doc),
-            _ => None,
-        };
-        let is_shape = stage.prim(own).and_then(|v| {
-            let kind = v.value("kind")?.as_str()?;
-            (kind == "shape").then_some(())
-        });
-        let shape = is_shape.map(|()| {
-            let mut out = [None, None];
-            paints(stage, own, &mut out);
-            out
-        });
-        Some(Graphic {
-            at,
-            time,
-            text,
-            shape,
-            position,
-            anchor,
-            scale,
-            rotation,
-            opacity,
-            layers,
-        })
-    }
-
-    pub fn layer(&self) -> &PrimPath {
-        &self.layers[self.at].path
+        let own = |layer: &Layer| chosen.contains(&layer.path);
+        let mut own: Vec<&Layer> = layers.iter().filter(|l| own(l)).collect();
+        if own.is_empty() {
+            own.push(layers.first()?);
+        }
+        let own = own.into_iter().map(|l| Own::of(stage, eval, &l.path, time));
+        let chosen = own.collect();
+        Some(Graphic { layers, chosen })
     }
 
     pub fn row(&self, i: usize) -> Row {
@@ -173,24 +141,88 @@ impl Graphic {
         Row {
             id: layer.path.to_string(),
             cells: vec![Cell::On(layer.enabled), layer.name.clone().into()],
-            selected: i == self.at,
+            selected: self.chosen.iter().any(|o| o.placed.path == layer.path),
             ..Row::default()
+        }
+    }
+
+    /// The text of the first text layer that is selected.
+    pub fn text(&self) -> Option<&TextDocument> {
+        self.chosen.iter().find_map(|o| o.text.as_ref())
+    }
+
+    /// What a control says.
+    pub fn now(&self, id: &str) -> Is {
+        same(self.chosen.iter().filter_map(|o| o.now(id)))
+    }
+
+    /// What it takes for a control to get a value. `uniform`: both sides are scaled together.
+    pub fn meant(&self, id: &str, value: &Value, uniform: bool) -> Vec<Do> {
+        let changes = |o: &Own| {
+            let moved = o.placed.meant(id, value, uniform);
+            moved.or_else(|| o.painted(id, value))
+        };
+        let changes: Vec<Change> = self.chosen.iter().filter_map(changes).collect();
+        let mut out = Vec::new();
+        if !changes.is_empty() {
+            out.push(Do::Values(changes));
+        }
+        // (They are all of the same time.)
+        let texts = self.chosen.iter().filter(|o| o.text.is_some());
+        let texts: Vec<&Own> = texts.collect();
+        if let Some(first) = texts.first()
+            && let Some(style) = first.style(id, value)
+        {
+            let layers: Vec<_> = texts.iter().map(|o| &o.placed.path).collect();
+            let params = json!({"layers": layers, "time": first.placed.time, "style": style});
+            out.push(Do::Command("text.set_style", params));
+        }
+        let bare = self.chosen.iter().filter(|o| o.lacks(id));
+        let bare: Vec<&Own> = bare.collect();
+        if let Some(first) = bare.first()
+            && let Some(mut params) = first.new_paint(id, value)
+        {
+            let layers: Vec<_> = bare.iter().map(|o| &o.placed.path).collect();
+            params["targets"] = json!(layers);
+            out.push(Do::Command("shape.add_item", params));
+        }
+        out
+    }
+}
+
+/// Which of the two paints of a shape a control is of.
+fn paint_of(id: &str) -> Option<usize> {
+    match id {
+        "fill" | "fill_color" => Some(0),
+        "stroke" | "stroke_color" | "stroke_width" => Some(1),
+        _ => None,
+    }
+}
+
+impl Own {
+    fn of(stage: &Stage, eval: &mut Evaluator, path: &PrimPath, time: Time) -> Self {
+        let text = match eval.evaluate_attribute(stage, path, TEXT, time) {
+            Ok(Of::TextDocument(doc)) => Some(*doc),
+            _ => None,
+        };
+        let view = stage.prim(path);
+        let kind = view.as_ref().and_then(|v| v.value("kind")?.as_str());
+        let shape = (kind == Some("shape")).then(|| {
+            let mut out = [None, None];
+            paints(stage, path, &mut out);
+            out
+        });
+        Own {
+            placed: Placed::layer(stage, eval, path, time),
+            text,
+            shape,
         }
     }
 
     /// What a control says. `None`: it is none of a graphic's, or not made yet.
     pub fn now(&self, id: &str) -> Option<Value> {
-        let number = |v: f64| Some(Value::Number(v));
-        match id {
-            "x" => return number(self.position[0]),
-            "y" => return number(self.position[1]),
-            "anchor_x" => return number(self.anchor[0]),
-            "anchor_y" => return number(self.anchor[1]),
-            "scale" => return number(self.scale[1]),
-            "scale_width" => return number(self.scale[0]),
-            "rotation" => return number(self.rotation),
-            "opacity" => return number(self.opacity),
-            _ => {}
+        if let Some(own) = self.placed.now(id) {
+            return Some(own);
         }
         if let Some([fill, stroke]) = &self.shape {
             let on = |p: &Option<Paint>| Value::On(p.as_ref().is_some_and(|p| p.on));
@@ -208,6 +240,7 @@ impl Graphic {
         }
         let doc = self.text.as_ref()?;
         let style = &doc.style;
+        let number = |v: f64| Some(Value::Number(v));
         match id {
             "size" => number(style.font_size),
             "tracking" => number(style.tracking),
@@ -241,41 +274,11 @@ impl Graphic {
         }
     }
 
-    /// The command for a control that gets a value. `uniform`: both sides are scaled together.
-    pub fn meant(&self, id: &str, value: &Value, uniform: bool) -> Option<(&'static str, Json)> {
-        let layer = self.layer();
-        let place = |attr: &str, value: Of| {
-            let params = json!({"path": layer, "attr": attr, "time": self.time, "value": value});
-            Some(("attr.set_at", params))
-        };
-        let with = |mut all: [f64; 3], i: usize| {
-            all[i] = value.number()?;
-            Some(Of::Vec3(all))
-        };
-        match id {
-            "x" => return place(POSITION, with(self.position, 0)?),
-            "y" => return place(POSITION, with(self.position, 1)?),
-            "anchor_x" => return place(ANCHOR, with(self.anchor, 0)?),
-            "anchor_y" => return place(ANCHOR, with(self.anchor, 1)?),
-            "scale" if uniform => {
-                // (As much larger as it gets, the other side gets.)
-                let [x, y, z] = self.scale;
-                let to = value.number()?;
-                let x = if y == 0.0 { to } else { x * to / y };
-                return place(SCALE, Of::Vec3([x, to, z]));
-            }
-            "scale" => return place(SCALE, with(self.scale, 1)?),
-            "scale_width" => return place(SCALE, with(self.scale, 0)?),
-            "rotation" => return place(ROTATION, Of::Float(value.number()?)),
-            "opacity" => return place(OPACITY, Of::Float(value.number()?)),
-            _ => {}
-        }
-        if let Some([fill, stroke]) = &self.shape {
-            return self.painted(id, value, (fill.as_ref(), stroke.as_ref()));
-        }
+    /// What `text.set_style` is told.
+    fn style(&self, id: &str, value: &Value) -> Option<Json> {
         self.text.as_ref()?;
         let own = value.json();
-        let style = match id {
+        Some(match id {
             "size" => json!({"font_size": own}),
             "tracking" => json!({"tracking": own}),
             "leading" => match value.number()? > 0.0 {
@@ -302,44 +305,35 @@ impl Graphic {
             "stroke_width" => json!({"stroke_width": own}),
             "stroke_color" => json!({"stroke_color": own}),
             _ => return None,
-        };
-        let params = json!({"layers": [layer], "time": self.time, "style": style});
-        Some(("text.set_style", params))
+        })
     }
-}
 
-impl Graphic {
-    /// The command for a shape's fill and stroke.
-    fn painted(
-        &self,
-        id: &str,
-        value: &Value,
-        (fill, stroke): (Option<&Paint>, Option<&Paint>),
-    ) -> Option<(&'static str, Json)> {
-        let (which, paint) = match id {
-            "fill" | "fill_color" => ("fill", fill),
-            "stroke" | "stroke_color" | "stroke_width" => ("stroke", stroke),
-            _ => return None,
-        };
+    /// It is a shape that has no paint a control is of.
+    fn lacks(&self, id: &str) -> bool {
+        let own = self.shape.as_ref().zip(paint_of(id));
+        own.is_some_and(|(paints, i)| paints[i].is_none())
+    }
+
+    /// What another value of a shape's fill or stroke is.
+    fn painted(&self, id: &str, value: &Value) -> Option<Change> {
+        let paint = self.shape.as_ref()?[paint_of(id)?].as_ref()?;
         let (attr, new) = match value {
             Value::On(on) => ("enabled", Of::Bool(*on)),
             Value::Color(color) => ("color", Of::Color(*color)),
             value => ("width", Of::Float(value.number()?)),
         };
-        if let Some(paint) = paint {
-            if attr == "enabled" {
-                let params = json!({"path": paint.path, "attr": attr, "value": new});
-                return Some(("attr.set", params));
-            }
-            let params = json!({"path": paint.path, "attr": attr, "time": self.time, "value": new});
-            return Some(("attr.set_at", params));
-        }
-        // There is none yet: it comes with what it says it is.
+        Some((paint.path.clone(), attr, self.placed.time, new))
+    }
+
+    /// `shape.add_item` for a paint there is none of yet, but for the layers: it comes with what
+    /// its controls say it is. `None`: there needs to be none.
+    fn new_paint(&self, id: &str, value: &Value) -> Option<Json> {
         if *value == Value::On(false) {
             return None;
         }
+        let which = ["fill", "stroke"][paint_of(id)?];
         let said = |id: &str| self.now(id).map(|v| v.json());
-        let mut params = json!({"targets": [self.layer()], "item": which});
+        let mut params = json!({ "item": which });
         params["color"] = match value {
             Value::Color(color) => json!(color),
             _ => json!(said(&format!("{which}_color"))),
@@ -350,7 +344,7 @@ impl Graphic {
                 _ => json!(said("stroke_width")),
             };
         }
-        Some(("shape.add_item", params))
+        Some(params)
     }
 }
 

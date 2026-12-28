@@ -2,17 +2,22 @@
 //! sequence, `graphics/<name>`, and a clip that shows it. So it can be opened and animated as
 //! every comp (`docs/spec/pr/edit-model.md`, 5.5).
 
+use std::sync::Arc;
+
+use bae_app::Registry;
 use bae_edit::Timeline;
-use bae_edit::commands::PlaceClip;
-use bae_edit::query::{GRAPHICS, SequenceInfo, TrackKind};
+use bae_edit::captions::Look;
+use bae_edit::commands::{DeleteClips, PlaceClip};
+use bae_edit::query::{Clip, GRAPHICS, SequenceInfo, TrackKind};
 use bae_model::{
-    Command, CommandError, LineOrientation, PrimPath, Stage, Time, Transaction, Value,
+    Command, CommandError, EffectDef, LineOrientation, PrimPath, Stage, Time, Transaction, Value,
 };
 use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
 use serde_json::json;
 
 use crate::comp::CreateComp;
+use crate::effect::{ApplyEffect, ApplyEffectParams};
 use crate::query;
 use crate::text::CreateText;
 use crate::util::{child, ensure_folder, fail, set};
@@ -87,12 +92,7 @@ impl Command for AddText {
         tx: &mut Transaction<'_>,
         p: AddTextParams,
     ) -> Result<AddTextOutput, CommandError> {
-        let first = p.text.lines().next().unwrap_or_default().trim();
-        let name: String = first.chars().take(40).collect();
-        let name = match name.is_empty() {
-            true => crate::names::localized("Text").to_owned(),
-            false => name,
-        };
+        let name = named(&p.text);
         let there = (&p.sequence, p.clip.as_ref(), p.at, p.duration);
         let Home { comp, clip, size } = home(tx, there, &name)?;
         let middle = size.map(|side| side / 2.0);
@@ -203,9 +203,7 @@ fn home(
     (sequence, clip, at, duration): (&PrimPath, Option<&PrimPath>, Time, Option<Time>),
     name: &str,
 ) -> Result<Home, CommandError> {
-    let t = Timeline::read(tx.stage(), sequence)
-        .filter(|_| bae_edit::query::is_sequence(tx.stage(), sequence))
-        .ok_or_else(|| fail(format!("{sequence} is not a sequence")))?;
+    let t = timeline(tx.stage(), sequence)?;
     let s = &t.sequence;
     let size = s.size.map(f64::from);
     if let Some(clip) = clip {
@@ -220,6 +218,23 @@ fn home(
     let (track, room) = above(&t, at);
     let long = duration.unwrap_or(USUAL).max(s.frame_rate.frame_duration());
     let long = room.map_or(long, |room| long.min(room));
+    let clip = put(tx, (s, track.as_ref()), &comp, (at, long))?;
+    Ok(Home { comp, clip, size })
+}
+
+fn timeline(stage: &Stage, sequence: &PrimPath) -> Result<Timeline, CommandError> {
+    Timeline::read(stage, sequence)
+        .filter(|_| bae_edit::query::is_sequence(stage, sequence))
+        .ok_or_else(|| fail(format!("{sequence} is not a sequence")))
+}
+
+/// A clip that shows `comp` on `track`, else on a new one.
+fn put(
+    tx: &mut Transaction<'_>,
+    (s, track): (&SequenceInfo, Option<&PrimPath>),
+    comp: &PrimPath,
+    (at, long): (Time, Time),
+) -> Result<PrimPath, CommandError> {
     let mut there = json!({
         "source": comp, "at": at, "source_in": Time::ZERO, "source_out": long,
         "sequence": s.path, "markers": false,
@@ -230,8 +245,120 @@ fn home(
     }
     let made = PlaceClip.run(tx, params(there)?)?;
     let clip = made.clips.into_iter().next();
-    let clip = clip.ok_or_else(|| fail("there is no place for it"))?;
-    Ok(Home { comp, clip, size })
+    clip.ok_or_else(|| fail("there is no place for it"))
+}
+
+/// What a graphic is called that says `text`.
+fn named(text: &str) -> String {
+    let first = text.lines().next().unwrap_or_default().trim();
+    let name: String = first.chars().take(40).collect();
+    match name.is_empty() {
+        true => crate::names::localized("Text").to_owned(),
+        false => name,
+    }
+}
+
+/// What draws the shadow of a caption.
+const SHADOW: &str = "ADBE Drop Shadow";
+
+/// Captions as text of the sequence's own.
+pub struct CaptionsToGraphics {
+    defs: Arc<Registry<EffectDef>>,
+}
+
+impl CaptionsToGraphics {
+    /// The command, reading what a shadow is from `defs`.
+    pub fn new(defs: Arc<Registry<EffectDef>>) -> Self {
+        Self { defs }
+    }
+}
+
+#[derive(Deserialize, JsonSchema)]
+pub struct CaptionsToGraphicsParams {
+    pub sequence: PrimPath,
+    pub captions: Vec<PrimPath>,
+}
+
+#[derive(Clone, Debug, Serialize, Deserialize, JsonSchema)]
+pub struct CaptionsToGraphicsOutput {
+    pub clips: Vec<PrimPath>,
+}
+
+impl Command for CaptionsToGraphics {
+    type Params = CaptionsToGraphicsParams;
+    type Output = CaptionsToGraphicsOutput;
+    const ID: &'static str = "graphic.from_captions";
+    const TITLE: &'static str = "Upgrade Caption to Graphic";
+    const DESCRIPTION: &'static str = "Make text layers out of captions: each becomes a graphic that looks the same at the same time, all on the lowest video track above everything that is there, and the captions are gone.";
+
+    fn run(
+        &self,
+        tx: &mut Transaction<'_>,
+        p: CaptionsToGraphicsParams,
+    ) -> Result<CaptionsToGraphicsOutput, CommandError> {
+        let t = timeline(tx.stage(), &p.sequence)?;
+        let s = &t.sequence;
+        let mut own = Vec::new();
+        for path in &p.captions {
+            let clip = t.clip(path).map(|(_, c)| c);
+            let says = clip.and_then(|c| Some((c, c.caption.clone()?)));
+            own.push(says.ok_or_else(|| fail(format!("{path} is no caption")))?);
+        }
+        own.sort_by_key(|(c, _)| c.place.start());
+        let video = t.tracks.iter().filter(|t| t.info.kind == TrackKind::Video);
+        let video: Vec<&bae_edit::Track> = video.collect();
+        let meets =
+            |a: &Clip, b: &Clip| a.place.start() < b.place.end() && b.place.start() < a.place.end();
+        let taken = |t: &&bae_edit::Track| {
+            let mut all = t.clips().iter();
+            all.any(|c| own.iter().any(|(o, _)| meets(c, o)))
+        };
+        let free = video.iter().rposition(taken).map_or(0, |taken| taken + 1);
+        let track = video[free..].iter().find(|t| !t.info.locked);
+        let mut track = track.map(|t| t.info.path.clone());
+        let mut clips = Vec::new();
+        for (caption, says) in &own {
+            let look = Look::of(tx.stage(), &caption.path, s);
+            let comp = new_comp(tx, s, &named(says))?;
+            let (at, end) = (caption.place.start(), caption.place.end());
+            let clip = put(tx, (s, track.as_ref()), &comp, (at, end - at))?;
+            track = track.or_else(|| clip.parent());
+            clips.push(clip);
+            let text = json!({"comp": comp, "text": says, "position": [0.0, 0.0]});
+            let layer = CreateText.run(tx, params(text)?)?.path;
+            let doc = Value::TextDocument(Box::new(look.document(says, s)));
+            set(tx, &layer, crate::text::SOURCE, doc)?;
+            // (From the upper left corner of the frame, as every caption.)
+            for attr in ["transform:position", "transform:anchor_point"] {
+                set(tx, &layer, attr, Value::Vec3([0.0; 3]))?;
+            }
+            let order = bae_model::FillAndStroke::AllFillsOverAllStrokes;
+            let order = Value::Enum(order.token().into());
+            set(tx, &layer, crate::text::FILL_AND_STROKE, order)?;
+            let known = crate::effect::find_def(&self.defs, SHADOW).is_some();
+            if let Some(shadow) = look.shadow.filter(|_| known) {
+                let own = [
+                    (1, Value::Color(shadow.color)),
+                    (2, Value::Float(shadow.opacity * 2.55)),
+                    (3, Value::Float(shadow.angle)),
+                    (4, Value::Float(shadow.distance)),
+                    (5, Value::Float(shadow.blur)),
+                ];
+                let own = own.map(|(id, value)| (format!("param:{id:04}"), value));
+                let effect = ApplyEffectParams {
+                    layers: vec![layer],
+                    match_name: SHADOW.to_owned(),
+                    values: own.into_iter().collect(),
+                    definition: None,
+                    index: None,
+                };
+                ApplyEffect::new(self.defs.clone()).run(tx, effect)?;
+            }
+        }
+        let gone = json!({ "clips": p.captions });
+        DeleteClips.run(tx, params(gone)?)?;
+        Ok(CaptionsToGraphicsOutput { clips })
+    }
 }
 
 fn params<T: serde::de::DeserializeOwned>(params: serde_json::Value) -> Result<T, CommandError> {

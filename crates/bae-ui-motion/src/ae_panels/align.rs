@@ -5,11 +5,11 @@
 
 use bae_anim::EvaluatedComp;
 use bae_anim::glam::{DMat4, DVec2};
-use bae_model::ColdSort as _;
 use bae_model::PrimPath;
 use bae_ui::dialog;
 use bae_ui::icons::{self, Icon};
 use bae_ui::{Panel, PanelContext, tr};
+pub use bae_ui_panels::arrange::{Bounds, Edge, align_offsets, distribute_offsets};
 use egui::{Align2, Rect, Sense, Stroke, Ui, pos2, vec2};
 use serde::{Deserialize, Serialize};
 use serde_json::json;
@@ -26,41 +26,6 @@ pub enum AlignTo {
     #[default]
     Selection,
     Composition,
-}
-
-/// An edge or center of a box.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum Edge {
-    Left,
-    HCenter,
-    Right,
-    Top,
-    VCenter,
-    Bottom,
-}
-
-impl Edge {
-    fn of(self, b: &Bounds) -> f64 {
-        match self {
-            Edge::Left => b.min.x,
-            Edge::HCenter => (b.min.x + b.max.x) / 2.0,
-            Edge::Right => b.max.x,
-            Edge::Top => b.min.y,
-            Edge::VCenter => (b.min.y + b.max.y) / 2.0,
-            Edge::Bottom => b.max.y,
-        }
-    }
-
-    fn horizontal(self) -> bool {
-        matches!(self, Edge::Left | Edge::HCenter | Edge::Right)
-    }
-}
-
-/// A layer's bounds in comp space.
-#[derive(Clone, Copy, Debug, PartialEq)]
-pub struct Bounds {
-    pub min: DVec2,
-    pub max: DVec2,
 }
 
 /// AE's buttons: (edge, icon, tooltip).
@@ -92,63 +57,6 @@ const DISTRIBUTE: [(Edge, Icon, &str); 6] = [
     ),
     (Edge::Right, Icon::DistributeRightEdge, "Distribute Right"),
 ];
-
-/// How far each layer moves to align `edge` with the selection's (or the
-/// comp's, `comp = Some((width, height))`) same edge.
-pub fn align_offsets(layers: &[Bounds], edge: Edge, comp: Option<(f64, f64)>) -> Vec<DVec2> {
-    let target = match comp {
-        Some((w, h)) => edge.of(&Bounds {
-            min: DVec2::ZERO,
-            max: DVec2::new(w, h),
-        }),
-        None => {
-            let all = layers.iter().fold(None::<Bounds>, |acc, b| {
-                Some(acc.map_or(*b, |a| Bounds {
-                    min: a.min.min(b.min),
-                    max: a.max.max(b.max),
-                }))
-            });
-            match all {
-                Some(a) => edge.of(&a),
-                None => return Vec::new(),
-            }
-        }
-    };
-    layers
-        .iter()
-        .map(|b| {
-            let d = target - edge.of(b);
-            if edge.horizontal() {
-                DVec2::new(d, 0.0)
-            } else {
-                DVec2::new(0.0, d)
-            }
-        })
-        .collect()
-}
-
-/// How far each layer moves so that `edge` is evenly spaced between the
-/// outermost two layers' (which stay), in the layers' order along that axis.
-pub fn distribute_offsets(layers: &[Bounds], edge: Edge) -> Vec<DVec2> {
-    let mut out = vec![DVec2::ZERO; layers.len()];
-    if layers.len() < 3 {
-        return out;
-    }
-    let mut order: Vec<usize> = (0..layers.len()).collect();
-    order.cold_sort_by(|&a, &b| edge.of(&layers[a]).total_cmp(&edge.of(&layers[b])));
-    let first = edge.of(&layers[order[0]]);
-    let last = edge.of(&layers[order[order.len() - 1]]);
-    let step = (last - first) / (order.len() - 1) as f64;
-    for (k, &i) in order.iter().enumerate() {
-        let d = first + step * k as f64 - edge.of(&layers[i]);
-        out[i] = if edge.horizontal() {
-            DVec2::new(d, 0.0)
-        } else {
-            DVec2::new(0.0, d)
-        };
-    }
-    out
-}
 
 /// The Align panel.
 #[derive(Default)]
@@ -392,47 +300,4 @@ fn icon_button(ui: &mut Ui, icon: Icon, tip: &str) -> egui::Response {
         c,
     );
     resp
-}
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    fn b(x0: f64, y0: f64, x1: f64, y1: f64) -> Bounds {
-        Bounds {
-            min: DVec2::new(x0, y0),
-            max: DVec2::new(x1, y1),
-        }
-    }
-
-    #[test]
-    fn aligns_to_the_selection_or_the_comp() {
-        let layers = [b(100.0, 100.0, 200.0, 150.0), b(300.0, 50.0, 500.0, 90.0)];
-        // Left to the selection: the leftmost edge.
-        let d = align_offsets(&layers, Edge::Left, None);
-        assert_eq!(d, [DVec2::ZERO, DVec2::new(-200.0, 0.0)]);
-        // Vertical centers to the comp's center.
-        let d = align_offsets(&layers, Edge::VCenter, Some((1920.0, 1080.0)));
-        assert_eq!(d, [DVec2::new(0.0, 415.0), DVec2::new(0.0, 470.0)]);
-        // Right to the selection: the rightmost edge.
-        let d = align_offsets(&layers, Edge::Right, None);
-        assert_eq!(d[0], DVec2::new(300.0, 0.0));
-    }
-
-    #[test]
-    fn distributes_between_the_outermost_layers() {
-        let layers = [
-            b(0.0, 0.0, 10.0, 10.0),
-            b(100.0, 0.0, 120.0, 10.0),
-            b(30.0, 0.0, 40.0, 10.0),
-        ];
-        let d = distribute_offsets(&layers, Edge::Left);
-        // Lefts 0, 30, 100 → 0, 50, 100: the middle one (index 2) moves 20.
-        assert_eq!(d, [DVec2::ZERO, DVec2::ZERO, DVec2::new(20.0, 0.0)]);
-        assert!(
-            distribute_offsets(&layers[..2], Edge::Left)
-                .iter()
-                .all(|d| *d == DVec2::ZERO)
-        );
-    }
 }

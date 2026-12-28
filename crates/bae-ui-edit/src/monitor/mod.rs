@@ -5,7 +5,7 @@
 mod below;
 mod buttons;
 mod cameras;
-mod handles;
+pub(crate) mod handles;
 mod pair;
 mod screen;
 mod writing;

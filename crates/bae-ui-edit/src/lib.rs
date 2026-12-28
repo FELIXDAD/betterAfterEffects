@@ -6,6 +6,7 @@
 //! layout below.
 
 mod actions;
+mod arrange;
 mod captions;
 mod controls;
 mod craft;
@@ -253,7 +254,7 @@ impl AppModule for EditUiModule {
                     Box::new(bae_ui_panels::table::TablePanel::new(window, side))
                 })
                 .edits_project(),
-                // Covers in part: `pr:PR-GFX-004`, `pr:panel/properties`: of captions only
+                // Covers in part: `pr:PR-GFX-004`, `pr:panel/properties`: no linked styles, no responsive design, no masks
                 properties::PANEL => PanelKind::new(*title, move |_| {
                     let side = properties::Properties::new(session.clone());
                     let window = windows::table(properties::PANEL);

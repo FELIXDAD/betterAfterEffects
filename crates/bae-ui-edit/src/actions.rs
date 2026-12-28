@@ -226,6 +226,11 @@ pub(crate) fn run(shared: &SharedEdit, action: &Invocation, cx: &mut PanelContex
         export::other(shared, cx, &action.id, &action.params);
         return true;
     }
+    if action.id == arrange::ARRANGE {
+        session.sync(cx.stage);
+        arrange::run(&mut session, cx, &action.params);
+        return true;
+    }
     if action.id == AUTOMATE {
         session.sync(cx.stage);
         project::automate(&mut session, cx, &action.params);
@@ -991,7 +996,7 @@ pub(crate) fn run(shared: &SharedEdit, action: &Invocation, cx: &mut PanelContex
             if own.is_none() {
                 session.pasted(at, at + bae_motion::graphics::USUAL);
             }
-            session.layer = None;
+            session.layers.clear();
             let mut params = json!({"sequence": sequence, "at": at, "clip": own});
             if let Some(kind @ ("rectangle" | "ellipse" | "polygon")) = word("what") {
                 params["kind"] = json!(kind);

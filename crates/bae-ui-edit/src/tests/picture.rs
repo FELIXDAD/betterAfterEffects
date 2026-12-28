@@ -38,8 +38,9 @@ impl Look {
     }
 
     /// A frame of the monitor. What it asks for is done, but not what is only shown.
-    fn frame(&mut self, events: Vec<Event>) {
+    fn frame(&mut self, mut events: Vec<Event>) {
         let Look { b, panel } = self;
+        events.insert(0, Event::ModifiersChanged(b.keys));
         let input = egui::RawInput {
             screen_rect: Some(Rect::from_min_size(Pos2::ZERO, ROOM)),
             events,
@@ -74,7 +75,7 @@ impl Look {
                 pos: at,
                 button: PointerButton::Primary,
                 pressed,
-                modifiers: Modifiers::NONE,
+                modifiers: self.b.keys,
             },
         ]);
     }
@@ -84,6 +85,13 @@ impl Look {
         self.button(at, true);
         self.button(at, false);
         self.frame(Vec::new());
+    }
+
+    /// (Long enough that the next click is no double click with the last.)
+    fn wait(&mut self) {
+        for _ in 0..60 {
+            self.frame(Vec::new());
+        }
     }
 
     fn drag(&mut self, from: Pos2, to: Pos2) {
@@ -120,7 +128,7 @@ fn a_shape_is_taken_moved_and_scaled() {
     {
         let session = l.b.session.lock();
         assert!(session.selected.contains(&clip), "{:?}", session.selected);
-        assert_eq!(session.layer.as_ref(), Some(&layer));
+        assert_eq!(session.layers, [layer.clone()]);
     }
     l.drag(at(300.0, 200.0), at(400.0, 260.0));
     let position = l.value(&layer, "transform:position");
@@ -149,10 +157,7 @@ fn a_film_is_taken_with_a_double_click() {
     let middle = at(960.0, 540.0);
     l.click(middle);
     assert_eq!(l.b.session.lock().handled, None);
-    // (Long enough after that it is no double click with it.)
-    for _ in 0..60 {
-        l.frame(Vec::new());
-    }
+    l.wait();
     l.click(middle);
     l.click(middle);
     assert_eq!(l.b.session.lock().handled.as_ref(), Some(&film));
@@ -193,4 +198,83 @@ fn shapes_and_text_where_the_pointer_is() {
     let position = l.value(&texts[0].0, "transform:position");
     assert_eq!(position, Some(Of::Vec3([300.0, 900.0, 0.0])));
     assert_eq!(l.b.session.lock().tool, Tool::Selection);
+}
+
+/// Two layers of a graphic: selected together, moved together, put beside each other and over
+/// each other.
+#[test]
+fn layers_are_arranged() {
+    let mut l = Look::new();
+    let (clip, first) = l.rectangle();
+    let sequence = l.b.timeline().sequence.path.clone();
+    let place = [800.0, 500.0, 200.0, 100.0];
+    let new = json!({"sequence": sequence, "at": s(0.0), "clip": clip, "place": place});
+    let made = l.b.run("graphic.add_shape", new);
+    let second = PrimPath::new(made["layer"].as_str().unwrap()).unwrap();
+    let comp =
+        l.b.timeline()
+            .clip(&clip)
+            .unwrap()
+            .1
+            .source
+            .clone()
+            .unwrap();
+    l.b.session.lock().sync(&l.b.stage);
+    l.frame(Vec::new());
+    l.click(at(300.0, 200.0));
+    l.wait();
+    l.b.keys = Modifiers::SHIFT;
+    l.click(at(900.0, 550.0));
+    l.b.keys = Modifiers::NONE;
+    let both = [first.clone(), second.clone()];
+    assert_eq!(l.b.session.lock().layers, both);
+    let across = |l: &Look| {
+        both.clone()
+            .map(|layer| match l.value(&layer, "transform:position") {
+                Some(Of::Vec3([x, _, _])) => x,
+                other => panic!("{other:?}"),
+            })
+    };
+    assert_eq!(across(&l), [300.0, 900.0]);
+    l.b.said.clear();
+    l.drag(at(900.0, 550.0), at(950.0, 550.0));
+    assert_eq!(l.b.said, ["attr.set_many"]);
+    assert_eq!(across(&l), [350.0, 950.0]);
+
+    // Without a word two are aligned to each other: from 150 on is the first.
+    let align = |l: &mut Look, to: &str, edge: &str| {
+        let params = json!({"what": "align", "to": to, "edge": edge});
+        l.b.action("edit.arrange", params);
+        across(l)
+    };
+    assert_eq!(align(&mut l, "", "left"), [350.0, 250.0]);
+    assert_eq!(align(&mut l, "frame", "right"), [1720.0, 1820.0]);
+    // Together they reach from 1520 to 1920.
+    assert_eq!(align(&mut l, "group", "center"), [960.0, 1060.0]);
+    // (There is nothing between two of them.)
+    l.b.action(
+        "edit.arrange",
+        json!({"what": "distribute", "edge": "center"}),
+    );
+    assert_eq!(across(&l), [960.0, 1060.0]);
+
+    // What is new is above what is there.
+    let order = |l: &Look| {
+        let folder = bae_motion::query::layers_folder(&comp);
+        l.b.stage.children(&folder).iter().position(|p| *p == first)
+    };
+    assert_eq!(order(&l), Some(1));
+    l.b.session.lock().layers = vec![first.clone()];
+    l.b.action("edit.arrange", json!({"what": "order", "to": "front"}));
+    assert_eq!(order(&l), Some(0));
+    l.b.action("edit.arrange", json!({"what": "order", "to": "backward"}));
+    assert_eq!(order(&l), Some(1));
+    for (to, now) in [
+        ("next", &second),
+        ("previous", &first),
+        ("previous", &second),
+    ] {
+        l.b.action("edit.arrange", json!({"what": "layer", "to": to}));
+        assert_eq!(l.b.session.lock().layers, [now.clone()], "{to}");
+    }
 }

@@ -1,16 +1,17 @@
-//! The Properties panel of a caption, what it says and how it looks, and of a graphic
-//! ([`graphic`]). (Of other clips the panel is only to be seen so far; what they have is in
-//! Effect Controls.) Where things are was measured
+//! The Properties panel of a caption, what it says and how it looks, of a graphic ([`graphic`])
+//! and of other clips ([`film`]). Where things are was measured
 //! (`docs/reference/pr/interaction/properties.md`, PR-PROPERTIES-115 to 117).
 
+mod film;
 mod graphic;
+mod place;
 
 use std::cell::RefCell;
 use std::sync::Arc;
 
 use bae_anim::Evaluator;
 use bae_edit::captions::Look;
-use bae_model::{PrimPath, Time};
+use bae_model::{PrimPath, Time, UNDO_GROUP, UndoGroup};
 use bae_ui::theme::color as colors;
 use bae_ui::{PanelContext, tr, widgets};
 use bae_ui_panels::fonts;
@@ -18,9 +19,13 @@ use bae_ui_panels::table::{Is, Listed, Part, Row, Side, Step, Value};
 use egui::{Rect, Sense, Stroke, StrokeKind, Ui, pos2, vec2};
 use serde_json::{Value as Json, json};
 
-use graphic::Graphic;
+use film::Films;
+use graphic::{Do, Graphic};
 
+use crate::actions::FIT_FRAME;
+use crate::arrange::ARRANGE;
 use crate::captions::{self, CAPTION};
+use crate::monitor::handles;
 use crate::session::SharedEdit;
 use crate::still;
 
@@ -54,15 +59,65 @@ pub(crate) struct Properties {
     says: Option<(PrimPath, String)>,
     /// The fonts that were chosen last.
     recent: Vec<String>,
-    /// The graphic that is selected, and what it was read for: a version of the project, its
-    /// clip, the playhead and the layer.
-    graphic: RefCell<(Option<Read>, Option<Arc<Graphic>>)>,
+    /// What is selected besides captions, and what that was read for: a version of the project,
+    /// its clips, the playhead and the layers.
+    what: RefCell<(Option<Read>, Option<Arc<What>>)>,
     eval: RefCell<Evaluator>,
-    /// Both sides of it are scaled together.
+    /// Both sides of a layer are scaled together. (A clip knows that itself.)
     uniform: bool,
 }
 
-type Read = (u64, PrimPath, Time, Option<PrimPath>);
+type Read = (u64, Vec<PrimPath>, Time, Vec<PrimPath>);
+
+/// What is selected that is no caption.
+#[derive(Debug)]
+enum What {
+    Graphic(Graphic),
+    Films(Films),
+}
+
+/// What a control says where each of `all` says something.
+fn same(mut all: impl Iterator<Item = Value>) -> Is {
+    let Some(first) = all.next() else {
+        return Is::NotDone;
+    };
+    match all.all(|v| v == first) {
+        true => Is::Now(first),
+        false => Is::Mixed,
+    }
+}
+
+impl What {
+    fn graphic(&self) -> Option<&Graphic> {
+        match self {
+            What::Graphic(own) => Some(own),
+            What::Films(_) => None,
+        }
+    }
+
+    fn now(&self, id: &str, uniform: bool) -> Is {
+        let presses = match self {
+            What::Graphic(_) => id.starts_with("align_"),
+            What::Films(own) => {
+                let own = own.has_picture().then_some(id);
+                own.is_some_and(|id| id.starts_with("align_") || id.ends_with("_frame"))
+            }
+        };
+        match self {
+            _ if presses || id == "layers" => Is::Now(Value::On(false)),
+            What::Graphic(_) if id == "uniform" => Is::Now(Value::On(uniform)),
+            What::Graphic(own) => own.now(id),
+            What::Films(own) => own.now(id),
+        }
+    }
+
+    fn meant(&self, id: &str, value: &Value, uniform: bool) -> Vec<Do> {
+        match self {
+            What::Graphic(own) => own.meant(id, value, uniform),
+            What::Films(own) => vec![Do::Values(own.meant(id, value))],
+        }
+    }
+}
 
 /// Where in the frame it is: its column and its line.
 fn place(area: &str) -> (usize, usize) {
@@ -172,32 +227,85 @@ impl Properties {
             going: None,
             says: None,
             recent: Vec::new(),
-            graphic: RefCell::default(),
+            what: RefCell::default(),
             eval: RefCell::new(Evaluator::new()),
             uniform: true,
         }
     }
 
-    fn graphic(&self, cx: &PanelContext<'_>) -> Option<Arc<Graphic>> {
+    fn what(&self, cx: &PanelContext<'_>) -> Option<Arc<What>> {
         let session = self.session.lock();
         let t = session.timeline()?;
-        let clip = graphic::chosen(cx.stage, &session, t)?;
+        let films = film::chosen(&session, t);
+        if films.is_empty() {
+            return None;
+        }
         let now = session.playhead();
-        let of = (
-            cx.stage.revision(),
-            clip.path.clone(),
-            now,
-            session.layer.clone(),
-        );
-        let mut known = self.graphic.borrow_mut();
+        let own = films.iter().map(|(c, _)| c.path.clone()).collect();
+        let of = (cx.stage.revision(), own, now, session.layers.clone());
+        let mut known = self.what.borrow_mut();
         if known.0.as_ref() != Some(&of) {
-            let frame = t.sequence.frame_rate.frame_duration();
             let mut eval = self.eval.borrow_mut();
-            let layer = session.layer.as_ref();
-            let own = Graphic::of(cx.stage, &mut eval, (clip, now, frame), layer);
-            *known = (Some(of), own.map(Arc::new));
+            let what = match graphic::chosen(cx.stage, &session, t) {
+                Some(clip) => {
+                    let of = (clip, now, t.sequence.frame_rate.frame_duration());
+                    Graphic::of(cx.stage, &mut eval, of, &session.layers).map(What::Graphic)
+                }
+                None => {
+                    let own = Films::of(cx.stage, &mut eval, t, &films, now);
+                    Some(What::Films(own))
+                }
+            };
+            *known = (Some(of), what.map(Arc::new));
         }
         known.1.clone()
+    }
+
+    /// Does what a control comes to, in one step.
+    fn change_all(&self, cx: &mut PanelContext<'_>, all: Vec<Do>) {
+        let group = (all.len() > 1).then(UndoGroup::new);
+        for one in all {
+            let command = match one {
+                Do::Command(id, params) => Some((id, params)),
+                Do::Values(changes) => {
+                    let command = handles::written(&changes);
+                    let shown = handles::shown(changes, Some(cx.stage.revision()));
+                    self.session.lock().scrub = shown;
+                    command
+                }
+            };
+            let Some((id, mut params)) = command else {
+                continue;
+            };
+            if let Some(group) = &group {
+                params[UNDO_GROUP] = json!(group);
+            }
+            cx.invoke_with(id, params);
+        }
+    }
+
+    /// Shows what a control says while it is dragged, and has it heard.
+    fn show(&self, cx: &PanelContext<'_>, id: &str, value: &Value) {
+        let what = self.what(cx).filter(|_| self.shown(cx).looks.is_empty());
+        let all = what.map_or(Vec::new(), |w| w.meant(id, value, self.uniform));
+        let values = all.into_iter().find_map(|one| match one {
+            Do::Values(changes) => Some(changes),
+            Do::Command(..) => None,
+        });
+        let changes = values.unwrap_or_default();
+        let mut session = self.session.lock();
+        if id == "volume" {
+            for (of, _, _, value) in &changes {
+                let Some(value) = value.as_f64() else {
+                    continue;
+                };
+                let (of, knob) = (of.clone(), bae_media::mix::Knob::Level);
+                session
+                    .transport
+                    .hold(bae_media::mix::Held { of, knob, value });
+            }
+        }
+        session.scrub = handles::shown(changes, None);
     }
 
     /// The captions that are selected and how they look, worked out once for a version of the
@@ -280,8 +388,8 @@ impl Properties {
 
     /// The family and the face of its font.
     fn font(&mut self, ui: &mut Ui, cx: &mut PanelContext<'_>, shown: &Shown) {
-        let graphic = self.graphic(cx);
-        let layer = graphic.as_ref().and_then(|g| g.text.as_ref());
+        let what = self.what(cx);
+        let layer = what.as_ref().and_then(|w| w.graphic()?.text());
         let caption = shown.looks.first().map(|l| &l.text);
         let Some(font) = caption.or(layer).map(|t| t.style.font.clone()) else {
             return;
@@ -318,18 +426,18 @@ impl Properties {
     }
 
     fn has_text(&self, cx: &PanelContext<'_>) -> bool {
-        let graphic = self.graphic(cx);
-        !self.shown(cx).looks.is_empty() || graphic.is_some_and(|g| g.text.is_some())
+        let what = self.what(cx);
+        let layer = what.as_ref().and_then(|w| w.graphic()?.text());
+        !self.shown(cx).looks.is_empty() || layer.is_some()
     }
 
     fn set_font(&self, cx: &mut PanelContext<'_>, face: String) {
-        match self.graphic(cx) {
-            Some(graphic) => {
-                if let Some((id, params)) = graphic.meant("font", &Value::Text(face), true) {
-                    cx.invoke_with(id, params);
-                }
+        match self.what(cx) {
+            Some(what) if self.shown(cx).looks.is_empty() => {
+                let all = what.meant("font", &Value::Text(face), self.uniform);
+                self.change_all(cx, all);
             }
-            None => self.change(cx, json!({ "font": face })),
+            _ => self.change(cx, json!({ "font": face })),
         }
     }
 
@@ -390,14 +498,8 @@ impl Side for Properties {
         }
         let shown = self.shown(cx);
         let Some(first) = shown.looks.first() else {
-            let Some(graphic) = self.graphic(cx) else {
-                return Is::NotDone;
-            };
-            return match control.id {
-                "layers" => Is::Now(Value::On(false)),
-                "uniform" => Is::Now(Value::On(self.uniform)),
-                id => graphic.now(id).map_or(Is::NotDone, Is::Now),
-            };
+            let what = self.what(cx);
+            return what.map_or(Is::NotDone, |w| w.now(control.id, self.uniform));
         };
         match control.id {
             "caption" | "to_track" => return Is::Now(Value::On(true)),
@@ -419,26 +521,39 @@ impl Side for Properties {
     fn set(&mut self, cx: &mut PanelContext<'_>, control: &Part, value: Value, step: Step) {
         self.going = None;
         match step {
-            Step::Going => self.going = Some((control.id, value)),
-            Step::Back => {}
-            Step::Done if control.id == "edit_caption" => {
-                let first = self.shown(cx).clips.first().cloned();
-                cx.invoke_with(CAPTION, json!({"what": "write", "clip": first}));
+            Step::Going => {
+                self.show(cx, control.id, &value);
+                self.going = Some((control.id, value));
+                return;
             }
-            Step::Done if control.id == "uniform" => self.uniform = value == Value::On(true),
-            Step::Done if let Some(graphic) = self.graphic(cx) => {
-                if let Some((id, params)) = graphic.meant(control.id, &value, self.uniform) {
-                    cx.invoke_with(id, params);
-                }
+            Step::Back => {
+                let mut session = self.session.lock();
+                session.scrub = None;
+                return session.transport.take_back();
             }
-            Step::Done => {
-                let shown = self.shown(cx);
-                let first = shown.looks.first();
-                if let Some(what) = first.and_then(|look| meant(look, control.id, &value)) {
-                    self.change(cx, what);
-                }
-            }
+            Step::Done => {}
         }
+        let shown = self.shown(cx);
+        if control.id == "edit_caption" {
+            let first = shown.clips.first();
+            return cx.invoke_with(CAPTION, json!({"what": "write", "clip": first}));
+        }
+        if let Some(first) = shown.looks.first() {
+            if let Some(what) = meant(first, control.id, &value) {
+                self.change(cx, what);
+            }
+            return;
+        }
+        let Some(what) = self.what(cx) else { return };
+        if control.id == "uniform" && what.graphic().is_some() {
+            self.uniform = value == Value::On(true);
+            return;
+        }
+        if control.id == "volume" {
+            self.session.lock().transport.let_go();
+        }
+        let all = what.meant(control.id, &value, self.uniform);
+        self.change_all(cx, all);
     }
 
     fn press(&mut self, cx: &mut PanelContext<'_>, control: &Part) {
@@ -448,6 +563,10 @@ impl Side for Properties {
             let mut all = whole(look);
             all["of"] = json!([track]);
             cx.invoke_with("caption.style", all);
+        } else if let Some(edge) = control.id.strip_prefix("align_") {
+            cx.invoke_with(ARRANGE, json!({"what": "align", "edge": edge}));
+        } else if let Some(how) = control.id.strip_suffix("_frame") {
+            cx.invoke_with(FIT_FRAME, json!({ "how": how }));
         }
     }
 
@@ -466,24 +585,29 @@ impl Side for Properties {
     }
 
     fn rows(&self, cx: &PanelContext<'_>, part: &Part) -> usize {
-        match self.graphic(cx) {
-            Some(graphic) if part.id == "layers" => graphic.layers.len(),
-            _ => still::rows(part).len(),
+        match self.what(cx).filter(|_| part.id == "layers").as_deref() {
+            Some(What::Graphic(own)) => own.layers.len(),
+            Some(What::Films(own)) => own.len(),
+            None => still::rows(part).len(),
         }
     }
 
     fn row(&self, cx: &PanelContext<'_>, part: &Part, i: usize) -> Row {
-        match self.graphic(cx) {
-            Some(graphic) if part.id == "layers" => graphic.row(i),
-            _ => still::rows(part).swap_remove(i),
+        match self.what(cx).filter(|_| part.id == "layers").as_deref() {
+            Some(What::Graphic(own)) => own.row(i),
+            Some(What::Films(own)) => own.row(i),
+            None => still::rows(part).swap_remove(i),
         }
     }
 
     fn listed(&mut self, cx: &mut PanelContext<'_>, _: &Part, did: Listed) {
         match did {
             Listed::Select(own) => {
-                let layer = own.last().and_then(|p| PrimPath::new(p).ok());
-                self.session.lock().layer = layer;
+                let layers = own.iter().filter_map(|p| PrimPath::new(p).ok());
+                let layers = layers.collect();
+                if self.what(cx).is_some_and(|w| w.graphic().is_some()) {
+                    self.session.lock().layers = layers;
+                }
             }
             Listed::Switch { row, on, .. } => {
                 let value = bae_model::Value::Bool(on);

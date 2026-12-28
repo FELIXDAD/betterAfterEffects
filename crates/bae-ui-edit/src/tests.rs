@@ -20,6 +20,7 @@ mod items;
 mod lumetri;
 mod measured;
 mod picture;
+mod properties;
 mod steps;
 
 const SCREEN: Rect = Rect {
@@ -209,6 +210,7 @@ impl Bench {
                 "folder.",
                 "item.",
                 "subclip.",
+                "layer.",
             ];
             if !self.refuses && own.iter().any(|of| id.starts_with(of)) {
                 self.run(&id, params);

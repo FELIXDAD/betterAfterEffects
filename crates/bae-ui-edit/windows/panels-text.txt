@@ -142,7 +142,7 @@ panel pr.properties "Properties" "属性"
     text intro "Intro Duration:" "开场持续时间:" is=00:00:00:00 wide=96
     text outro "Outro Duration:" "结尾持续时间:" is=00:00:00:00 wide=96
     check roll "Roll" "滚动"
-  button speed "Adjust Speed..." "调整速度..." shown=!caption
+  button speed "Adjust Speed..." "调整速度..." opens=pr.speed shown=!caption
   menu more "More" "更多"
     item edit_caption "Add or Edit Captions" "添加或编辑字幕" shown=caption
     item open_text "Open Text Panel" "打开“文本”面板" opens=pr.text shown=!caption

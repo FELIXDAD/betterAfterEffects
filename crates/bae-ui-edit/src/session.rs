@@ -305,10 +305,10 @@ pub struct EditSession {
     pub active: Option<PrimPath>,
     /// Clips of the sequence in front.
     pub selected: HashSet<PrimPath>,
-    /// The clip that has a frame around it in the program monitor, and the layer that is selected
-    /// of a graphic.
+    /// The clip that has a frame around it in the program monitor, and the layers that are
+    /// selected of a graphic: what is shown is of the last one.
     pub(crate) handled: Option<PrimPath>,
-    pub(crate) layer: Option<PrimPath>,
+    pub(crate) layers: Vec<PrimPath>,
     /// The caption track that was chosen in the Text panel, and the caption that is to be written
     /// there.
     pub(crate) captions: Option<PrimPath>,
@@ -403,7 +403,7 @@ impl Default for EditSession {
             active: None,
             selected: HashSet::new(),
             handled: None,
-            layer: None,
+            layers: Vec::new(),
             captions: None,
             says: None,
             marked: HashSet::new(),
@@ -658,7 +658,8 @@ impl EditSession {
         self.open.clear();
         self.active = None;
         self.selected.clear();
-        (self.handled, self.layer) = (None, None);
+        self.handled = None;
+        self.layers.clear();
         self.items.clear();
         self.marked.clear();
         self.markers = Markers::default();

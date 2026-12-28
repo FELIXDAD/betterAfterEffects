@@ -164,6 +164,7 @@ pub static PREMIERE: Habits = Habits {
         ("edit.subsequence", "Make Subsequence"),
         ("edit.caption", "Captions"),
         ("edit.graphic", "New Text Layer"),
+        ("edit.arrange", "Arrange"),
         ("edit.volume", "Clip Volume"),
         ("edit.slip", "Slip Clip Selection"),
         ("edit.slide", "Slide Clip Selection"),
@@ -196,6 +197,12 @@ pub static PREMIERE: Habits = Habits {
     // Covers in part: `pr:menu/markers.add-chapter-marker`, `pr:menu/markers.add-flash-cue-marker`: not tried beside Premiere yet
     // Covers in part: `pr:menu/graphics-and-titles.new-layer.text`, `pr:menu/graphics-and-titles.new-layer.vertical-text`: not tried beside Premiere yet
     // Covers in part: `pr:menu/graphics-and-titles.new-layer.rectangle`, `pr:menu/graphics-and-titles.new-layer.ellipse`, `pr:menu/graphics-and-titles.new-layer.polygon`: how large and in which color a new one is was not measured
+    // Covers in part: `pr:menu/graphics-and-titles.align-to-video-frame.left`, `pr:menu/graphics-and-titles.align-to-video-frame.horizontal-center`, `pr:menu/graphics-and-titles.align-to-video-frame.right`, `pr:menu/graphics-and-titles.align-to-video-frame.top`, `pr:menu/graphics-and-titles.align-to-video-frame.vertical-center`, `pr:menu/graphics-and-titles.align-to-video-frame.bottom`: not tried beside Premiere yet
+    // Covers in part: `pr:menu/graphics-and-titles.align-as-group-to-video-frame.left`, `pr:menu/graphics-and-titles.align-as-group-to-video-frame.horizontal-center`, `pr:menu/graphics-and-titles.align-as-group-to-video-frame.right`, `pr:menu/graphics-and-titles.align-as-group-to-video-frame.top`, `pr:menu/graphics-and-titles.align-as-group-to-video-frame.vertical-center`, `pr:menu/graphics-and-titles.align-as-group-to-video-frame.bottom`: not tried beside Premiere yet
+    // Covers in part: `pr:menu/graphics-and-titles.align-to-selection.left`, `pr:menu/graphics-and-titles.align-to-selection.horizontal-center`, `pr:menu/graphics-and-titles.align-to-selection.right`, `pr:menu/graphics-and-titles.align-to-selection.top`, `pr:menu/graphics-and-titles.align-to-selection.vertical-center`, `pr:menu/graphics-and-titles.align-to-selection.bottom`: not tried beside Premiere yet
+    // Covers in part: `pr:menu/graphics-and-titles.distribute.distribute-vertically`, `pr:menu/graphics-and-titles.distribute.distribute-vertical-spacing`, `pr:menu/graphics-and-titles.distribute.distribute-horizontally`, `pr:menu/graphics-and-titles.distribute.distribute-horizontal-spacing`, `pr:menu/graphics-and-titles.arrange.bring-to-front`, `pr:menu/graphics-and-titles.arrange.bring-forward`: not tried beside Premiere yet
+    // Covers in part: `pr:menu/graphics-and-titles.arrange.send-backward`, `pr:menu/graphics-and-titles.arrange.send-to-back`, `pr:menu/graphics-and-titles.select.select-next-graphic`, `pr:menu/graphics-and-titles.select.select-previous-graphic`, `pr:menu/graphics-and-titles.select.select-next-layer`, `pr:menu/graphics-and-titles.select.select-previous-layer`: not tried beside Premiere yet
+    // Covers in part: `pr:menu/graphics-and-titles.upgrade-caption-to-graphic`: that the captions are gone then is what Adobe's people say, it was not measured
     // Covers in part: `pr:menu/window.properties`, `pr:menu/window.lumetri-color`, `pr:menu/window.text`: not tried beside Premiere yet
     // Covers in part: `pr:menu/window.audio-track-mixer`, `pr:menu/window.audio-clip-mixer`: not tried beside Premiere yet
     // Covers in part: `pr:menu/file.export.final-cut-pro-xml`, `pr:menu/file.export.opentimelineio`, `pr:menu/file.export.edl`, `pr:PR-XCH-001`, `pr:PR-XCH-002`, `pr:PR-XCH-004`: no effects and masks; not read by Premiere yet
@@ -536,6 +543,10 @@ pub static PREMIERE: Habits = Habits {
         ),
         ("head_text", ("edit.caption", r#"{"what":"panel"}"#)),
         (
+            "graphics_and_titles_upgrade_caption_to_graphic",
+            ("edit.caption", r#"{"what":"to_graphics"}"#),
+        ),
+        (
             "graphics_and_titles_new_layer_text",
             ("edit.graphic", r#"{"what":"text"}"#),
         ),
@@ -554,6 +565,180 @@ pub static PREMIERE: Habits = Habits {
         (
             "graphics_and_titles_new_layer_polygon",
             ("edit.graphic", r#"{"what":"polygon"}"#),
+        ),
+        (
+            "graphics_and_titles_align_to_video_frame_left",
+            (
+                "edit.arrange",
+                r#"{"what":"align","to":"frame","edge":"left"}"#,
+            ),
+        ),
+        (
+            "graphics_and_titles_align_to_video_frame_horizontal_center",
+            (
+                "edit.arrange",
+                r#"{"what":"align","to":"frame","edge":"center"}"#,
+            ),
+        ),
+        (
+            "graphics_and_titles_align_to_video_frame_right",
+            (
+                "edit.arrange",
+                r#"{"what":"align","to":"frame","edge":"right"}"#,
+            ),
+        ),
+        (
+            "graphics_and_titles_align_to_video_frame_top",
+            (
+                "edit.arrange",
+                r#"{"what":"align","to":"frame","edge":"top"}"#,
+            ),
+        ),
+        (
+            "graphics_and_titles_align_to_video_frame_vertical_center",
+            (
+                "edit.arrange",
+                r#"{"what":"align","to":"frame","edge":"middle"}"#,
+            ),
+        ),
+        (
+            "graphics_and_titles_align_to_video_frame_bottom",
+            (
+                "edit.arrange",
+                r#"{"what":"align","to":"frame","edge":"bottom"}"#,
+            ),
+        ),
+        (
+            "graphics_and_titles_align_as_group_to_video_frame_left",
+            (
+                "edit.arrange",
+                r#"{"what":"align","to":"group","edge":"left"}"#,
+            ),
+        ),
+        (
+            "graphics_and_titles_align_as_group_to_video_frame_horizontal_center",
+            (
+                "edit.arrange",
+                r#"{"what":"align","to":"group","edge":"center"}"#,
+            ),
+        ),
+        (
+            "graphics_and_titles_align_as_group_to_video_frame_right",
+            (
+                "edit.arrange",
+                r#"{"what":"align","to":"group","edge":"right"}"#,
+            ),
+        ),
+        (
+            "graphics_and_titles_align_as_group_to_video_frame_top",
+            (
+                "edit.arrange",
+                r#"{"what":"align","to":"group","edge":"top"}"#,
+            ),
+        ),
+        (
+            "graphics_and_titles_align_as_group_to_video_frame_vertical_center",
+            (
+                "edit.arrange",
+                r#"{"what":"align","to":"group","edge":"middle"}"#,
+            ),
+        ),
+        (
+            "graphics_and_titles_align_as_group_to_video_frame_bottom",
+            (
+                "edit.arrange",
+                r#"{"what":"align","to":"group","edge":"bottom"}"#,
+            ),
+        ),
+        (
+            "graphics_and_titles_align_to_selection_left",
+            (
+                "edit.arrange",
+                r#"{"what":"align","to":"selection","edge":"left"}"#,
+            ),
+        ),
+        (
+            "graphics_and_titles_align_to_selection_horizontal_center",
+            (
+                "edit.arrange",
+                r#"{"what":"align","to":"selection","edge":"center"}"#,
+            ),
+        ),
+        (
+            "graphics_and_titles_align_to_selection_right",
+            (
+                "edit.arrange",
+                r#"{"what":"align","to":"selection","edge":"right"}"#,
+            ),
+        ),
+        (
+            "graphics_and_titles_align_to_selection_top",
+            (
+                "edit.arrange",
+                r#"{"what":"align","to":"selection","edge":"top"}"#,
+            ),
+        ),
+        (
+            "graphics_and_titles_align_to_selection_vertical_center",
+            (
+                "edit.arrange",
+                r#"{"what":"align","to":"selection","edge":"middle"}"#,
+            ),
+        ),
+        (
+            "graphics_and_titles_align_to_selection_bottom",
+            (
+                "edit.arrange",
+                r#"{"what":"align","to":"selection","edge":"bottom"}"#,
+            ),
+        ),
+        (
+            "graphics_and_titles_distribute_distribute_vertically",
+            ("edit.arrange", r#"{"what":"distribute","edge":"middle"}"#),
+        ),
+        (
+            "graphics_and_titles_distribute_distribute_vertical_spacing",
+            ("edit.arrange", r#"{"what":"space","edge":"middle"}"#),
+        ),
+        (
+            "graphics_and_titles_distribute_distribute_horizontally",
+            ("edit.arrange", r#"{"what":"distribute","edge":"center"}"#),
+        ),
+        (
+            "graphics_and_titles_distribute_distribute_horizontal_spacing",
+            ("edit.arrange", r#"{"what":"space","edge":"center"}"#),
+        ),
+        (
+            "graphics_and_titles_arrange_bring_to_front",
+            ("edit.arrange", r#"{"what":"order","to":"front"}"#),
+        ),
+        (
+            "graphics_and_titles_arrange_bring_forward",
+            ("edit.arrange", r#"{"what":"order","to":"forward"}"#),
+        ),
+        (
+            "graphics_and_titles_arrange_send_backward",
+            ("edit.arrange", r#"{"what":"order","to":"backward"}"#),
+        ),
+        (
+            "graphics_and_titles_arrange_send_to_back",
+            ("edit.arrange", r#"{"what":"order","to":"back"}"#),
+        ),
+        (
+            "graphics_and_titles_select_select_next_graphic",
+            ("edit.arrange", r#"{"what":"graphic","to":"next"}"#),
+        ),
+        (
+            "graphics_and_titles_select_select_previous_graphic",
+            ("edit.arrange", r#"{"what":"graphic","to":"previous"}"#),
+        ),
+        (
+            "graphics_and_titles_select_select_next_layer",
+            ("edit.arrange", r#"{"what":"layer","to":"next"}"#),
+        ),
+        (
+            "graphics_and_titles_select_select_previous_layer",
+            ("edit.arrange", r#"{"what":"layer","to":"previous"}"#),
         ),
         ("head_rename", ("timeline.head", r#"{"what":"rename"}"#)),
         ("head_add", ("timeline.head", r#"{"what":"add"}"#)),
@@ -921,6 +1106,30 @@ pub static PREMIERE: Habits = Habits {
         ("T", ("edit.tool", r#"{"tool":"type"}"#)),
         ("Cmd+Alt+R", ("edit.graphic", r#"{"what":"rectangle"}"#)),
         ("Cmd+Alt+E", ("edit.graphic", r#"{"what":"ellipse"}"#)),
+        (
+            "Cmd+Shift+]",
+            ("edit.arrange", r#"{"what":"order","to":"front"}"#),
+        ),
+        (
+            "Cmd+]",
+            ("edit.arrange", r#"{"what":"order","to":"forward"}"#),
+        ),
+        (
+            "Cmd+[",
+            ("edit.arrange", r#"{"what":"order","to":"backward"}"#),
+        ),
+        (
+            "Cmd+Shift+[",
+            ("edit.arrange", r#"{"what":"order","to":"back"}"#),
+        ),
+        (
+            "Cmd+Alt+]",
+            ("edit.arrange", r#"{"what":"layer","to":"next"}"#),
+        ),
+        (
+            "Cmd+Alt+[",
+            ("edit.arrange", r#"{"what":"layer","to":"previous"}"#),
+        ),
         ("Home", ("edit.go", r#"{"to":"start"}"#)),
         ("End", ("edit.go", r#"{"to":"end"}"#)),
         ("Up", ("edit.go", r#"{"to":"previous"}"#)),
@@ -1842,6 +2051,21 @@ const ZH: &[(&str, &str)] = &[
     ("Import captions from file", "从文件导入说明性字幕"),
     ("New caption", "新建字幕"),
     ("New Text Layer", "新建文本图层"),
+    ("Arrange", "排列"),
+    (
+        "Nothing that is selected is in the picture.",
+        "选中的东西都不在画面里。",
+    ),
+    (
+        "Select three layers or more to distribute them.",
+        "至少选中三个图层才能分布。",
+    ),
+    (
+        "Select two layers or more to align them to each other.",
+        "至少选中两个图层才能互相对齐。",
+    ),
+    ("Select a graphic first.", "先选中一个图形。"),
+    ("There is no other graphic there.", "那边没有别的图形了。"),
     ("New Vertical Text Layer", "新建直排文本图层"),
     ("New Rectangle", "新建矩形"),
     ("New Ellipse", "新建椭圆"),

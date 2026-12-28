@@ -1274,6 +1274,7 @@ pub fn register_effect_commands(r: &mut CommandRegistry, defs: Arc<Registry<Effe
         r.register(ApplyEffect::new(defs.clone())),
         r.register(crate::roto::Stroke(defs.clone())),
         r.register(ApplyPreset::new(defs.clone())),
+        r.register(crate::graphics::CaptionsToGraphics::new(defs.clone())),
         r.register(crate::tracker::ApplyTrack(defs.clone())),
         r.register(RemoveEffects),
         r.register(RemoveAllEffects),

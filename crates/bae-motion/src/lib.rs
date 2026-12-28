@@ -224,7 +224,7 @@ pub fn register_commands(r: &mut CommandRegistry) {
         r.register(essential_media::ReplaceMedia),
         r.register(comp_from_items::CompFromItems),
         r.register(from_clips::CompFromClips),
-        // Covers in part: `pr:PR-GFX-003`: text only, no shapes and groups
+        // Covers in part: `pr:PR-GFX-003`: no groups
         r.register(shots::ApplyShots),
         r.register(graphics::AddText),
         r.register(graphics::AddOutline),
