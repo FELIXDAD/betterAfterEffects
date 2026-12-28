@@ -43,6 +43,16 @@ pub fn new_layer(stage: &Stage, within: &PrimPath) -> String {
 }
 
 pub const ZH: &[(&str, &str)] = &[
+    ("New Pattern", "新建图案"),
+    ("Pattern Options", "图案选项"),
+    (
+        "The new pattern is in the Swatches panel",
+        "新图案在色板面板里",
+    ),
+    (
+        "Select a pattern in the Swatches panel, or something filled with one",
+        "请在色板面板里选一个图案，或者选中用图案填色的对象",
+    ),
     ("Untitled-{n}", "未标题-{n}"),
     ("Artboard {n}", "画板 {n}"),
     ("Layer {n}", "图层 {n}"),

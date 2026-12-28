@@ -3097,3 +3097,57 @@ fn lines_have_arrowheads() {
     let wrong = json!({"objects": [line], "end": {"named": "nobody's"}});
     assert!(me.tries("art.set_arrows", wrong).is_err());
 }
+
+/// Objects become a pattern with a swatch; what is filled with it changes when they do.
+#[test]
+fn a_pattern_is_made_of_objects() {
+    let mut me = Person::new("me");
+    let (drawing, layer, [a, b, c]) = abc(&mut me);
+    let fill = |red: f64| json!({"fill:kind": kind("color"), "fill:color": color(red)});
+    me.run("art.set_look", json!({"objects": [a, b], "set": fill(1.0)}));
+    // (a is 20 × 20 about 100, 100; b 40 × 20 about 200, 100: 90 to 220 across.)
+    let made = me.run(
+        "pattern.create",
+        json!({"drawing": drawing, "objects": [a, b], "name": "Two"}),
+    );
+    let pattern = made["pattern"].clone();
+    assert_eq!(made["at"], json!([90.0, 90.0]));
+    let size = Some(Value::Vec2([130.0, 20.0]));
+    assert_eq!(me.value(&pattern, "tile_size"), size);
+    assert_eq!(me.names(&p(&pattern)), "a b");
+    let swatch = made["swatch"].clone();
+    let of = Value::PrimRef(p(&pattern));
+    assert_eq!(me.value(&swatch, "pattern"), Some(of));
+    assert!(me.stage.has_prim(&p(&a)), "they stay");
+
+    let with = json!({"type": "prim_ref", "value": pattern});
+    let at = json!({"type": "float_list", "value": [1.0, 0.0, 0.0, 1.0, 0.0, 0.0]});
+    let set = json!({"fill:kind": kind("pattern"), "fill:pattern": with, "fill:pattern_at": at});
+    me.run("art.set_look", json!({"objects": [c], "set": set}));
+    let pieces = |me: &Person| {
+        use bae_vector::scene::DrawItem;
+        let within = place::in_drawing(&me.stage, &p(&layer));
+        let painter =
+            bae_draw::scene::Painter::new(&me.stage, &p(&drawing), &bae_draw::scene::NoSources);
+        match painter.art(&p(&c), within).as_slice() {
+            [DrawItem::Layer(all)] => all.items.len(),
+            other => panic!("{other:?}"),
+        }
+    };
+    // (c is 20 × 60 about its middle: two pieces across and four down, of two objects each.)
+    assert_eq!(pieces(&me), 16);
+    // Its artwork is edited as any other; a larger piece.
+    let inside = query::artwork(&me.stage, &p(&pattern));
+    me.run("art.delete", json!({"objects": [inside[0]]}));
+    assert_eq!(pieces(&me), 8);
+    let more = json!({"within": pattern, "objects": [rectangle("d", [5.0, 5.0], [4.0, 4.0])]});
+    me.run("art.create", more);
+    assert_eq!(me.names(&p(&pattern)), "d b");
+    me.run(
+        "pattern.update",
+        json!({"pattern": pattern, "name": "One", "size": [130.0, 60.0]}),
+    );
+    assert_eq!(pieces(&me), 4, "two across, two down");
+    let none = json!({"drawing": drawing, "objects": []});
+    assert!(me.tries("pattern.create", none).is_err());
+}

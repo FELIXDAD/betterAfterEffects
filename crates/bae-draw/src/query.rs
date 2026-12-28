@@ -43,6 +43,11 @@ pub fn is_symbol(stage: &Stage, path: &PrimPath) -> bool {
     is(stage, path, &PrimType::SYMBOL)
 }
 
+/// Whether it has artwork that is in no layer, and can be worked on alone: a symbol, or a pattern.
+pub fn is_apart(stage: &Stage, path: &PrimPath) -> bool {
+    is_symbol(stage, path) || is(stage, path, &PrimType::PATTERN)
+}
+
 /// The drawings of the project, wherever they are.
 pub fn drawings(stage: &Stage) -> Vec<PrimPath> {
     stage.prims_of(&PrimType::DRAWING).to_vec()

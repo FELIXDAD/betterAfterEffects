@@ -278,7 +278,7 @@ impl Canvas {
         if let Some(tiles) = &mut self.tiles {
             // (A symbol is shown wherever its instances are, too.)
             let part = match isolated {
-                Some(one) if !query::is_symbol(cx.stage, &one.path) => {
+                Some(one) if !query::is_apart(cx.stage, &one.path) => {
                     Part::Without(one.path.clone())
                 }
                 _ => Part::All,
@@ -808,7 +808,7 @@ impl Panel for Canvas {
         // (A symbol has no guides; those of the drawing are elsewhere.)
         let in_symbol = isolated
             .as_ref()
-            .is_some_and(|i| query::is_symbol(cx.stage, &i.path));
+            .is_some_and(|i| query::is_apart(cx.stage, &i.path));
         let screen = self.screen(ui, &drawing, from);
         {
             let mut state = self.state.lock();

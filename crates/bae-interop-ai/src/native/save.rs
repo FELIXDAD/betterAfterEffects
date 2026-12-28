@@ -41,6 +41,7 @@ use super::write::{self, Ids, number, string};
 use crate::import::blend_token;
 
 mod brushes;
+mod patterns;
 mod styles;
 pub(super) mod symbols;
 
@@ -116,6 +117,7 @@ pub(crate) fn save(
     let (head_text, _) = image::split(&data[cut.head.clone()]);
     let mut out = Save {
         brushes: brushes::all(stage, drawing, &was),
+        patterns: patterns::all(stage, drawing, &was),
         styles: styles::all(stage, drawing, &was),
         arrows: symbols::arrows(stage, drawing),
         painter: Painter::new(stage, drawing, sources),
@@ -149,6 +151,7 @@ pub(crate) fn save(
             out.art(layer, Affine::IDENTITY);
         }
     }
+    let head_long = out.write_patterns(head_long);
     let head_long = out.write_styles(head_long);
     let head_long = out.write_brushes(head_long);
     let head_long = out.write_arrows(drawing, head_long);
@@ -550,6 +553,7 @@ struct Save<'s, 'p> {
     brushes: Vec<brushes::Now>,
     /// The names of the arrowheads of the drawing.
     arrows: Vec<String>,
+    patterns: Vec<patterns::Now>,
     styles: Vec<styles::Now>,
     painter: Painter<'s>,
     /// The next one is written as if nothing was done to the whole of it.
@@ -692,6 +696,7 @@ impl<'p> Save<'_, 'p> {
         same_self(&a, &b, without)
             && self.same_swatches(&a, &b)
             && self.same_brushes(&a, &b)
+            && self.same_patterns(&a, &b)
             && self.same_style(&a, &b)
             && (without.contains(&EFFECTS) || self.same_effects(now, was))
             && inside.len() == before.len()
@@ -1452,6 +1457,7 @@ impl<'p> Save<'_, 'p> {
                 && same_self(view, was, &["name", "visible", "locked"])
                 && self.same_swatches(view, was)
                 && self.same_brushes(view, was)
+                && self.same_patterns(view, was)
                 && self.same_style(view, was)
                 && self.same_effects(art, &own.path)
         });
@@ -1703,6 +1709,7 @@ impl<'p> Save<'_, 'p> {
             names.into_iter().filter(of_look).all(same)
                 && self.same_swatches(view, &kept.was)
                 && self.same_brushes(view, &kept.was)
+                && self.same_patterns(view, &kept.was)
                 && self.same_style(view, &kept.was)
                 && own
         });
@@ -2053,6 +2060,7 @@ impl<'p> Save<'_, 'p> {
         let swatch = |stage: &Stage, view: &PrimView<'_>| self.swatch(stage, view, item);
         all.iter().all(same)
             && pattern(self.stage, view) == pattern(&self.was.stage, was)
+            && self.same_patterns(view, was)
             && swatch(self.stage, view) == swatch(&self.was.stage, was)
     }
 
@@ -2158,6 +2166,9 @@ impl<'p> Save<'_, 'p> {
             });
             let line = own.unwrap_or_else(|| {
                 if kind == "pattern" {
+                    if let Some(line) = self.pattern_line(view, item, to, which == 1) {
+                        return line;
+                    }
                     self.lose(LostKind::Paint, name(view));
                 }
                 if let Some(swatch) = self.swatch(self.stage, view, item) {

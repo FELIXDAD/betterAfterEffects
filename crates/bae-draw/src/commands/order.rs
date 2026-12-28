@@ -261,9 +261,10 @@ fn check_into(stage: &Stage, object: &PrimPath, into: &PrimPath) -> Result<(), C
     let top = into.name() == LAYERS && into.parent() == drawing;
     let fits = match layer {
         true => top || is(into, &PrimType::ART_LAYER),
-        false => [PrimType::ART_LAYER, PrimType::ART_GROUP, PrimType::SYMBOL]
-            .iter()
-            .any(|t| is(into, t)),
+        false => {
+            let own = [PrimType::ART_LAYER, PrimType::ART_GROUP];
+            own.iter().any(|t| is(into, t)) || query::is_apart(stage, into)
+        }
     };
     if !fits {
         return Err(fail(format!("{object} cannot be in {into}")));
@@ -271,7 +272,7 @@ fn check_into(stage: &Stage, object: &PrimPath, into: &PrimPath) -> Result<(), C
     if into.self_and_ancestors().any(|p| p == object.as_str()) {
         return Err(fail(format!("{object} cannot be in itself")));
     }
-    match top || query::is_symbol(stage, into) {
+    match top || query::is_apart(stage, into) {
         true => Ok(()),
         false => require_art(stage, into),
     }

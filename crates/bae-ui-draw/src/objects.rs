@@ -9,6 +9,7 @@ use bae_model::{PrimPath, PrimType, Stage, Value};
 use bae_ui::PanelContext;
 use serde_json::{Value as Json, json};
 
+use crate::i18n::tr;
 use crate::same;
 use crate::selected::ALIGN;
 use crate::state;
@@ -79,6 +80,10 @@ pub const ITEMS: &[Item] = &[
     // Covers in part: `ai:menu/Knife Tool2`: not of texts and pictures, not compared in a window yet
     item("draw.divide_below", true),
     item("draw.isolate", true),
+    // Covers in part: `ai:menu/Adobe Make Pattern`: the piece is as large as the objects, no options and no pieces around it while it is edited, not compared in a window yet
+    item("draw.pattern_make", true),
+    // Covers in part: `ai:menu/Adobe Edit Pattern`: its artwork alone, without the pieces around it, not compared in a window yet
+    item("draw.pattern_edit", false),
     // Covers in part: `ai:menu/OffsetPath v22`: not of texts, not compared in a window yet
     item("draw.outline_stroke", true),
     // Covers in part: `ai:menu/expandStyle`: shadows, glows, feathers and blurs stay effects, not of brushes, not compared in a window yet
@@ -152,6 +157,19 @@ fn family(font: &str) -> String {
 /// All that this module and [`edits`](crate::edits) do.
 pub fn all_items() -> impl Iterator<Item = &'static Item> {
     ITEMS.iter().chain(crate::edits::ITEMS)
+}
+
+/// The pattern of the swatch that is selected, or that something selected is painted with.
+fn pattern(stage: &Stage, swatches: &[PrimPath], selection: &[PrimPath]) -> Option<PrimPath> {
+    let of = |path: &PrimPath, attrs: &[&str]| {
+        let view = stage.prim(path)?;
+        let mut all = attrs.iter().filter_map(|a| view.value(a)?.as_prim_ref());
+        all.next().cloned()
+    };
+    let own = ["fill:pattern", "stroke:pattern"];
+    let of_art = selection.iter().find_map(|art| of(art, &own));
+    let of_swatch = || swatches.iter().find_map(|s| of(s, &["pattern"]));
+    of_art.or_else(of_swatch).filter(|p| stage.has_prim(p))
 }
 
 /// `art.average`'s `points`: some anchors, by the paths they are of.
@@ -280,6 +298,32 @@ pub fn act(id: &str, cx: &mut PanelContext<'_>) -> bool {
                 state.go_into(stage, one);
             }
         }
+        "draw.pattern_make" => {
+            let name = tr("New Pattern");
+            let params = json!({"drawing": drawing, "objects": selection, "name": name});
+            run("pattern.create", params);
+            let text = tr("The new pattern is in the Swatches panel");
+            run(bae_ui::action::ids::NOTICE, json!({"text": text}));
+        }
+        "draw.pattern_edit" => match pattern(stage, &state.swatches, &selection) {
+            Some(pattern) => {
+                // (Its piece is in the middle of what is seen.)
+                let size = stage.prim(&pattern);
+                let size = size.and_then(|v| match v.value("tile_size") {
+                    Some(Value::Vec2(size)) => Some(*size),
+                    _ => None,
+                });
+                let size = size.unwrap_or_default();
+                let middle = state.looks.get(&drawing).map_or([0.0; 2], |l| l.middle);
+                let at = [0, 1].map(|k| middle[k] - size[k] / 2.0);
+                state.isolate(stage, pattern, Some(at));
+            }
+            None => {
+                let text =
+                    tr("Select a pattern in the Swatches panel, or something filled with one");
+                run(bae_ui::action::ids::NOTICE, json!({"text": text}));
+            }
+        },
         "draw.divide_below" => {
             if let [one] = selection.as_slice() {
                 state.select_new_after(stage);
@@ -425,4 +469,36 @@ pub fn clips(stage: &Stage, group: &PrimPath) -> bool {
         let view = stage.prim(inside);
         view.is_some_and(|v| v.value("clips") == Some(&Value::Bool(true)))
     })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::testing::{Desk, rectangle};
+
+    #[test]
+    fn a_pattern_is_made_and_worked_on_alone() {
+        let red = [
+            ("fill:kind", Value::Enum("color".into())),
+            ("fill:color", Value::Color([1.0, 0.0, 0.0, 1.0])),
+        ];
+        let mut desk = Desk::new(vec![rectangle([50.0, 60.0, 40.0, 20.0], &red)]);
+        let art = desk.objects.clone();
+        desk.state.lock().select(art);
+        assert!(desk.go(|cx| act("draw.pattern_make", cx)));
+        let swatches = bae_draw::swatches::all(&desk.stage, &desk.drawing);
+        assert_eq!(swatches.len(), 1);
+        // Nothing says which: the object is not painted with it.
+        desk.go(|cx| act("draw.pattern_edit", cx));
+        assert_eq!(desk.state.lock().isolated(&desk.stage), None);
+        desk.state.lock().swatches = swatches;
+        desk.go(|cx| act("draw.pattern_edit", cx));
+        let alone = desk.state.lock().isolated(&desk.stage).unwrap();
+        let view = desk.stage.prim(&alone.path).unwrap();
+        assert!(view.is_a(&PrimType::PATTERN));
+        assert_eq!(alone.at, [-20.0, -10.0], "its middle is in the middle");
+        // New artwork goes into it.
+        let into = desk.state.lock().layer(&desk.stage);
+        assert_eq!(into.as_ref(), Some(&alone.path));
+    }
 }

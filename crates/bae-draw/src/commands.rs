@@ -23,6 +23,7 @@ mod paste;
 mod path;
 mod pathfinder;
 mod paths;
+mod pattern;
 mod points;
 mod style;
 mod swatch;
@@ -59,6 +60,7 @@ pub use path::AnchorChange;
 pub(crate) use pathfinder::new_outline;
 pub use pathfinder::{OffsetJoins, PathfinderHow};
 pub use paths::AverageAxis;
+pub use pattern::PatternOutput;
 pub use points::{DeletePoints, PointsOf, split};
 pub use style::{StyleOutput, StylesOutput};
 pub use swatch::{NewSwatch, NewSwatches, name_of as swatch_name};
@@ -153,6 +155,8 @@ pub fn register_commands(to: &mut CommandRegistry) -> Result<(), CommandError> {
     to.register(style::DuplicateStyles)?;
     to.register(style::MoveStyles)?;
     to.register(style::DeleteStyles)?;
+    to.register(pattern::CreatePattern)?;
+    to.register(pattern::UpdatePattern)?;
     to.register(swatch::CreateSwatches)?;
     to.register(swatch::UpdateSwatch)?;
     to.register(swatch::DeleteSwatches)?;
@@ -340,7 +344,7 @@ fn finite(what: &str, all: &[f64]) -> Result<(), CommandError> {
 
 /// Objects can be put into `within`: a layer, a group or a symbol.
 fn require_home(stage: &Stage, within: &PrimPath) -> Result<(), CommandError> {
-    if crate::query::is_symbol(stage, within) {
+    if crate::query::is_apart(stage, within) {
         return Ok(());
     }
     require_art(stage, within)?;

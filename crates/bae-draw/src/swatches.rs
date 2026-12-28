@@ -183,7 +183,12 @@ pub fn users(
 ) -> HashMap<PrimPath, Vec<String>> {
     let mut out: HashMap<PrimPath, Vec<String>> = HashMap::new();
     let mut open = query::layers(stage, drawing);
-    for folder in [crate::SYMBOLS, crate::PATTERNS] {
+    for folder in [
+        crate::SYMBOLS,
+        crate::PATTERNS,
+        crate::BRUSHES,
+        crate::STYLES,
+    ] {
         open.extend(
             drawing
                 .child(folder)

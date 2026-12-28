@@ -3011,3 +3011,126 @@ fn arrowheads_are_saved() {
         [LostKind::Stroke]
     );
 }
+
+/// Patterns: a new one in a turned object, another one later in its place.
+#[test]
+fn patterns_are_saved() {
+    /// Each pattern with what is in it, and where the pieces are of what is painted with one.
+    fn told(shown: &Shown) -> Vec<String> {
+        let stage = &shown.0;
+        let mut out = Vec::new();
+        let folder = shown.1.child(bae_draw::PATTERNS).unwrap();
+        for pattern in stage.children(&folder) {
+            // (Its piece is there, too, once it was written.)
+            let mut inside: Vec<String> = Vec::new();
+            for art in query::artwork(stage, &pattern) {
+                if let Some(color) = shown.value(&art, "fill:color") {
+                    let is = place::bounds(stage, &art, Affine::IDENTITY).unwrap();
+                    let is = [is.x0, is.y0, is.x1, is.y1].map(|v| (v * 100.0).round());
+                    inside.push(format!("{color:?} {is:?}"));
+                }
+            }
+            let of = ["name", "tile_size"].map(|a| shown.value(&pattern, a));
+            out.push(format!("{of:?} {inside:?}"));
+        }
+        for art in shown.all() {
+            let Some(Value::PrimRef(pattern)) = shown.value(&art, "fill:pattern") else {
+                continue;
+            };
+            let Some(Value::FloatList(at)) = shown.value(&art, "fill:pattern_at") else {
+                panic!("{art}")
+            };
+            let at = Affine::new(at.as_slice().try_into().unwrap());
+            let to = place::in_drawing(stage, &art) * at;
+            let to = to.as_coeffs().map(|v| (v * 1000.0).round() / 1000.0 + 0.0);
+            let name = [shown.value(&art, "name"), shown.value(&pattern, "name")];
+            out.push(format!("{name:?} {to:?}"));
+        }
+        out.sort_unstable();
+        out
+    }
+    let check = |shown: &Shown, original: Option<&[u8]>, name: &str| {
+        let saved = save_drawing_file(&shown.0, &shown.1, &NoSources, original).unwrap();
+        assert_eq!(saved.lost, [], "{name}");
+        if let Some(folder) = std::env::var_os("BAE_AI_WRITE_OUT") {
+            std::fs::write(std::path::Path::new(&folder).join(name), &saved.data).unwrap();
+        }
+        let again = Shown::new(open_drawing(&saved.data).unwrap());
+        assert_eq!(told(&again), told(shown), "{name}");
+        (saved.data, again)
+    };
+    let mut stage = Stage::new();
+    let me = AuthorId::new("user:me").unwrap();
+    let mut commands = CommandRegistry::with_builtins();
+    bae_draw::register_commands(&mut commands).unwrap();
+    let new = json!({"name": "New", "artboards": [{"name": "One", "origin": [0, 0], "size": [400, 300]}]});
+    let made = commands.execute(&mut stage, &me, "drawing.create", new);
+    let made = made.unwrap().output;
+    let drawing = PrimPath::new(made["path"].as_str().unwrap()).unwrap();
+    let mut shown = Shown(stage, drawing.clone());
+    let kind = |v: &str| json!({"type": "enum", "value": v});
+    let color = |rgb: [f64; 3]| json!({"type": "color", "value": [rgb[0], rgb[1], rgb[2], 1.0]});
+    let shape = |name: &str, at: [f64; 2], size: [f64; 2], rgb: [f64; 3]| {
+        let set = json!({"fill:kind": kind("color"), "fill:color": color(rgb)});
+        json!({"kind": "shape", "shape": "rectangle", "name": name, "at": at, "size": size, "set": set})
+    };
+    let objects = json!([
+        shape("red", [20.0, 20.0], [10.0, 10.0], [1.0, 0.0, 0.0]),
+        shape("blue", [35.0, 30.0], [10.0, 6.0], [0.0, 0.0, 1.0]),
+        shape("wall", [200.0, 150.0], [200.0, 120.0], [0.5, 0.5, 0.5]),
+        shape("tower", [350.0, 150.0], [40.0, 120.0], [0.5, 0.5, 0.5]),
+    ]);
+    let within = made["layer"].clone();
+    shown.run("art.create", json!({"within": within, "objects": objects}));
+    let tiles = json!([shown.named("red"), shown.named("blue")]);
+    let made = shown.run(
+        "pattern.create",
+        json!({"drawing": drawing, "objects": tiles, "name": "Karo (1)"}),
+    );
+    let paint = |shown: &mut Shown, art: &str, pattern: &Json, at: [f64; 6]| {
+        let set = json!({
+            "fill:kind": kind("pattern"),
+            "fill:pattern": {"type": "prim_ref", "value": pattern},
+            "fill:pattern_at": {"type": "float_list", "value": at},
+        });
+        let art = shown.named(art);
+        shown.run("art.set_look", json!({"objects": [art], "set": set}));
+    };
+    let karo = made["pattern"].clone();
+    paint(&mut shown, "wall", &karo, [2.0, 0.0, 0.0, 2.0, 5.0, -3.0]);
+    let wall = shown.named("wall");
+    shown.run(
+        "art.transform",
+        json!({"objects": [wall], "rotate": 30.0, "patterns": true}),
+    );
+    let (first, mut shown) = check(&shown, None, "patterns-1.ai");
+    let same = save_drawing_file(&shown.0, &shown.1, &NoSources, Some(&first)).unwrap();
+    assert!(
+        same.lost.is_empty() && same.data == first,
+        "nothing was changed"
+    );
+
+    // Its artwork is another: all that has it is written anew. And a second one.
+    let folder = shown.1.child(bae_draw::PATTERNS).unwrap();
+    let karo = shown.0.children(&folder)[0].clone();
+    let inside = query::artwork(&shown.0, &karo);
+    let blue = inside
+        .iter()
+        .find(|p| shown.value(p, "name") == Some(Value::String("blue".into())));
+    shown.run(
+        "art.transform",
+        json!({"objects": [blue.unwrap()], "move": [-3.0, 0.0]}),
+    );
+    let red = json!([shown.named("red")]);
+    let made = shown.run(
+        "pattern.create",
+        json!({"drawing": shown.1, "objects": red, "name": "Dicht"}),
+    );
+    paint(
+        &mut shown,
+        "tower",
+        &made["pattern"],
+        [1.0, 0.0, 0.0, 1.0, 0.0, 0.0],
+    );
+    check(&shown, Some(&first), "patterns-2.ai");
+}

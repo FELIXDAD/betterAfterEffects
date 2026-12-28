@@ -454,7 +454,7 @@ impl LayerSide for List {
         if let Some(drawing) = self.drawing.clone() {
             // (What is worked on alone is all that is seen.)
             let layers = match self.alone.clone().filter(|a| stage.has_prim(a)) {
-                Some(alone) if query::is_symbol(stage, &alone) => query::artwork(stage, &alone),
+                Some(alone) if query::is_apart(stage, &alone) => query::artwork(stage, &alone),
                 Some(alone) => vec![alone],
                 None => query::layers(stage, &drawing),
             };

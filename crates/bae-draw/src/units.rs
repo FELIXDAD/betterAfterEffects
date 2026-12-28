@@ -307,9 +307,7 @@ impl Units {
         let (all, without) = match part {
             Part::All => (query::layers(stage, drawing), None),
             Part::Without(art) => (query::layers(stage, drawing), Some(art)),
-            Part::Only(root) if query::is_symbol(stage, root) => {
-                (query::artwork(stage, root), None)
-            }
+            Part::Only(root) if query::is_apart(stage, root) => (query::artwork(stage, root), None),
             Part::Only(root) => (vec![root.clone()], None),
         };
         let kept = kept.unwrap_or(&none);

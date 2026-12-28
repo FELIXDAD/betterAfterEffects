@@ -169,8 +169,21 @@ fn fill(
     objects: &[PrimPath],
     heading: Heading,
 ) -> Result<(), CommandError> {
+    let area = take(tx, brush, objects, heading.turn())?;
+    let size = Value::Vec2([area.width(), area.height()]);
+    set(tx, brush, "size", size)
+}
+
+/// Has copies of `objects`, turned, be all there is in `into`, a brush or a pattern, from the left
+/// top corner of their box on: where that was. The box is what is lowest if that is a rectangle
+/// that is not painted.
+pub(super) fn take(
+    tx: &mut Transaction<'_>,
+    into: &PrimPath,
+    objects: &[PrimPath],
+    turn: Affine,
+) -> Result<Rect, CommandError> {
     let objects = in_order(tx.stage(), outermost(objects));
-    let turn = heading.turn();
     let mut all: Option<Rect> = None;
     for object in &objects {
         require_art(tx.stage(), object)?;
@@ -191,16 +204,15 @@ fn fill(
         .filter(|r| r.width() > 0.0 && r.height() > 0.0);
     let area = area.ok_or_else(|| fail("the artwork has no width or no height"))?;
     // (What is there already comes out.)
-    for old in tx.stage().children(brush) {
+    for old in tx.stage().children(into) {
         delete(tx, &old)?;
     }
     let to = Affine::translate(-Vec2::new(area.x0, area.y0)) * turn;
     for (i, object) in copies(tx, &objects, Vec::new())?.iter().enumerate() {
-        let now = relocate(tx, object, brush, i)?;
+        let now = relocate(tx, object, into, i)?;
         shift(tx, &now, to)?;
     }
-    let size = Value::Vec2([area.width(), area.height()]);
-    set(tx, brush, "size", size)
+    Ok(area)
 }
 
 /// What an object covers with its strokes.

@@ -120,7 +120,10 @@ pub(super) fn has_brush(stage: &Stage, art: &PrimPath) -> bool {
 }
 
 /// Whether two brushes are made of the same.
-fn same_artwork((stage, now): (&Stage, &PrimPath), (before, was): (&Stage, &PrimPath)) -> bool {
+pub(super) fn same_artwork(
+    (stage, now): (&Stage, &PrimPath),
+    (before, was): (&Stage, &PrimPath),
+) -> bool {
     let (inside, was) = (query::artwork(stage, now), query::artwork(before, was));
     inside.len() == was.len()
         && inside.iter().zip(&was).all(|(a, b)| {

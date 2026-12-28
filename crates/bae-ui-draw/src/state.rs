@@ -359,7 +359,7 @@ impl DrawState {
                 if self
                     .isolated
                     .last()
-                    .is_some_and(|i| !query::is_symbol(stage, &i.path))
+                    .is_some_and(|i| !query::is_apart(stage, &i.path))
                 {
                     self.isolated.pop();
                 }
@@ -452,7 +452,7 @@ impl DrawState {
             let is = view.is_some_and(|v| {
                 v.is_a(&bae_model::PrimType::ART_LAYER) || v.is_a(&bae_model::PrimType::ART_GROUP)
             });
-            is || query::is_symbol(stage, path)
+            is || query::is_apart(stage, path)
         };
         match holds(&isolated.path) {
             true => Some(isolated.path),
