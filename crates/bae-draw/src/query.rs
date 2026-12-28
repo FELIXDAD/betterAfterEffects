@@ -160,6 +160,10 @@ pub fn mask(stage: &Stage, art: &PrimPath) -> Option<PrimPath> {
     is(stage, &mask, &PrimType::ART_MASK).then_some(mask)
 }
 
+pub fn is_mask(stage: &Stage, path: &PrimPath) -> bool {
+    is(stage, path, &PrimType::ART_MASK)
+}
+
 /// The drawing `path` is, or is in.
 pub fn drawing_of(stage: &Stage, path: &PrimPath) -> Option<PrimPath> {
     let mut at = Some(path.clone());

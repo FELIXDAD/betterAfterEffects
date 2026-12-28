@@ -8,7 +8,7 @@
 // Covers in part: `ai:panel/AdobeAlignObjects2`, `ai:menu/AdobeAlignObjects2`: to the selection and to the first artboard, no key object, not by what texts cover
 // Covers in part: `ai:panel/Adobe Stroke Palette`, `ai:menu/Adobe Stroke Palette`: weight, cap, corner, limit, side, dashes and arrowheads; no profiles, dashes are not fitted to corners
 // Covers in part: `ai:panel/AdobePathfinderPalette1`, `ai:menu/AdobePathfinderPalette1`: no Outline, no compound shapes, no options and trap
-// Covers in part: `ai:panel/Adobe Transparency Palette Menu Item`, `ai:menu/Adobe Transparency Palette Menu Item`: opacity, blending and isolation; no masks and knockout groups
+// Covers in part: `ai:panel/Adobe Transparency Palette Menu Item`, `ai:menu/Adobe Transparency Palette Menu Item`: opacity, blending, isolation and masks; masks go along with what they mask, no knockout groups, not compared with Illustrator in a window yet
 // Covers in part: `ai:panel/Adobe Property Palette`, `ai:menu/Adobe Property Palette`: place, color, weight, opacity and aligning of the selection, units and rulers of the document
 
 use std::collections::{BTreeMap, HashMap};
@@ -558,6 +558,9 @@ impl Side for Selected {
         if id == "what" {
             return Is::Now(Shown::Text(self.seen.name.clone()));
         }
+        if let Some(is) = crate::masks::is(cx, &mut self.state.lock(), id) {
+            return is;
+        }
         if let Some(attr) = attr_of(id) {
             let of_paint = PAINT.iter().any(|(_, a)| *a == attr);
             // (There is no stroke that could be wider.)
@@ -684,6 +687,11 @@ impl Side for Selected {
             }
             return;
         }
+        if let Shown::On(on) = value
+            && crate::masks::set(cx, &mut self.state.lock(), id, on)
+        {
+            return;
+        }
         match (id, value) {
             ("link_scales", Shown::On(on)) => self.linked_arrows = on,
             ("arrow_align", Shown::Text(at)) => {
@@ -717,6 +725,9 @@ impl Side for Selected {
 
     fn press(&mut self, cx: &mut PanelContext<'_>, control: &Part) {
         let id = control.id;
+        if crate::masks::press(cx, &mut self.state.lock(), id) {
+            return;
+        }
         let selection = json!(self.seen.selection);
         if let Some((_, how)) = ALIGN.iter().find(|(button, _)| *button == id) {
             let mut params = json!({"objects": selection, "how": how});
@@ -803,6 +814,7 @@ impl Side for Selected {
                 self.live.ui(ui, cx, &paths, unit);
             }
             "fill" | "stroke" => self.paint(ui, cx, part.id, part.name.get()),
+            "thumbnails" => crate::masks::thumbnails(ui, cx, &mut self.state.lock()),
             "actions" => self.quick_actions(ui, cx),
             _ => return false,
         }

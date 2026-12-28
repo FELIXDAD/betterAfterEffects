@@ -24,6 +24,7 @@ mod layers;
 mod liquify;
 mod live;
 mod look;
+mod mask;
 mod order;
 mod outlines;
 mod paste;
@@ -180,6 +181,9 @@ pub fn register_commands(to: &mut CommandRegistry) -> Result<(), CommandError> {
     to.register(layers::ClipLayer)?;
     // Covers in part: `ai:menu/group`, `ai:menu/makeMask`: the command only, no menu item
     to.register(order::GroupArt)?;
+    to.register(mask::MakeOpacityMask)?;
+    to.register(mask::ReleaseOpacityMask)?;
+    to.register(mask::SetOpacityMask)?;
     // Covers in part: `ai:menu/ungroup`, `ai:menu/releaseMask`: the command only, no menu item
     to.register(order::UngroupArt)?;
     to.register(symbol::CreateSymbol)?;
@@ -415,6 +419,12 @@ fn finite(what: &str, all: &[f64]) -> Result<(), CommandError> {
 fn require_home(stage: &Stage, within: &PrimPath) -> Result<(), CommandError> {
     if crate::query::is_apart(stage, within) {
         return Ok(());
+    }
+    if let Some(of) = within
+        .parent()
+        .filter(|_| crate::query::is_mask(stage, within))
+    {
+        return require_art(stage, &of);
     }
     require_art(stage, within)?;
     let view = stage.require_prim(within)?;

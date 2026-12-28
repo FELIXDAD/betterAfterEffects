@@ -106,8 +106,9 @@ impl Previews {
                         size,
                     })
                 } else {
-                    // (A symbol is what is in it.)
-                    let of = match is(&PrimType::SYMBOL) {
+                    // (A symbol is what is in it, and so is a mask.)
+                    let inside = is(&PrimType::SYMBOL) || is(&PrimType::ART_MASK);
+                    let of = match inside {
                         true => bae_draw::query::artwork(&stage, &art),
                         false => vec![art.clone()],
                     };

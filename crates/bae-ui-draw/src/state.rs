@@ -479,7 +479,7 @@ impl DrawState {
             let is = view.is_some_and(|v| {
                 v.is_a(&bae_model::PrimType::ART_LAYER) || v.is_a(&bae_model::PrimType::ART_GROUP)
             });
-            is || query::is_apart(stage, path)
+            is || query::is_apart(stage, path) || query::is_mask(stage, path)
         };
         match holds(&isolated.path) {
             true => Some(isolated.path),

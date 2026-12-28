@@ -26,6 +26,7 @@ mod info;
 mod layers;
 mod links;
 mod live;
+mod masks;
 mod names;
 mod objects;
 mod open;

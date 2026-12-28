@@ -288,6 +288,7 @@ panel ai.transparency "Transparency" "透明度"
     own thumbnails "Artwork and Mask" "图稿和蒙版" high=64 wide=140
     column
       button mask "Make Mask" "制作蒙版"
+      button mask_release "Release" "释放"
       check clip "Clip" "剪切"
       check invert "Invert Mask" "反相蒙版"
   check isolate "Isolate Blending" "隔离混合"
