@@ -14,7 +14,7 @@ use bae_ui_panels::typing::End;
 use bae_ui_panels::values::Scrub;
 use egui::{
     Color32, CursorIcon, Key, PointerButton, Pos2, Rect, Response, Sense, Shape, Stroke,
-    StrokeKind, Ui, pos2, vec2,
+    StrokeKind, Ui, vec2,
 };
 use serde_json::json;
 
@@ -670,6 +670,8 @@ fn draw(ui: &Ui, room: Rect, place: Place, thing: &Thing) {
 
 #[cfg(test)]
 mod tests {
+    use egui::pos2;
+
     use super::*;
 
     fn thing() -> Thing {
