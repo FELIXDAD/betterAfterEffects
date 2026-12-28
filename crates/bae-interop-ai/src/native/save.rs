@@ -117,6 +117,7 @@ pub(crate) fn save(
     let mut out = Save {
         brushes: brushes::all(stage, drawing, &was),
         styles: styles::all(stage, drawing, &was),
+        arrows: symbols::arrows(stage, drawing),
         painter: Painter::new(stage, drawing, sources),
         stage,
         sources,
@@ -150,6 +151,7 @@ pub(crate) fn save(
     }
     let head_long = out.write_styles(head_long);
     let head_long = out.write_brushes(head_long);
+    let head_long = out.write_arrows(drawing, head_long);
     out.symbols(drawing, head_long);
     out.out.extend_from_slice(&data[cut.tail]);
     if let Some(Some(texts)) = &out.texts {
@@ -546,6 +548,8 @@ struct Save<'s, 'p> {
     ramps: Ramps,
     looks: Looks,
     brushes: Vec<brushes::Now>,
+    /// The names of the arrowheads of the drawing.
+    arrows: Vec<String>,
     styles: Vec<styles::Now>,
     painter: Painter<'s>,
     /// The next one is written as if nothing was done to the whole of it.
@@ -1495,6 +1499,12 @@ impl<'p> Save<'_, 'p> {
             let brush = view.value(&look::attr(&item.name, "brush"));
             let brush = brush.and_then(Value::as_prim_ref).filter(|_| item.stroke);
             item.brush = brush.and_then(|path| self.brush(path)).cloned();
+            item.arrows = ["arrow_start", "arrow_end"].map(|which| {
+                let name = view.value(&look::attr(&item.name, which));
+                let name = name.and_then(Value::as_str).filter(|_| item.stroke)?;
+                let known = self.arrows.iter().any(|arrow| arrow == name);
+                known.then(|| name.to_owned())
+            });
         }
         items
     }
@@ -1601,11 +1611,13 @@ impl<'p> Save<'_, 'p> {
                 if !item.visible || pictures.alone {
                     continue;
                 }
-                if let Some(all) = self.brushed(view, item, outline) {
+                if let Some(all) = self.more_than_a_line(view, item, outline) {
                     // (What it covers, as one.)
                     self.line("0 Ae");
                     self.line("u");
-                    self.items(&all);
+                    if !self.items(&all) {
+                        self.lose(LostKind::Stroke, name(view));
+                    }
                     self.line("U");
                     if how == (1.0, 0) {
                         self.line("9 () XW");
@@ -2104,6 +2116,7 @@ impl<'p> Save<'_, 'p> {
             gradients: Vec::new(),
         };
         let has_brush = found[1].is_some_and(|item| item.brush.is_some());
+        let has_arrow = found[1].map_or([false; 2], |i| i.arrows.each_ref().map(Option::is_some));
         let found = found.map(|item| item.map(|i| i.name.as_str()));
         for (which, item) in found.iter().enumerate() {
             let Some(item) = item else { continue };
@@ -2164,6 +2177,8 @@ impl<'p> Save<'_, 'p> {
             let of = |what: &str| view.value(&look::attr(item, what));
             let says = |what: &&str| match of(what) {
                 Some(_) if **what == *"brush" && has_brush => false,
+                Some(_) if **what == *"arrow_start" && has_arrow[0] => false,
+                Some(_) if **what == *"arrow_end" && has_arrow[1] => false,
                 Some(Value::String(v)) => !v.is_empty(),
                 Some(Value::FloatList(v)) => !v.is_empty(),
                 Some(Value::Bool(v)) => *v,
@@ -2175,10 +2190,17 @@ impl<'p> Save<'_, 'p> {
                 "arrow_start",
                 "arrow_end",
                 "brush",
-                "dash_align",
                 "gradient_along",
             ];
-            if not_written.iter().any(says) {
+            // (How the data say these is not known.)
+            let scaled = |which: usize, what: &str| {
+                let scale = of(what).and_then(Value::as_f64);
+                has_arrow[which] && scale.is_some_and(|v| (v - 100.0).abs() > 1e-9)
+            };
+            let other_arrows = scaled(0, "arrow_start_scale")
+                || scaled(1, "arrow_end_scale")
+                || has_arrow.contains(&true) && of("arrow_beyond") == Some(&Value::Bool(true));
+            if other_arrows || not_written.iter().any(says) {
                 self.lose(LostKind::Stroke, name(view));
             }
             want.line(&stroke_line(&stroke_style(view, item)));

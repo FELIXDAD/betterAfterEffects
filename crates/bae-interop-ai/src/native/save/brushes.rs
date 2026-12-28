@@ -150,25 +150,18 @@ impl Save<'_, '_> {
         })
     }
 
-    /// What the stroke `item` covers of `outline`, which is in the drawing, if it has a brush.
-    pub(super) fn brushed(
+    /// What the stroke `item` draws of `outline`, which is in the drawing, if it has a brush or
+    /// arrowheads.
+    pub(super) fn more_than_a_line(
         &self,
         view: &PrimView<'_>,
         item: &Item,
         outline: &BezPath,
     ) -> Option<Vec<DrawItem>> {
-        item.brush.as_ref()?;
-        let all = self.painter.brush_outlines(view, &item.name, outline)?;
-        let one = |(path, color)| {
-            DrawItem::Fill(bae_vector::scene::FillDraw {
-                path,
-                transform: Affine::IDENTITY,
-                rule: FillRule::NonZero,
-                brush: Brush::Solid(color),
-                opacity: 1.0,
-            })
-        };
-        Some(all.into_iter().map(one).collect())
+        if item.brush.is_none() && item.arrows.iter().all(Option::is_none) {
+            return None;
+        }
+        self.painter.stroke_items(view, &item.name, outline)
     }
 
     /// Brings the brushes in what is written up to `head` up to date; how long that is now.

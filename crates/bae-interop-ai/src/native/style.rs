@@ -47,6 +47,8 @@ struct Filter {
     paint: Option<Painting>,
     /// The name of the brush it draws with.
     brush: Option<String>,
+    /// The arrowheads of a stroke: which, and what it is called.
+    arrows: HashMap<String, String>,
     within: Vec<Filter>,
 }
 
@@ -264,7 +266,17 @@ pub(super) struct Painted<'s> {
     pub blend: BlendMode,
     /// Its tool, its name, and what the stroke says of it.
     pub brush: Option<(&'s str, &'s str, &'s HashMap<String, f64>)>,
+    /// What the arrowheads at its beginning and its end are called.
+    pub arrows: [Option<&'s str>; 2],
+    /// Its dashes are fitted to corners and ends.
+    pub fitted: bool,
 }
+
+/// What a stroke says beside how it is painted: how new that is, and that its dashes are fitted.
+const FITTED: &str = "BSDashAdj";
+const STROKE_SAYS: [&str; 3] = ["BSAdvStrokeDictionaryVersion", FITTED, "StrokeOffsetInside"];
+/// The arrowheads at its beginning and its end.
+pub(super) const ARROWS: [&str; 2] = ["BSArrowStartSymbol", "BSArrowEndSymbol"];
 
 /// What `part` of a stack is; `Some(None)`: nothing is painted with it.
 #[allow(clippy::option_option)]
@@ -296,6 +308,12 @@ fn painted(part: &Filter) -> Option<Option<Painted<'_>>> {
     if !(if stroke { paint.stroke } else { paint.fill }) {
         return Some(None);
     }
+    // (A stroke with something nobody here knows: it would be another one.)
+    let known = |key: &String| STROKE_SAYS.contains(&key.as_str());
+    let known_arrows = one.arrows.keys().all(|key| ARROWS.contains(&key.as_str()));
+    if stroke && !(known_arrows && (brush.is_some() || one.settings.keys().all(known))) {
+        return None;
+    }
     let look = &paint.look;
     // (Of two blendings one is enough.)
     let (more, blend) = seen.map_or((1.0, BlendMode::Normal), |s| (s.look.opacity, s.look.blend));
@@ -312,6 +330,8 @@ fn painted(part: &Filter) -> Option<Option<Painted<'_>>> {
         opacity: look.opacity * more,
         blend,
         brush,
+        arrows: ARROWS.map(|key| one.arrows.get(key).map(String::as_str)),
+        fitted: on(FITTED),
     }))
 }
 
@@ -333,10 +353,15 @@ fn filter(lines: &mut dyn Iterator<Item = &str>, setup: &Setup, depth: usize) ->
                 let painting = ["/FillStyle :", "/StrokeStyle :", "/BlendStyle :"];
                 if let Some(first) = painting.iter().find_map(|p| line.strip_prefix(p)) {
                     out.paint = Some(painting_of(first, lines, setup)?);
-                } else if let Some(brush) = line.strip_prefix("/GObjRef : ") {
-                    // (`(name) (tool) /PluginObject ; (Brush) ,`)
-                    let end = brush.rfind(" (Adobe ").unwrap_or(0);
-                    out.brush = quoted(&brush[..end]);
+                } else if let Some(other) = line.strip_prefix("/GObjRef : ") {
+                    // `(name) (tool) /PluginObject ; (Brush) ,`, `(name) /SymbolArt ; (which) ,`
+                    if let Some((name, which)) = other.split_once(" /SymbolArt ; ") {
+                        let which = which.strip_suffix(" ,").and_then(quoted);
+                        out.arrows.extend(which.zip(quoted(name)));
+                    } else if other.contains(" /PluginObject ; ") {
+                        let end = other.rfind(" (Adobe ").unwrap_or(0);
+                        out.brush = quoted(&other[..end]);
+                    }
                 } else if let Some(name) = line.strip_suffix(" /Filter ,") {
                     let end = name.rfind(')')?;
                     out.name = quoted(&name[..=end])?;

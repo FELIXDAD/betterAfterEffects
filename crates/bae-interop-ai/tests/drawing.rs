@@ -2899,3 +2899,115 @@ fn graphic_styles_are_saved() {
     let (_, shown) = check(&shown, Some(&second), "styles-3.ai");
     assert_eq!(styles(&shown).len(), 1);
 }
+
+/// Arrowheads: symbols in the data that no panel shows, which strokes have by their names.
+#[test]
+fn arrowheads_are_saved() {
+    fn told(shown: &Shown) -> Vec<String> {
+        let mut out = Vec::new();
+        for art in shown.all() {
+            let view = shown.0.prim(&art).unwrap();
+            if !view.is_a(&PrimType::ART_PATH) {
+                continue;
+            }
+            let of = |attr: &str| shown.value(&art, attr);
+            let within = place::in_drawing(&shown.0, &art.parent().unwrap());
+            let items =
+                bae_draw::scene::Painter::new(&shown.0, &shown.1, &NoSources).art(&art, within);
+            let is = bae_draw::scene::bounds(&items).unwrap();
+            let is = [is.x0, is.y0, is.x1, is.y1].map(|v| (v * 10.0).round() as i64);
+            out.push(format!(
+                "{:?} {:?} {:?} {:?} {is:?} {}",
+                of("name"),
+                of("stroke:arrow_start"),
+                of("stroke:arrow_end"),
+                of("stroke:dash_align"),
+                items.len()
+            ));
+        }
+        out.sort_unstable();
+        out
+    }
+    let check = |shown: &Shown, original: Option<&[u8]>, name: &str| {
+        let saved = save_drawing_file(&shown.0, &shown.1, &NoSources, original).unwrap();
+        assert_eq!(saved.lost, [], "{name}");
+        if let Some(folder) = std::env::var_os("BAE_AI_WRITE_OUT") {
+            std::fs::write(std::path::Path::new(&folder).join(name), &saved.data).unwrap();
+        }
+        let opened = open_drawing(&saved.data).unwrap();
+        assert!(opened.notes.is_empty(), "{name}: {:?}", opened.notes);
+        let again = Shown::new(opened);
+        assert_eq!(told(&again), told(shown), "{name}");
+        assert!(query::symbols(&again.0, &again.1).is_empty(), "{name}");
+        (saved.data, again)
+    };
+    let mut stage = Stage::new();
+    let me = AuthorId::new("user:me").unwrap();
+    let mut commands = CommandRegistry::with_builtins();
+    bae_draw::register_commands(&mut commands).unwrap();
+    let new = json!({"name": "New", "artboards": [{"name": "One", "origin": [0, 0], "size": [400, 300]}]});
+    let made = commands.execute(&mut stage, &me, "drawing.create", new);
+    let made = made.unwrap().output;
+    let drawing = PrimPath::new(made["path"].as_str().unwrap()).unwrap();
+    let mut shown = Shown(stage, drawing);
+    let number = |v: f64| json!({"type": "float", "value": v});
+    let kind = json!({"type": "enum", "value": "color"});
+    let blue = json!({"type": "color", "value": [0.0, 0.0, 1.0, 1.0]});
+    let line = |name: &str, anchors: Json| {
+        json!({"kind": "path", "name": name, "outline": [{"closed": false, "anchors": anchors}],
+            "set": {"stroke:kind": kind, "stroke:color": blue, "stroke:width": number(3.0)}})
+    };
+    let mut dashed = line("dashed", json!([[20, 200], [220, 200]]));
+    dashed["set"]["stroke:dashes"] = json!({"type": "float_list", "value": [12.0]});
+    dashed["set"]["stroke:dash_align"] = json!({"type": "bool", "value": true});
+    let objects = json!([
+        line("straight", json!([[20, 50], [220, 50]])),
+        line(
+            "bent",
+            json!([[20, 120, 0, 0, 40, -60], [220, 120, -40, -60, 0, 0]])
+        ),
+        dashed,
+    ]);
+    let within = made["layer"].clone();
+    shown.run("art.create", json!({"within": within, "objects": objects}));
+    let give = |shown: &mut Shown, art: &str, start: Json, end: Json| {
+        let art = shown.named(art);
+        shown.run(
+            "art.set_arrows",
+            json!({"objects": [art], "start": start, "end": end}),
+        );
+    };
+    let named = |name: &str| json!({"named": name});
+    give(&mut shown, "straight", json!("none"), named("BAI Triangle"));
+    give(&mut shown, "bent", named("BAI Ring"), named("BAI Open"));
+    let (first, mut shown) = check(&shown, None, "arrows-1.ai");
+    let same = save_drawing_file(&shown.0, &shown.1, &NoSources, Some(&first)).unwrap();
+    assert!(
+        same.lost.is_empty() && same.data == first,
+        "nothing was changed"
+    );
+    // Another one, and a symbol: the arrowheads are none.
+    give(
+        &mut shown,
+        "straight",
+        named("BAI Bar"),
+        named("BAI Triangle"),
+    );
+    let straight = shown.named("dashed");
+    shown.run(
+        "art.set_look",
+        json!({"objects": [straight], "set": {"stroke:width": number(5.0)}}),
+    );
+    check(&shown, Some(&first), "arrows-2.ai");
+    // As large as they are not said to be: that is told.
+    let straight = shown.named("straight");
+    shown.run(
+        "art.set_arrows",
+        json!({"objects": [straight], "end_scale": 50.0}),
+    );
+    let saved = save_drawing_file(&shown.0, &shown.1, &NoSources, Some(&first)).unwrap();
+    assert_eq!(
+        saved.lost.iter().map(|l| l.what).collect::<Vec<_>>(),
+        [LostKind::Stroke]
+    );
+}

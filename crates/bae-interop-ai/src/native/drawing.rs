@@ -48,6 +48,8 @@ pub struct OpenedDrawing {
     pub symbol_order: Vec<usize>,
     pub patterns: Vec<OpenedPattern>,
     pub brushes: Vec<OpenedBrush>,
+    /// The arrowheads its strokes have, with what they are called.
+    pub arrows: Vec<(String, Vec<NewArt>)>,
     pub styles: Vec<OpenedStyle>,
     /// Those in no group first, then each color group.
     pub swatches: Vec<Swatches>,
@@ -186,7 +188,10 @@ pub(super) fn read(data: &[u8], cut: &Parts, pixels: bool) -> (OpenedDrawing, Ra
     }
     // (Nor of a symbol that nothing shows. Those that are shown are there already.)
     let head = &data[cut.head.clone()];
-    for name in symbols::names(head) {
+    // (Arrowheads are symbols, too, which no panel has.)
+    let mut names = symbols::names(head);
+    names.retain(|name| reader.arrows.iter().all(|(arrow, _)| arrow != name));
+    for name in names {
         reader.symbol(&name);
         out.symbol_order
             .extend(reader.known.get(&name).copied().flatten());
@@ -200,6 +205,7 @@ pub(super) fn read(data: &[u8], cut: &Parts, pixels: bool) -> (OpenedDrawing, Ra
     out.fingerprint = std::mem::take(&mut reader.fingerprint);
     (out.pictures, out.symbols) = (reader.pictures, reader.symbols);
     out.patterns = reader.patterns;
+    out.arrows = reader.arrows;
     let styles = reader.graphic_styles.into_iter();
     out.styles = styles
         .map(|(name, look)| OpenedStyle { name, look })
@@ -263,6 +269,9 @@ impl OpenedDrawing {
                 }
             }
             swatches.extend(build::swatches(tx, &made.path, group.group, group.all)?);
+        }
+        for (name, objects) in std::mem::take(&mut self.arrows) {
+            build::arrow(tx, &made.path, name, objects)?;
         }
         self.settle(pictures, [&[], &[], &[], &[], &swatches]);
         let mut brushes = Vec::with_capacity(self.brushes.len());
@@ -418,6 +427,8 @@ struct Reader<'d> {
     palette: Palette,
     /// With the artwork of those that have some.
     brushes: Vec<(brushes::Said, Vec<NewArt>)>,
+    /// The arrowheads that something has.
+    arrows: Vec<(String, Vec<NewArt>)>,
     /// Those of the panel that are known, and what looks so.
     graphic_styles: Vec<(String, NewArt)>,
     /// A symbol or a pattern is being read: that is not in the drawing itself.
@@ -469,6 +480,7 @@ impl<'d> Reader<'d> {
             known_patterns: HashMap::new(),
             palette: Palette::default(),
             brushes: Vec::new(),
+            arrows: Vec::new(),
             graphic_styles: Vec::new(),
             apart: false,
             to: Affine::IDENTITY,
@@ -1112,6 +1124,19 @@ impl<'d> Reader<'d> {
         }
     }
 
+    /// Reads the arrowhead `name`, a symbol that is in no panel. `None`: it cannot be read.
+    fn arrow(&mut self, name: &str) -> Option<()> {
+        if self.arrows.iter().any(|(own, _)| own == name) {
+            return Some(());
+        }
+        let parts = parts::symbol(self.data, name)?;
+        let notes = self.notes.len();
+        let objects = self.apart(&parts, look::UP);
+        self.notes.truncate(notes);
+        self.arrows.push((name.to_owned(), objects));
+        Some(())
+    }
+
     /// The looks of the document.
     fn looks(&mut self) -> Rc<Styles> {
         let styles = self.styles.take();
@@ -1357,7 +1382,9 @@ impl<'d> Reader<'d> {
         });
         let strokes: Vec<f64> = strokes.collect();
         // (With effects nothing here says how far a brush goes.)
-        let has_brush = items.iter().any(|i| i.brush.is_some());
+        let has_brush = items
+            .iter()
+            .any(|i| i.brush.is_some() || i.arrows.iter().any(Option::is_some));
         let is_soft = |e: &NewEffect| bae_draw::effects::is_soft_name(&e.effect);
         if has_brush && !effects.iter().all(is_soft) {
             return None;
@@ -1451,6 +1478,9 @@ impl<'d> Reader<'d> {
                 self.paint(&mut set, &state, op, middle, None);
                 self.notes.truncate(notes);
             }
+            for name in item.arrows.into_iter().flatten() {
+                self.arrow(name)?;
+            }
             let mut put = |what: &str, value: Value| {
                 set.insert(format!("{base}:{what}"), value);
             };
@@ -1476,6 +1506,14 @@ impl<'d> Reader<'d> {
                 };
                 let number = self.brushes.iter().position(|(said, _)| is(said))?;
                 put("brush", Value::PrimRef(brushes::brush_path(number)));
+            }
+            if item.fitted {
+                put("dash_align", Value::Bool(true));
+            }
+            for (name, attr) in item.arrows.into_iter().zip(["arrow_start", "arrow_end"]) {
+                if let Some(name) = name {
+                    put(attr, Value::String(name.to_owned()));
+                }
             }
             for (attr, value) in set {
                 let what = &attr[base.len()..];

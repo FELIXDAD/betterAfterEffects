@@ -89,7 +89,50 @@ struct Now {
     is_same: bool,
 }
 
+/// The names of the arrowheads of a drawing.
+pub(super) fn arrows(stage: &Stage, drawing: &PrimPath) -> Vec<String> {
+    let all = bae_draw::arrow::all(stage, drawing).into_iter();
+    all.filter_map(|path| {
+        let view = stage.prim(&path)?;
+        Some(view.value("name")?.as_str()?.to_owned())
+    })
+    .collect()
+}
+
 impl Save<'_, '_> {
+    /// Puts the arrowheads that the document does not have into what is written up to `head`; how
+    /// long that is now. (They are symbols that are not in the list of these.)
+    pub(super) fn write_arrows(&mut self, drawing: &PrimPath, head: usize) -> usize {
+        let there = blocks(&self.out[..head]);
+        let mut new = Vec::new();
+        let stage = self.stage;
+        for path in bae_draw::arrow::all(stage, drawing) {
+            let view = stage.prim(&path);
+            let name = view.as_ref().and_then(|v| v.value("name")?.as_str());
+            if let Some(name) = name.filter(|name| there.iter().all(|b| b.name != **name)) {
+                new.extend(self.symbol(&path, name));
+            }
+        }
+        if new.is_empty() {
+            return head;
+        }
+        let layers = self.out.split_off(head);
+        let all = [
+            b"%AI5_Begin_NonPrinting\rNp\r".as_slice(),
+            &new,
+            b"%AI5_End_NonPrinting--\r",
+        ];
+        // Before the looks, which name them.
+        let at = section(&self.out, b"%AI9_BeginArtStyles").or_else(|| after_resources(&self.out));
+        match at {
+            Some(at) => _ = self.out.splice(at..at, all.concat()),
+            None => self.lose(LostKind::Stroke, None),
+        }
+        let head = self.out.len();
+        self.out.extend(layers);
+        head
+    }
+
     /// Brings the symbols in what is written up to `head` up to date, and how what shows them
     /// calls them.
     pub(super) fn symbols(&mut self, drawing: &PrimPath, head: usize) {
@@ -168,11 +211,14 @@ impl Save<'_, '_> {
                 }
             }
         }
-        // (Those that are not read stay, after the others.)
+        // (Those that are not read stay, after the others. Arrowheads were in no list.)
+        let listed = list(&self.out).map(|(listed, _)| listed);
+        let listed = listed.unwrap_or_else(|| names(&self.out));
         let own = all.iter().map(|now| now.name.clone());
         let mut names: Vec<String> = own.collect();
         for block in blocks(&self.out) {
-            if !names.contains(&block.name) {
+            let is_arrow = self.arrows.contains(&block.name);
+            if !names.contains(&block.name) && listed.contains(&block.name) && !is_arrow {
                 names.push(block.name);
             }
         }

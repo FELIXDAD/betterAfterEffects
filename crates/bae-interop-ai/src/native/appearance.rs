@@ -26,12 +26,40 @@ pub(super) struct Item {
     pub blend: usize,
     /// What the stroke is drawn with.
     pub brush: Option<Said>,
+    /// What the arrowheads at its beginning and its end are called.
+    pub arrows: [Option<String>; 2],
+    /// Its dashes are fitted to corners and ends.
+    pub fitted: bool,
 }
 
 /// A fill, a stroke, and the opacity and blending of all of it.
 pub(super) type Plain<'i> = ([Option<&'i Item>; 2], (f64, usize));
 
 impl Item {
+    /// What the look of a stroke says beside how it is painted: arrowheads, fitted dashes.
+    fn more(&self) -> String {
+        let mut all = String::new();
+        for (name, key) in self.arrows.iter().zip(super::style::ARROWS) {
+            if let Some(name) = name {
+                let _ = write!(
+                    all,
+                    "/GObjRef : ({}) /SymbolArt ; ({key}) ,\r",
+                    string(name)
+                );
+            }
+        }
+        if self.fitted {
+            all += "1 /Bool (BSDashAdj) ,\r";
+        }
+        if all.is_empty() {
+            return all;
+        }
+        format!(
+            "/Dictionary : /NotRecorded ,\r{all}1 /Int (BSAdvStrokeDictionaryVersion) ,\r\
+             ; (kAIBeautifulStrokesParamsDictKey) ,\r"
+        )
+    }
+
     /// Those of a path, topmost first.
     pub fn all(view: &PrimView<'_>) -> Vec<Self> {
         let one = |name: String| {
@@ -58,6 +86,8 @@ impl Item {
                 opacity: opacity / 100.0 * clear,
                 blend: blend.unwrap_or(0),
                 brush: None,
+                arrows: [None, None],
+                fitted: of("dash_align") == Some(&Value::Bool(true)),
                 name,
             })
         };
@@ -67,7 +97,9 @@ impl Item {
     /// The fill and the stroke of an object that says these itself, and how it is seen as a whole;
     /// `None`: it needs a look.
     pub fn plain(all: &[Self], whole: (f64, usize)) -> Option<Plain<'_>> {
-        let is = |i: &Self| i.visible && i.side.is_none() && i.brush.is_none();
+        let is_line =
+            |i: &Self| i.brush.is_none() && !i.fitted && i.arrows.iter().all(Option::is_none);
+        let is = |i: &Self| i.visible && i.side.is_none() && is_line(i);
         let seen = |i: &Self| i.opacity >= 1.0 && i.blend == 0;
         if !all.iter().all(is) {
             return None;
@@ -221,6 +253,7 @@ pub(super) fn look_of(
             "FillStyle"
         };
         let mut paint = format!("/{kind} : {}\r/Def ; \r ({kind}) ,\r", lines.join("\r"));
+        paint += &item.more();
         let mut one = match (item.stroke, item.side) {
             (true, _) if let Some(brush) = &item.brush => {
                 let (file, title) = match brush.tool == brushes::ART {
