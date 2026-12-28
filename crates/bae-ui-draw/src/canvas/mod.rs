@@ -4,6 +4,7 @@ mod boards;
 mod builder;
 mod direct;
 mod eyedropper;
+pub mod figures;
 mod freehand;
 mod gradients;
 pub mod guides;

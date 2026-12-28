@@ -14,6 +14,7 @@ use bae_vector::kurbo::{Affine, Point, Rect, Vec2};
 use egui::{Color32, CursorIcon, Key, Modifiers, Stroke, Ui};
 use serde_json::{Map, Value as Json, json};
 
+use super::figures::{self, Figure};
 use super::guides::Guides;
 use crate::state::DrawState;
 use crate::tools::Tool;
@@ -205,11 +206,29 @@ fn dialog(tool: Tool) -> Option<&'static str> {
     })
 }
 
+/// What is drawn: a live shape, or paths.
+enum Drawn {
+    Shape(New),
+    Figure(Figure),
+}
+
+impl Drawn {
+    fn lines(&self) -> Vec<Vec<Point>> {
+        match self {
+            Drawn::Shape(new) => new.outline(),
+            Drawn::Figure(figure) => figure.lines(),
+        }
+    }
+}
+
 /// `art.create` for it, in the layer that is in use.
-fn params(cx: &PanelContext<'_>, state: &mut DrawState, new: &New) -> Option<Json> {
-    let layer = state.layer(cx.stage)?;
+fn params(cx: &PanelContext<'_>, state: &mut DrawState, new: &Drawn) -> Option<Json> {
+    let layer = json!(state.layer(cx.stage)?);
     let name = bae_draw::commands::new_name("path");
-    Some(new.params(&json!(layer), &name, &state.paint))
+    Some(match new {
+        Drawn::Shape(new) => new.params(&layer, &name, &state.paint),
+        Drawn::Figure(figure) => figure.params(&layer, &name, &state.paint),
+    })
 }
 
 /// What `params` make is selected once it is there.
@@ -263,6 +282,9 @@ pub fn asked(cx: &PanelContext<'_>, window: &str, v: &Map<String, Json>) -> Opti
     let state = crate::state::of(cx.resources);
     let mut state = state.lock();
     let at = state.clicked;
+    if let Some(figure) = figures::asked(window, v, at, &mut state.figures) {
+        return params(cx, &mut state, &Drawn::Figure(figure));
+    }
     // (The click is the top left corner, or the middle of what is round.)
     let corner = |size: [f64; 2]| at + Vec2::new(size[0] / 2.0, size[1] / 2.0);
     let size = [number("width"), number("height")];
@@ -297,7 +319,7 @@ pub fn asked(cx: &PanelContext<'_>, window: &str, v: &Map<String, Json>) -> Opti
         }
         _ => return None,
     };
-    params(cx, &mut state, &new)
+    params(cx, &mut state, &Drawn::Shape(new))
 }
 
 impl Shapes {
@@ -362,15 +384,22 @@ impl Shapes {
             self.from = Some(from);
         }
         self.keys(ui, tool);
-        let new = drawn(tool, from, to, keys, self.kept);
+        figures::keys(ui, tool, &mut state.figures);
+        let new = match figures::drawn(tool, from, to, keys, &state.figures) {
+            Some(figure) => Some(Drawn::Figure(figure)),
+            None => drawn(tool, from, to, keys, self.kept).map(Drawn::Shape),
+        };
         if down {
             if let Some(new) = &new {
                 let line = Stroke::new(1.0, Color32::from_rgb(79, 128, 255));
-                let [w, h] = new.size.map(f64::abs);
+                let [w, h] = match new {
+                    Drawn::Shape(new) => new.size.map(f64::abs),
+                    Drawn::Figure(_) => [(to - from).x.abs(), (to - from).y.abs()],
+                };
                 let units = state.units(cx.stage);
                 (self.guides).tell(super::guides::told(&[("W", w), ("H", h)], &units));
                 self.guides.paint(&p, screen, Some(at));
-                for contour in new.outline() {
+                for contour in new.lines() {
                     let points = contour.iter().map(|p| screen.place_of(*p)).collect();
                     p.add(egui::Shape::line(points, line));
                 }
@@ -381,7 +410,7 @@ impl Shapes {
         self.guides.end();
         if (screen.place_of(from) - at).length() < CLICK {
             state.clicked = from;
-            if let Some(dialog) = dialog(tool) {
+            if let Some(dialog) = dialog(tool).or_else(|| figures::dialog(tool)) {
                 cx.invoke(dialog);
             }
         } else if let Some(params) = new.and_then(|new| params(cx, state, &new)) {

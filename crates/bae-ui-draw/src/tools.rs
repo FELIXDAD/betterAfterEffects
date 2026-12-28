@@ -49,6 +49,11 @@ pub enum Tool {
     Polygon,
     Star,
     Line,
+    // (And of these: `canvas/figures.rs`.)
+    Arc,
+    Spiral,
+    RectangularGrid,
+    PolarGrid,
     // (What of these is not as in Illustrator yet: `canvas/turn.rs`.)
     Rotate,
     Reflect,
@@ -75,6 +80,10 @@ impl Tool {
                 | Tool::Polygon
                 | Tool::Star
                 | Tool::Line
+                | Tool::Arc
+                | Tool::Spiral
+                | Tool::RectangularGrid
+                | Tool::PolarGrid
         )
     }
 
@@ -115,6 +124,10 @@ impl Tool {
             "polygon" => Tool::Polygon,
             "star" => Tool::Star,
             "line" => Tool::Line,
+            "arc" => Tool::Arc,
+            "spiral" => Tool::Spiral,
+            "rectangular_grid" => Tool::RectangularGrid,
+            "polar_grid" => Tool::PolarGrid,
             "rotate" => Tool::Rotate,
             "reflect" => Tool::Reflect,
             "scale" => Tool::Scale,

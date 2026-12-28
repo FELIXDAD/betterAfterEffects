@@ -111,6 +111,8 @@ pub struct DrawState {
     pub wand_from: Option<egui::Pos2>,
     /// The blend tool was used: its next click goes with what is selected.
     pub blending: bool,
+    /// What the arc, spiral and grid tools draw next.
+    pub figures: crate::canvas::figures::Figures,
     /// The colors a dialog changes, as they were when it opened.
     pub colors_before: crate::adjust::Before,
     pub finding: crate::find::Finding,
@@ -226,6 +228,7 @@ impl Default for DrawState {
             tool_options: Default::default(),
             wand_from: None,
             blending: false,
+            figures: Default::default(),
             colors_before: Default::default(),
             finding: Default::default(),
             go_to: None,

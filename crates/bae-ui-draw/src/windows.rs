@@ -151,6 +151,9 @@ const LATER: &[(&str, &str)] = &[
     ("ai.expand", "gradient"),
     ("ai.expand", "steps"),
     ("ai.color_balance", "convert"),
+    ("ai.ask.arc", "origin"),
+    ("ai.ask.rectangular_grid", "origin"),
+    ("ai.ask.polar_grid", "origin"),
 ];
 
 const TRANSFORMS: &[&str] = &[
