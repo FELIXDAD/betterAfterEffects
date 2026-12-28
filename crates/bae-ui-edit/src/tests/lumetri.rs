@@ -153,7 +153,7 @@ fn a_table_from_a_file() {
     let table = format!("LUT_3D_SIZE 2\n{}", lines.collect::<String>());
     std::fs::write(&file, table).unwrap();
 
-    let mut b = Bench::new();
+    let mut b = Bench::with_effects();
     b.film(0.0, 2.0);
     b.plain();
     b.resources
