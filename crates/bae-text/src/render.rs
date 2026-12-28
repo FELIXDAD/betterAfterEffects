@@ -57,6 +57,36 @@ pub fn font_menu_sample(fonts: &mut FontSystem, family: &str, width: u16, height
         .collect()
 }
 
+/// How much of each pixel of a square one letter of the font `name` covers:
+/// all letters are as large as each other, on one baseline (a glyph panel).
+pub fn glyph_sample(fonts: &mut FontSystem, name: &str, letter: char, side: u16) -> Vec<u8> {
+    let size = f64::from(side);
+    let doc = TextDocument::new(letter.to_string(), name, size * 0.6);
+    let layout = layout_text(fonts, &doc);
+    let mut ctx = vello_cpu::RenderContext::new(side, side);
+    if let Some(bounds) = layout.bounds(false) {
+        // (Smaller where it is higher than its line, or wider than the square.)
+        let room = size - 2.0;
+        let fits = (room / bounds.width().max(1.0)).min(room / bounds.height().max(1.0));
+        let scale = fits.min(1.0);
+        let middle = bounds.center();
+        let baseline = size * 0.72;
+        let top = (baseline + bounds.y0 * scale).max(1.0);
+        let top = top.min(size - 1.0 - bounds.height() * scale);
+        let at = (size * 0.5 - middle.x * scale, top - bounds.y0 * scale);
+        draw_cpu(
+            &mut ctx,
+            &layout,
+            Affine::translate(at) * Affine::scale(scale),
+        );
+    }
+    ctx.flush();
+    let mut pixmap = vello_cpu::Pixmap::new(side, side);
+    ctx.render(&mut pixmap, &mut vello_cpu::Resources::new());
+    let pixels = pixmap.data_as_u8_slice().as_chunks::<4>().0.iter();
+    pixels.map(|pixel| pixel[3]).collect()
+}
+
 /// The glyph draws of `text` encoded once, in layer space, for text that
 /// draws the same every frame (no per-character styles): each frame appends
 /// them with its transform ([`vello::Scene::append`] multiplies the identity

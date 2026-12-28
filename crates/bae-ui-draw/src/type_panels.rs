@@ -306,7 +306,7 @@ impl TypeSide {
     }
 
     /// The font all of it has.
-    fn font(&self) -> Option<&str> {
+    pub fn font(&self) -> Option<&str> {
         let mut all = self.seen.characters.iter().map(|s| s.font.as_str());
         let first = all.next()?;
         all.all(|f| f == first).then_some(first)

@@ -18,6 +18,7 @@ pub mod effects;
 pub mod fields;
 pub mod fonts;
 pub mod footage_status;
+pub mod glyphs;
 pub mod gradient;
 pub mod import;
 pub mod key_lanes;

@@ -1107,6 +1107,23 @@ impl FontSystem {
         }
     }
 
+    /// The characters the installed font `name` has a glyph for that is seen,
+    /// by their numbers (none when it is not installed).
+    pub fn characters(&mut self, name: &str) -> Vec<char> {
+        let Some(font) = self.font(name) else {
+            return Vec::new();
+        };
+        let all = font.charmap().mappings();
+        let all = all.filter(|(_, glyph)| glyph.to_u32() != 0);
+        let mut all: Vec<char> = all
+            .filter_map(|(number, _)| char::from_u32(number))
+            .filter(|c| !crate::named::draws_nothing(*c) && !c.is_control())
+            .collect();
+        all.sort_unstable();
+        all.dedup();
+        all
+    }
+
     /// The indices in `chars` of the characters the installed font `name` has
     /// no glyph for (none when it is not installed), but for those that draw
     /// nothing in any font.

@@ -21,6 +21,7 @@ mod effects;
 mod envelopes;
 mod export;
 mod find;
+mod glyph_panel;
 mod gradient;
 mod i18n;
 mod info;

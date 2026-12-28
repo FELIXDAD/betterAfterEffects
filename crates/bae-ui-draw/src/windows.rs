@@ -472,6 +472,9 @@ pub fn register(app: &mut AppBuilder) {
                 Box::new(type_panels::TypePanel::new(spawn, window))
             }
             crate::LAYERS => Box::new(crate::layers::Layers::new(spawn, window)),
+            crate::glyph_panel::GLYPHS => {
+                Box::new(crate::glyph_panel::GlyphPanel::new(spawn, window))
+            }
             crate::links::LINKS => Box::new(crate::links::LinksPanel::new(spawn, window)),
             artboards::ARTBOARDS => Box::new(artboards::ArtboardsPanel::new(spawn, window)),
             info::INFO | info::DOCUMENT_INFO => Box::new(info::InfoPanel::new(spawn, window)),
