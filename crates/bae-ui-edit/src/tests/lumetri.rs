@@ -13,7 +13,7 @@ fn its_controls_are_parameters_of_the_effect() {
 
 #[test]
 fn a_clip_is_graded() {
-    let mut b = Bench::new();
+    let mut b = Bench::with_effects();
     b.film(0.0, 2.0);
     b.film(2.0, 4.0);
     b.plain();
