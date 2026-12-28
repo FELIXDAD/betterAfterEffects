@@ -128,6 +128,8 @@ impl AppModule for EditUiModule {
         let lists = effects::Lists {
             effects: app.registry(),
             transitions: app.registry(),
+            defs: app.registry(),
+            infos: app.registry(),
         };
         for (id, title) in habits.panels {
             let (session, source, kit) = (session.clone(), source.clone(), kit.clone());
@@ -174,6 +176,7 @@ impl AppModule for EditUiModule {
                 // Covers in part: `pr:PR-FX-017`: how long one is cannot be set, and it is not kept
                 // Covers in part: `pr:PR-FX-011`: made with BAE, After Effects' too; not those Premiere keeps, no bins
                 // Covers in part: `pr:PR-AUD-011`: those the mixer has; Premiere's own are missing, some of theirs are After Effects' set in their way
+                // Covers in part: `pr:PR-FX-015`, `pr:PR-FX-023`: Keylight instead of Ultra Key, no track matte; plug-ins not tried here yet
                 // Covers in part: `pr:panel/effects`: no bins of one's own
                 "edit_effects" => PanelKind::new(*title, move |_| {
                     let (session, lists) = (session.clone(), lists.clone());

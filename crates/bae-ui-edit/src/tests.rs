@@ -959,6 +959,8 @@ fn effects_and_transitions_are_dropped_on_clips() {
     b.panel = TimelinePanel::new(b.session.clone()).with(crate::effects::Lists {
         effects: app.registry(),
         transitions: app.registry(),
+        defs: app.registry(),
+        infos: app.registry(),
     });
     b.film(0.0, 3.0);
     b.film(3.0, 6.0);

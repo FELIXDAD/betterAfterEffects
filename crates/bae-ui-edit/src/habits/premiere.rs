@@ -1992,6 +1992,7 @@ const ZH: &[(&str, &str)] = &[
     ("Apply Video Transition", "应用视频过渡"),
     ("Apply Audio Transition", "应用音频过渡"),
     ("Presets", "预设"),
+    ("BAE Effects", "BAE 效果"),
     ("Lumetri Presets", "Lumetri 预设"),
     ("Audio Effects", "音频效果"),
     ("Audio Transitions", "音频过渡"),

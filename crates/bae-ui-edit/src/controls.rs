@@ -1248,6 +1248,8 @@ mod tests {
         let lists = Lists {
             effects: app.registry(),
             transitions: app.registry(),
+            defs: app.registry(),
+            infos: app.registry(),
         };
         let mut panel = ControlsPanel::new(shared, lists);
         let ctx = bae_ui::testing::ctx_with_fonts();

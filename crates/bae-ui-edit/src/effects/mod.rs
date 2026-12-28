@@ -8,14 +8,15 @@ use std::sync::Arc;
 
 use bae_app::Registry;
 use bae_edit::{Edge, WhenShort};
+use bae_effects::EffectInfo;
 use bae_effects::premiere::{ClipEffect, SOUNDS, category_zh, is_sound, sound};
 use bae_effects::transitions::TransitionInfo;
-use bae_model::{PrimPath, Time};
+use bae_model::{EffectDef, EffectParamDef, ParamKind, PrimPath, Time};
 use bae_ui::i18n::{Lang, lang};
 use bae_ui::icons::{self, Icon};
 use bae_ui::{Invocation, Panel, PanelContext, tr};
 use bae_ui_panels::catalog::{Catalog, CatalogSide, Entry, Folder, Keys, Look, On, Rows, Tree};
-use bae_ui_panels::effects::What;
+use bae_ui_panels::effects::{What, listed_category};
 use egui::{Rect, Ui, pos2, vec2};
 use serde_json::{Value, json};
 
@@ -34,6 +35,30 @@ const FADES: [&str; 3] = ["Constant Power", "Constant Gain", "Exponential Fade"]
 pub(crate) struct Lists {
     pub effects: Arc<Registry<ClipEffect>>,
     pub transitions: Arc<Registry<TransitionInfo>>,
+    /// All the program has, plug-ins too, and what they are called.
+    pub defs: Arc<Registry<EffectDef>>,
+    pub infos: Arc<Registry<EffectInfo>>,
+}
+
+/// What After Effects has for a layer alone: with work of their own in its windows.
+const NOT_ON_CLIPS: [&str; 5] = [
+    "ADBE 3D Tracker",
+    "ADBE FreePin3",
+    "ADBE Paint",
+    "ADBE Samurai",
+    "ADBE Samurai2",
+];
+
+/// Whether an effect that is not in Premiere's panel is any use on a clip. One of ours that asks
+/// for another layer first is none: there are no layers here.
+fn is_for_clips(def: &EffectDef) -> bool {
+    let asks = |p: &EffectParamDef| matches!(p.kind, ParamKind::Layer);
+    let ours = bae_effects::get(&def.match_name).is_some();
+    !matches!(
+        def.category.as_str(),
+        "Audio" | "Obsolete" | "Expression Controls"
+    ) && !NOT_ON_CLIPS.contains(&def.match_name.as_str())
+        && !(ours && def.params.iter().take(2).any(asks))
 }
 
 /// One line of [`NAMES`].
@@ -106,6 +131,8 @@ struct Made {
     fast: bool,
     marked: [String; 2],
     presets: Vec<presets::Known>,
+    /// Plug-ins are found while the program runs already.
+    all: u64,
 }
 
 impl EffectsPanel {
@@ -162,6 +189,30 @@ impl Side {
                     });
                 }
             }
+            "M" => {
+                let own = self.lists.effects.snapshot();
+                let between = self.lists.transitions.snapshot();
+                let listed = |name: &str| {
+                    own.iter().any(|e| e.item().info.match_name == name)
+                        || between.iter().any(|t| t.item().info.match_name == name)
+                };
+                let infos = self.lists.infos.snapshot();
+                for def in self.lists.defs.snapshot().iter() {
+                    let def = def.item();
+                    let name = def.match_name.as_str();
+                    if listed(name) || !is_for_clips(def) || self.fast && !def.gpu {
+                        continue;
+                    }
+                    let info = infos.iter().find(|i| i.item().match_name == name);
+                    let zh = info.map_or("", |i| i.item().name_zh.as_str());
+                    let category = listed_category(&def.category);
+                    out.push(Listed {
+                        category: pair(category, bae_effects::category_zh(category)),
+                        name: pair(&def.name, zh),
+                        what: Some(What::Effect(name.to_owned())),
+                    });
+                }
+            }
             "A" => out.extend(SOUNDS.iter().map(|s| Listed {
                 category: pair(s.category, category_zh(s.category)),
                 name: pair(s.name, s.name_zh),
@@ -210,11 +261,12 @@ impl Side {
             ("B", "Audio Transitions"),
             ("V", "Video Effects"),
             ("T", "Video Transitions"),
+            ("M", "BAE Effects"),
         ] {
             let (gone, now): (Vec<_>, Vec<_>) = self
                 .all(kind)
                 .into_iter()
-                .filter(|l| !of.fast || (l.what.is_some() && matches!(kind, "V" | "T")))
+                .filter(|l| !of.fast || (l.what.is_some() && matches!(kind, "V" | "T" | "M")))
                 .partition(|l| l.category[0] == "Obsolete");
             old.extend(gone);
             tree.folder(root(kind, title), |tree| of.fill(tree, kind, now));
@@ -293,7 +345,12 @@ fn apply(lists: &Lists, name: &str, clips: &[PrimPath]) -> Option<Value> {
         }));
     }
     let all = lists.effects.snapshot();
-    let own = all.iter().find(|e| e.item().info.match_name == name)?;
+    let own = all.iter().find(|e| e.item().info.match_name == name);
+    let Some(own) = own else {
+        let all = lists.defs.snapshot();
+        let there = all.iter().any(|d| d.item().match_name == name);
+        return there.then(|| json!({ "layers": clips, "match_name": name }));
+    };
     let own = own.item();
     let always = own.always.iter();
     let values: serde_json::Map<_, _> = always
@@ -447,6 +504,7 @@ impl CatalogSide for Side {
             fast: self.fast,
             marked: self.session.lock().fades.clone(),
             presets: presets::known(cx),
+            all: self.lists.defs.generation(),
         };
         if let Some((made, tree)) = &self.tree
             && *made == of
@@ -645,6 +703,8 @@ mod tests {
         let lists = Lists {
             effects: app.registry::<ClipEffect>(),
             transitions: app.registry::<TransitionInfo>(),
+            defs: app.registry(),
+            infos: app.registry(),
         };
         let side = Side {
             session: SharedEdit::default(),
@@ -663,6 +723,20 @@ mod tests {
             count("T", true)
         );
         assert_eq!((count("B", true), count("B", false)), (3, 0));
+        // The rest of what there is: none twice, and nothing that needs layers.
+        let more = side.all("M");
+        assert!(more.len() > 60, "{}", more.len());
+        let has = |name: &str| {
+            let is = |l: &&Listed| matches!(&l.what, Some(What::Effect(n)) if n == name);
+            more.iter().filter(is).count()
+        };
+        assert_eq!((has("Keylight 906"), has("ADBE Glo2")), (1, 1));
+        let not = [
+            "ADBE Displacement Map",
+            "ADBE Gaussian Blur 2",
+            "ADBE 3D Tracker",
+        ];
+        assert_eq!(not.map(has), [0; 3]);
         assert_eq!(count("A", true), SOUNDS.len());
         for kind in ["V", "T", "A", "B"] {
             for l in side.all(kind) {
