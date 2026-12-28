@@ -3,7 +3,7 @@
 //! As in Illustrator (docs/reference/ai/interaction/layers.md) a row that is blue and an object that
 //! is selected are two things: a click on a name makes the row blue, a click on the circle or on the
 //! place of the square at its right selects what is there.
-// Covers in part: `ai:panel/AdobeLayerPalette1`: New Layer asks nothing first, no merging, collecting and releasing, not compared with Illustrator in a window yet
+// Covers in part: `ai:panel/AdobeLayerPalette1`: New Layer asks nothing first, no outlines of other layers, not compared with Illustrator in a window yet
 
 use std::collections::{HashMap, HashSet};
 
@@ -236,6 +236,19 @@ impl Side for Layers {
             "locate" => can(!self.list.marks.of.is_empty()),
             "isolate" => can(self.list.blue(cx.stage).len() == 1),
             "exit_isolation" => can(self.list.alone.is_some()),
+            "release_sequence" | "release_build" => {
+                let blue = self.list.blue(cx.stage);
+                can(matches!(blue.as_slice(), [one] if takes(cx.stage, one)))
+            }
+            "merge" => {
+                let blue = self.list.blue(cx.stage);
+                can(blue.len() > 1 && blue.iter().all(|l| is_layer(cx.stage, l)))
+            }
+            "flatten" => can(layers().len() > 1),
+            "collect" => can(!self.list.blue(cx.stage).is_empty()),
+            "reverse" => can(self.list.blue(cx.stage).len() > 1),
+            "mask" => can(self.list.within(cx.stage).is_some()),
+            "template" => can(active),
             _ => Is::NotDone,
         }
     }
@@ -295,6 +308,60 @@ impl Side for Layers {
                 }
             }
             "exit_isolation" => self.list.state.lock().leave(cx.stage, true),
+            "release_sequence" | "release_build" => {
+                let blue = self.list.blue(cx.stage);
+                let [within] = blue.as_slice() else {
+                    return;
+                };
+                self.tree.open(within.clone());
+                let build = control.id == "release_build";
+                let params = json!({"within": within, "build": build, "named": tr("Layer {n}")});
+                self.list.blue = None;
+                cx.invoke_with("art.release_to_layers", params);
+            }
+            // Into the one that was chosen last.
+            "merge" => {
+                let blue = self.list.blue(cx.stage);
+                let last = self.list.last.clone().filter(|l| blue.contains(l));
+                self.list.blue = None;
+                cx.invoke_with("art.merge_layers", json!({"layers": blue, "into": last}));
+            }
+            // Into the one in use; what is hidden stays, and is hidden itself then.
+            "flatten" => {
+                let all = self.all_layers(cx.stage);
+                let into = all.iter().find(|top| {
+                    let own = layer.as_ref();
+                    own.is_some_and(|own| top.is_prefix_of(own))
+                });
+                self.list.blue = None;
+                cx.invoke_with("art.merge_layers", json!({"layers": all, "into": into}));
+            }
+            "collect" => {
+                let blue = self.list.blue(cx.stage);
+                self.list.blue = None;
+                let params = json!({"objects": blue, "named": tr("Layer {n}")});
+                cx.invoke_with("art.collect_in_layer", params);
+            }
+            "reverse" => {
+                let blue = self.list.blue(cx.stage);
+                cx.invoke_with("art.reverse_order", json!({ "objects": blue }));
+            }
+            "mask" => {
+                let Some((within, clips)) = self.list.within(cx.stage) else {
+                    return;
+                };
+                let params = json!({"within": within, "clip": !clips});
+                cx.invoke_with("art.clip_layer", params);
+            }
+            // Pale, locked and not printed, as Illustrator has them.
+            "template" => {
+                let on = layer.as_ref().and_then(|l| cx.stage.prim(l));
+                let on = on.is_some_and(|v| v.value("template") == Some(&Value::Bool(true)));
+                let dim = if on { 100.0 } else { 50.0 };
+                let params = json!({"objects": [layer], "template": !on, "locked": !on,
+                    "print": on, "dim": dim});
+                cx.invoke_with("art.update", params);
+            }
             _ => {}
         }
     }
@@ -332,6 +399,20 @@ fn is_hidden(stage: &Stage, path: &PrimPath) -> bool {
 
 impl List {
     /// The rows that are blue.
+    /// The layer or group that is chosen, or that the chosen object is in, and whether something in
+    /// it is its clipping path.
+    fn within(&self, stage: &Stage) -> Option<(PrimPath, bool)> {
+        let mut at = self.blue(stage).into_iter().next();
+        while let Some(path) = at {
+            if takes(stage, &path) {
+                let clips = crate::objects::clips(stage, &path);
+                return Some((path, clips));
+            }
+            at = path.parent();
+        }
+        None
+    }
+
     fn blue(&self, stage: &Stage) -> Vec<PrimPath> {
         match &self.blue {
             Some(blue) => {

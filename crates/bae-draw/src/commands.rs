@@ -18,6 +18,7 @@ mod envelope;
 mod expand;
 mod find;
 mod guides;
+mod layers;
 mod liquify;
 mod live;
 mod look;
@@ -165,6 +166,11 @@ pub fn register_commands(to: &mut CommandRegistry) -> Result<(), CommandError> {
     // Covers in part: `ai:menu/sendToFront`, `ai:menu/sendForward`: the command only, no menu item
     // Covers in part: `ai:menu/sendBackward`, `ai:menu/sendToBack`: the command only, no menu item
     to.register(order::ReorderArt)?;
+    to.register(layers::ReleaseToLayers)?;
+    to.register(layers::MergeLayers)?;
+    to.register(layers::CollectInLayer)?;
+    to.register(layers::ReverseOrder)?;
+    to.register(layers::ClipLayer)?;
     // Covers in part: `ai:menu/group`, `ai:menu/makeMask`: the command only, no menu item
     to.register(order::GroupArt)?;
     // Covers in part: `ai:menu/ungroup`, `ai:menu/releaseMask`: the command only, no menu item

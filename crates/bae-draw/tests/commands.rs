@@ -3502,3 +3502,74 @@ fn paths_are_pushed_and_blobs_are_drawn() {
     me.run("art.blob", alone);
     assert_eq!(me.names(&p(&layer)), "? a b c");
 }
+
+/// Each object gets a layer of its own, layers become one again, in the same order.
+#[test]
+fn objects_are_released_to_layers_and_these_merged() {
+    let mut me = Person::new("me");
+    let (drawing, layer, [a, b, c]) = abc(&mut me);
+    let before = me.seen(&drawing);
+    let release = json!({"within": layer, "named": "L{n}"});
+    me.run("art.release_to_layers", release);
+    assert_eq!(me.names(&p(&layer)), "L3(a) L2(b) L1(c)");
+    assert_eq!(me.seen(&drawing), before);
+    let all: Vec<PrimPath> = query::artwork(&me.stage, &p(&layer));
+    me.run("art.merge_layers", json!({"layers": all, "into": all[1]}));
+    assert_eq!(me.names(&p(&layer)), "L2(a b c)");
+    me.undo();
+    me.undo();
+    // Built up: each has all that is below.
+    me.run(
+        "art.release_to_layers",
+        json!({"within": layer, "build": true}),
+    );
+    assert_eq!(
+        me.names(&p(&layer)),
+        "Layer 3(a b c) Layer 2(b c) Layer 1(c)"
+    );
+    me.undo();
+
+    // A blend is released step by step, where it was.
+    let blend = json!({"objects": [a, b], "spacing": "steps", "steps": 1, "prim": "mix"});
+    let made = me.run("blend.make", blend);
+    let release = json!({"within": made["path"], "named": "S{n}"});
+    me.run("art.release_to_layers", release);
+    assert_eq!(me.names(&p(&layer)), "S3(a) S2(?) S1(b) c");
+    me.undo();
+    me.undo();
+
+    // Two of them in a new layer; the other way round; and one that clips.
+    me.run(
+        "art.collect_in_layer",
+        json!({"objects": [c, a], "named": "New"}),
+    );
+    assert_eq!(me.names(&p(&layer)), "New(a c) b");
+    me.undo();
+    me.run("art.reverse_order", json!({"objects": [a, c]}));
+    assert_eq!(me.names(&p(&layer)), "c b a");
+    me.run("art.clip_layer", json!({"within": layer, "clip": true}));
+    assert_eq!(me.value(&c, "clips"), Some(Value::Bool(true)));
+    me.run("art.clip_layer", json!({"within": layer, "clip": false}));
+    assert_eq!(me.value(&c, "clips"), None);
+    // Hidden with its layer, hidden without it.
+    let two = me.run(
+        "art.create_layer",
+        json!({"within": drawing, "name": "Two"}),
+    );
+    let one = rectangle("d", [5.0, 5.0], [4.0, 4.0]);
+    me.run(
+        "art.create",
+        json!({"within": two["path"], "objects": [one]}),
+    );
+    me.run(
+        "art.update",
+        json!({"objects": [two["path"]], "visible": false}),
+    );
+    me.run(
+        "art.merge_layers",
+        json!({"layers": [layer, two["path"]], "into": layer}),
+    );
+    assert_eq!(me.names(&p(&layer)), "d c b a");
+    let d = query::artwork(&me.stage, &p(&layer))[0].clone();
+    assert_eq!(me.value(&json!(d), "visible"), Some(Value::Bool(false)));
+}
