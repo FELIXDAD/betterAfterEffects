@@ -473,3 +473,51 @@ fn a_part_of_footage_shows_its_pictures() {
     assert_eq!((frame(part), part.kind), (24 * 5, LayerKind::Footage));
     assert_eq!(part.source, all.source);
 }
+
+/// Track Matte Key: the track it names cuts the clip out and is not seen itself.
+#[test]
+fn another_track_cuts_a_clip_out() {
+    use bae_anim::TrackMatte;
+    let mut stage = project();
+    edit(&mut stage, |tx| {
+        clip(tx, "/cut/v1/a", "/film", [0.0, 4.0, 0.0], &[]);
+        clip(tx, "/cut/v2/title", "/film", [1.0, 2.0, 0.0], &[]);
+        create(tx, "/cut/v1/a/effects", PrimType::FOLDER, &[]);
+        let key = [
+            (
+                "match_name",
+                Value::String("ADBE Legacy Key Track Matte".into()),
+            ),
+            ("param:0001", Value::Int(3)),
+        ];
+        create(tx, "/cut/v1/a/effects/key", PrimType::EFFECT, &key);
+    });
+    let comp = at(&stage, "/cut", 1.52);
+    assert_eq!(names(&comp), ["a"]);
+    let [title, a] = &comp.layers[..] else {
+        panic!("{:?}", comp.layers.len());
+    };
+    assert_eq!((title.path.name(), title.active), ("title", true));
+    assert_eq!(
+        (a.track_matte, a.track_matte_layer),
+        (TrackMatte::Alpha, Some(0))
+    );
+    assert!(a.effects.is_empty());
+    // Where nothing is on that track nothing is left; turned round everything.
+    assert_eq!(names(&at(&stage, "/cut", 3.0)), Vec::<&str>::new());
+    let key = "/cut/v1/a/effects/key";
+    edit(&mut stage, |tx| {
+        set(tx, key, "param:0003", Value::Bool(true))
+    });
+    assert_eq!(names(&at(&stage, "/cut", 3.0)), ["a"]);
+    let turned = at(&stage, "/cut", 1.52);
+    assert_eq!(turned.layers[1].track_matte, TrackMatte::AlphaInverted);
+    // No track, or turned off: as if it was not there.
+    edit(&mut stage, |tx| set(tx, key, "param:0001", Value::Int(1)));
+    assert_eq!(names(&at(&stage, "/cut", 1.52)), ["title", "a"]);
+    edit(&mut stage, |tx| {
+        set(tx, key, "param:0001", Value::Int(3));
+        set(tx, key, "enabled", Value::Bool(false));
+    });
+    assert_eq!(names(&at(&stage, "/cut", 1.52)), ["title", "a"]);
+}

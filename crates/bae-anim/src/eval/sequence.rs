@@ -6,6 +6,7 @@
 //! keys, effects and masks are evaluated at the time that says.
 
 use bae_edit::captions::Look;
+use bae_edit::matte::{TRACK_MATTE, TrackMatte as Matte};
 use bae_edit::query::{Clip, SequenceInfo};
 use bae_edit::{Timeline, source_frame};
 use bae_model::{FrameRate, LayerKind, PrimPath, PrimType, Stage, Time, Value};
@@ -80,11 +81,14 @@ impl Evaluator {
         // Of a transition the one that has it, then the one on its other side.
         let mut shown: Vec<(&Clip, Time)> = Vec::new();
         let mut mixes = Vec::new();
+        // On which track of pictures each of them is.
+        let mut on: Vec<(usize, usize)> = Vec::new();
         // (Captions have no transitions.)
         let captions = frame.captions.iter().rev();
         shown.extend(captions.map(|c| (c.clip, c.clip_time)));
         for item in frame.video.iter().rev() {
             let at = shown.len();
+            on.push((at, timeline.tracks[item.track].info.number));
             shown.push((item.clip, item.clip_time));
             if let Some(mix) = item.mix {
                 shown.extend(mix.other);
@@ -214,7 +218,37 @@ impl Evaluator {
                 out.layers[other].visible = false;
             }
         }
+        cut_out(&mut out.layers, &on);
         out
+    }
+}
+
+/// Track Matte Key: what is on the track it names cuts a clip out and is not seen itself. Where
+/// nothing is there nothing is left of the clip, or, the other way round, all. `on`: layers and
+/// the numbers of their tracks. (Premiere cuts out before the other effects; here it is after
+/// them, as a layer's matte is.)
+fn cut_out(layers: &mut [EvaluatedLayer], on: &[(usize, usize)]) {
+    for i in 0..layers.len() {
+        let is = |e: &EvaluatedEffect| e.match_name == TRACK_MATTE;
+        if !layers[i].effects.iter().any(is) {
+            continue;
+        }
+        // (It is not drawn as an effect.)
+        let own: Vec<_> = layers[i].effects.extract_if(.., |e| is(e)).collect();
+        let mut own = own.iter().filter(|e| e.enabled);
+        let Some(matte) = own.find_map(|e| Matte::read(|id| e.param(id).cloned())) else {
+            continue;
+        };
+        let there = on.iter().find(|(_, track)| *track == matte.track);
+        match there.map(|(at, _)| *at).filter(|at| *at != i) {
+            Some(at) => {
+                layers[i].track_matte = TrackMatte::from_token(matte.token());
+                layers[i].track_matte_layer = Some(at);
+                layers[at].visible = false;
+            }
+            None if matte.reverse => {}
+            None => layers[i].visible = false,
+        }
     }
 }
 

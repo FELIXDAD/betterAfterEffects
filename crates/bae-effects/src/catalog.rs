@@ -296,6 +296,7 @@ pub fn box_label(match_name: &str, param_id: u32) -> Option<(&'static str, &'sta
 pub fn options_zh(match_name: &str, param_id: u32) -> Option<&'static [&'static str]> {
     Some(match (match_name, param_id) {
         (_, 0x10001..=0x1ffff) => &["源", "蒙版", "效果和蒙版"],
+        ("ADBE Legacy Key Track Matte", 2) => &["遮罩 Alpha", "遮罩亮度"],
         ("ADBE Samurai", 1) => &["1.0（经典）", "2.0", "3.0", "4.0"],
         ("ADBE 3D Glasses2", 8) => &["像素", "源的 %"],
         ("ADBE Stereo 3D Controls", 2) => &["中央", "左边对象", "右边对象"],

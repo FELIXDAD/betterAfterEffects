@@ -8,7 +8,9 @@ use glam::DAffine2;
 
 use crate::blend::BlendMode;
 use crate::effect::{TransitionAt, TransitionSides};
-use crate::input::{LayerContent, RenderComp, RenderEffect, RenderLayer, RenderTransition};
+use crate::input::{
+    LayerContent, RenderComp, RenderEffect, RenderLayer, RenderTransition, TrackMatte,
+};
 
 /// `rc`: `ec`, converted layer by layer. The layers of a comp stay as they are.
 pub(crate) fn assemble(rc: &mut RenderComp, ec: &EvaluatedComp) {
@@ -32,11 +34,22 @@ pub(crate) fn assemble(rc: &mut RenderComp, ec: &EvaluatedComp) {
     // What a clip looks like by itself in the frame.
     let alone = |i: usize| {
         let mut picture = empty.clone();
-        picture.layers.push(RenderLayer {
+        let mut layer = RenderLayer {
             visible: true,
             blend_mode: BlendMode::Normal,
             ..rc.layers[i].clone()
+        };
+        // (What cuts it out comes along, and is not seen there either.)
+        layer.track_matte = layer.track_matte.and_then(|matte| {
+            let own = rc.layers.get(matte.layer)?;
+            picture.layers.push(RenderLayer {
+                visible: false,
+                track_matte: None,
+                ..own.clone()
+            });
+            Some(TrackMatte { layer: 0, ..matte })
         });
+        picture.layers.push(layer);
         Arc::new(picture)
     };
     let mut layers = Vec::with_capacity(rc.layers.len());
@@ -64,6 +77,8 @@ pub(crate) fn assemble(rc: &mut RenderComp, ec: &EvaluatedComp) {
         layer.transform = DAffine2::IDENTITY;
         layer.pixel_aspect = rc.pixel_aspect;
         layer.duration = clip.duration;
+        // (Unless it cuts another one out.)
+        layer.visible = clip.visible;
         // All along that of the one that goes (Premiere 26.0.2).
         layer.blend_mode = rc.layers[t.from.unwrap_or(i)].blend_mode;
         layer.effects = vec![RenderEffect {
@@ -84,12 +99,21 @@ pub(crate) fn assemble(rc: &mut RenderComp, ec: &EvaluatedComp) {
     }
     let mut mixed = layers.into_iter().peekable();
     let clips = std::mem::take(&mut rc.layers).into_iter().enumerate();
+    // Where each of them is now.
+    let mut now = vec![None; used.len()];
     for (i, clip) in clips {
+        now[i] = Some(rc.layers.len());
         match mixed.next_if(|(at, _)| *at == i) {
             Some((_, layer)) => rc.layers.push(layer),
-            None if used[i] => {}
+            None if used[i] => now[i] = None,
             None => rc.layers.push(clip),
         }
+    }
+    for layer in &mut rc.layers {
+        layer.track_matte = layer.track_matte.and_then(|matte| {
+            let at = now.get(matte.layer).copied().flatten()?;
+            Some(TrackMatte { layer: at, ..matte })
+        });
     }
 }
 

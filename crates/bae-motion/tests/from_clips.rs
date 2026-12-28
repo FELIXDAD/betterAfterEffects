@@ -236,6 +236,43 @@ fn a_comp_keeps_the_speeds() {
     }
 }
 
+/// What was cut out by another track is cut out by that layer.
+#[test]
+fn a_track_matte_is_one_of_the_comp() {
+    let mut film = Film::new();
+    let author = film.author.clone();
+    let done = film.stage.transact(&author, "test", |tx| {
+        create(tx, "/cut/v1/b/effects", PrimType::FOLDER, &[]);
+        let luma = [
+            (
+                "match_name",
+                Value::String("ADBE Legacy Key Track Matte".into()),
+            ),
+            ("param:0001", Value::Int(3)),
+            ("param:0002", Value::Int(2)),
+        ];
+        create(tx, "/cut/v1/b/effects/key", PrimType::EFFECT, &luma);
+        Ok::<(), ModelError>(())
+    });
+    done.unwrap();
+    // `b` alone is seen, not `d`, which is over it.
+    let before = film.seen(3.48);
+    assert_eq!(before.len(), 1, "{before:?}");
+    let clips = ["/cut/v1/b", "/cut/v2/d"];
+    let made = film.run(
+        "comp.from_clips",
+        json!({"clips": clips, "name": "Cut out"}),
+    );
+    let made = made.unwrap();
+    assert_eq!(film.seen(3.48), before);
+    let [matte, cut] = [0, 1].map(|i| p(made["layers"][i].as_str().unwrap()));
+    let view = film.stage.prim(&cut).unwrap();
+    assert_eq!(view.value("track_matte").unwrap().as_str(), Some("luma"));
+    let layer = view.value("track_matte_layer").unwrap().as_prim_ref();
+    assert_eq!(layer, Some(&matte));
+    assert!(bae_motion::effect::effects_of(&film.stage, &cut).is_empty());
+}
+
 /// Only some of them; and what cannot be done says why.
 #[test]
 fn only_what_was_chosen() {

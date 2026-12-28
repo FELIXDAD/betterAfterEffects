@@ -10,10 +10,11 @@ use std::collections::BTreeSet;
 
 use bae_edit::Timeline;
 use bae_edit::commands::{DeleteClips, PlaceClip};
+use bae_edit::matte::{TRACK_MATTE, TrackMatte};
 use bae_edit::query::{self as edit, Clip, SequenceInfo, TrackKind};
 use bae_edit::{Subsequence, SubsequenceParams};
 use bae_model::{
-    AttrSpec, Command, CommandError, LayerKind, Place, PrimPath, PrimSpec, PrimTree, PrimType,
+    AttrSpec, Command, CommandError, LayerKind, Op, Place, PrimPath, PrimSpec, PrimTree, PrimType,
     Stage, Time, Transaction, Value,
 };
 use schemars::JsonSchema;
@@ -119,12 +120,20 @@ impl Command for CompFromClips {
         set(tx, &comp, "frame_rate", Value::FrameRate(s.frame_rate))?;
         let folder = query::layers_folder(&comp);
         let mut layers = Vec::with_capacity(runs.len());
+        // (Which track a clip is cut out by is said of a layer in another way, below.)
+        let mattes: Vec<_> = runs
+            .iter()
+            .map(|run| TrackMatte::of(tx.stage(), &run[0].path).map(|(_, matte)| matte))
+            .collect();
         for (i, run) in runs.iter().enumerate() {
             let first = &run[0];
             let source = first.source.as_ref();
             let kind = source.and_then(|source| kind(tx.stage(), source));
             let same = kind.filter(|_| run.len() == 1 && is_plain(tx.stage(), first));
             let shown = same.is_none().then(|| own_sequence(tx, run)).transpose()?;
+            if let Some(nest) = &shown {
+                without_mattes(tx, nest)?;
+            }
             let called = match &shown {
                 Some(nest) => query::display_name_of(tx.stage(), nest),
                 None => called(tx.stage(), first),
@@ -158,6 +167,23 @@ impl Command for CompFromClips {
             insert(tx, &path, layer, None, Place::At(i))?;
             layers.push(path);
         }
+        for (i, matte) in mattes.iter().enumerate() {
+            let Some(matte) = matte else { continue };
+            // The one that is there meanwhile; of several a layer can name one alone.
+            let (from, to) = (runs[i][0].place.start(), ends(&runs[i]));
+            let mut there = runs.iter().enumerate().filter(|(_, run)| {
+                let track = t.clip(&run[0].path).map(|(n, _)| t.tracks[n].info.number);
+                track == Some(matte.track) && run[0].place.start() < to && from < ends(run)
+            });
+            let Some((at, _)) = there.next() else {
+                continue;
+            };
+            let token = Value::Enum(matte.token().to_owned());
+            set(tx, &layers[i], "track_matte", token)?;
+            let layer = Value::PrimRef(layers[at].clone());
+            set(tx, &layers[i], "track_matte_layer", layer)?;
+            set(tx, &layers[at], "enabled", Value::Bool(false))?;
+        }
         let gone: Vec<&PrimPath> = all().map(|c| &c.path).collect();
         let gone = json!({"clips": gone, "linked": false, "markers": false});
         DeleteClips.run(tx, params(gone)?)?;
@@ -171,6 +197,24 @@ impl Command for CompFromClips {
 
 fn params<T: serde::de::DeserializeOwned>(params: serde_json::Value) -> Result<T, CommandError> {
     serde_json::from_value(params).map_err(|e| fail(e.to_string()))
+}
+
+/// When the last of some clips ends.
+fn ends(run: &[Clip]) -> Time {
+    run.last().map_or(Time::ZERO, |c| c.place.end())
+}
+
+/// Takes the Track Matte Keys off the clips of a sequence: the track they mean is not in it.
+fn without_mattes(tx: &mut Transaction<'_>, sequence: &PrimPath) -> Result<(), CommandError> {
+    let t = Timeline::read(tx.stage(), sequence);
+    let clips = t.iter().flat_map(|t| t.clips());
+    let clips: Vec<PrimPath> = clips.map(|(_, c)| c.path.clone()).collect();
+    for clip in clips {
+        while let Some((effect, _)) = TrackMatte::of(tx.stage(), &clip) {
+            tx.apply(Op::DeletePrim { path: effect })?;
+        }
+    }
+    Ok(())
 }
 
 /// The clips of a track, those together that a transition joins.
@@ -296,6 +340,13 @@ fn as_layer(stage: &Stage, clip: &Clip, kind: LayerKind, start: Time, path: &Pri
         out.spec.attrs.insert(attr.into(), spec);
     }
     out.children = own.children;
+    for folder in out.children.iter_mut().filter(|c| c.name == "effects") {
+        folder.children.retain(|e| {
+            let of = e.spec.attrs.get("match_name");
+            let of = of.and_then(|a| a.value.as_ref()).and_then(Value::as_str);
+            of != Some(TRACK_MATTE)
+        });
+    }
     out.children.retain(|c| {
         let of = c.spec.prim_type.as_ref();
         of != Some(&PrimType::TRANSITION)
@@ -314,12 +365,6 @@ fn as_layer(stage: &Stage, clip: &Clip, kind: LayerKind, start: Time, path: &Pri
     let stretch = 10_000.0 / place.speed * if place.reverse { -1.0 } else { 1.0 };
     if stretch != 100.0 {
         put(&mut out, "stretch", Value::Float(stretch));
-    }
-    // (The times of its keyframes are the clip's own there too.)
-    let remap = own.spec.attrs.get("time:remap");
-    if let Some(remap) = remap.filter(|_| clip.remapped).cloned() {
-        put(&mut out, "time_remap_enabled", Value::Bool(true));
-        out.spec.attrs.insert("time_remap".into(), remap);
     }
     out
 }

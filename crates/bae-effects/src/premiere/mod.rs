@@ -195,6 +195,8 @@ enum Rule {
     ColorBalance,
     Extract,
     LinearWipe,
+    /// (Whoever lays a sequence out does what it says; it changes no picture.)
+    TrackMatte,
 }
 
 /// The shapes of the shader (`Clip` there).
@@ -223,7 +225,7 @@ struct Told {
 }
 
 impl Rule {
-    const ALL: [Rule; 15] = [
+    const ALL: [Rule; 16] = [
         Rule::Crop,
         Rule::HorizontalFlip,
         Rule::VerticalFlip,
@@ -239,6 +241,7 @@ impl Rule {
         Rule::ColorBalance,
         Rule::Extract,
         Rule::LinearWipe,
+        Rule::TrackMatte,
     ];
 
     fn builtin(self) -> Builtin {
@@ -358,6 +361,25 @@ impl Rule {
                 let (far, some) = ([0.0, 32000.0], percent);
                 let b = b.slider(3, "Feather", "羽化", 0.0, far, some, 1, "none");
                 (b, "linear-wipe", "线性擦除（旧版）")
+            }
+            Rule::TrackMatte => {
+                let name = "Track Matte Key";
+                let b = DefBuilder::new("ADBE Legacy Key Track Matte", name, "Keying");
+                // (A sequence says which tracks there are.)
+                let tracks = (1..=16).map(|n| format!("Video {n}"));
+                let tracks: Vec<String> = std::iter::once("None".into()).chain(tracks).collect();
+                let tracks: Vec<&str> = tracks.iter().map(String::as_str).collect();
+                let b = b
+                    .popup(1, "Matte", "遮罩", 1, &tracks)
+                    .popup(
+                        2,
+                        "Composite Using",
+                        "合成方式",
+                        1,
+                        &["Matte Alpha", "Matte Luma"],
+                    )
+                    .checkbox(3, "Reverse", "反向", false);
+                (b, "track-matte-key", "轨道遮罩键")
             }
             Rule::Gamma => {
                 let name = "Gamma Correction";
@@ -515,6 +537,7 @@ impl Rule {
                 let soft = 0.13 * v.f(3).max(0.0) * v.p.scale;
                 told(Kind::Wipe, [[x, y, far, soft], none, none, none])
             }
+            Rule::TrackMatte => told(Kind::Place, [none; 4]),
             Rule::Gamma => {
                 let power = [v.f(1) / 10.0, v.f(1) / 10.0, v.f(1) / 10.0, 0.0];
                 told(Kind::Cdl, [[1.0; 4], none, power, none])

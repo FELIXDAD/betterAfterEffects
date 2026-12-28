@@ -10,6 +10,7 @@ use std::time::{Duration, Instant};
 
 use bae_anim::Evaluator;
 use bae_edit::Timeline;
+use bae_edit::matte::TRACK_MATTE;
 use bae_edit::query::{Clip, TrackKind};
 use bae_edit::ramp::Ramp;
 use bae_model::effect::{ParamFlags, ParamKind};
@@ -783,6 +784,26 @@ fn with_masks(stage: &Stage, clip: &PrimPath, all: &mut [Controls]) {
     }
 }
 
+/// Track Matte Key's menu has the tracks of pictures there are.
+fn with_tracks(session: &EditSession, def: &EffectDef) -> Arc<EffectDef> {
+    let tracks = session.timeline().into_iter().flat_map(|t| &t.tracks);
+    let tracks = tracks
+        .map(|t| &t.info)
+        .filter(|i| i.kind == TrackKind::Video);
+    let named = |i: &bae_edit::query::TrackInfo| match i.name.is_empty() {
+        true => format!("{} {}", tr("Video"), i.number),
+        false => i.name.clone(),
+    };
+    let all = std::iter::once(tr("None").to_owned()).chain(tracks.map(named));
+    let mut def = def.clone();
+    if let Some(param) = def.params.first_mut() {
+        param.kind = ParamKind::Popup {
+            options: all.collect(),
+        };
+    }
+    Arc::new(def)
+}
+
 /// What the panel shows of these clips.
 fn parts(
     stage: &Stage,
@@ -813,6 +834,9 @@ fn parts(
         let effects = effects_of(stage, &clip.path).into_iter();
         let effects = effects.map(|e| Controls::effect(stage, e, known));
         let mut all: Vec<Controls> = fixed.chain(effects).collect();
+        for of in all.iter_mut().filter(|c| c.match_name == TRACK_MATTE) {
+            of.def = of.def.take().map(|def| with_tracks(session, &def));
+        }
         with_masks(stage, &clip.path, &mut all);
         Some(Part {
             title: Some(tr(["Video", "Audio"][sound]).to_owned()),
