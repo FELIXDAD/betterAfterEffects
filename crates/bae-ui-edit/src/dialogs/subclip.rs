@@ -30,7 +30,8 @@ pub(super) struct About {
 
 /// `Clip.Subclip001`, or the next number that is free.
 fn free_name(stage: &Stage, item: &PrimPath) -> String {
-    let all = stage.prims_of(&PrimType::ASSET).iter();
+    let all = stage.prims_of(&PrimType::ASSET);
+    let all = all.iter();
     let known: HashSet<String> = all.map(|p| crate::name_of(stage, p)).collect();
     let own = format!("{}{}", crate::name_of(stage, item), tr(".Subclip"));
     let mut names = (1..).map(|n| format!("{own}{n:03}"));
