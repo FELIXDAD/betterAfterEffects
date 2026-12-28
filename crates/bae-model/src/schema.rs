@@ -1484,6 +1484,8 @@ pub static SCHEMAS: &[PrimSchema] = &[
                 .doc("Its video tracks are cameras: new clips of it show one at a time."),
             boolean("multicam:switches_audio", false)
                 .doc("Each camera has its own sound, which changes with the picture."),
+            AttrDef::new("guides", ValueType::FloatList, DefaultValue::None, false)
+                .doc("Monitor guides: pairs of (0 horizontal / 1 vertical, sequence pixels)."),
         ],
     },
     PrimSchema {
