@@ -309,7 +309,7 @@ dialog ai.blend_options "Blend Options" "混合选项" runs=blend.set preview
     - page "Align to Page" "对齐页面" icon=blend_page
     - path "Align to Path" "对齐路径" icon=blend_path
 
-dialog ai.warp "Warp Options" "变形选项" runs=envelope.warp preview
+dialog ai.warp "Warp Options" "变形选项" runs=envelope.make preview
   choice style "Style:" "样式："
     - arc "Arc" "弧形"
     - arc_lower "Arc Lower" "下弧形"

@@ -19,6 +19,7 @@ use bae_vector::{
 use crate::arrow::{self, Arrow};
 use crate::blend::{self, Blend};
 use crate::effects::Soft;
+use crate::envelope::{self, Envelope};
 use crate::made::Made;
 use crate::place::{self, Placed};
 use crate::query::Shown;
@@ -585,17 +586,23 @@ impl<'s> Painter<'s> {
             Some(parent) if parent != *art => own * place::up_to(self.stage, &parent, art),
             _ => own,
         };
-        let made = Made::of(view);
-        if let Some(Made::Blend(blend)) = &made {
-            let steps = self.blended(blend, art, &place, deep);
-            items.extend(steps.into_iter().flat_map(|step| step.items));
-        } else {
-            for object in inside.iter().rev() {
-                items.extend(self.object(object, place(object), deep));
+        match Made::of(view) {
+            Some(Made::Blend(blend)) => {
+                let steps = self.blended(&blend, art, &place, deep);
+                items.extend(steps.into_iter().flat_map(|step| step.items));
             }
-        }
-        if let Some(Made::Repeat(repeat)) = &made {
-            items = self.repeated(repeat, art, items, own);
+            Some(Made::Envelope(envelope)) => {
+                items = self.enveloped(&envelope, art, deep);
+                items.iter_mut().for_each(|item| place_item(item, own));
+            }
+            made => {
+                for object in inside.iter().rev() {
+                    items.extend(self.object(object, place(object), deep));
+                }
+                if let Some(Made::Repeat(repeat)) = &made {
+                    items = self.repeated(repeat, art, items, own);
+                }
+            }
         }
         let clips = |object: &&PrimPath| {
             let view = self.stage.prim(object);
@@ -689,6 +696,33 @@ impl<'s> Painter<'s> {
                 vec![DrawItem::Layer(cut)]
             }
         }
+    }
+
+    /// What is seen of the envelope `art`, in the coordinates of what is in it. Of another thing:
+    /// nothing.
+    pub fn envelope(&self, art: &PrimPath) -> Vec<DrawItem> {
+        match self.stage.prim(art).and_then(|view| Envelope::of(&view)) {
+            Some(envelope) => self.enveloped(&envelope, art, 0),
+            None => Vec::new(),
+        }
+    }
+
+    /// What is in the envelope `art`, bent; in its coordinates.
+    fn enveloped(&self, envelope: &Envelope, art: &PrimPath, deep: usize) -> Vec<DrawItem> {
+        let (shape, objects) = envelope::parts(self.stage, art);
+        let to = |object: &PrimPath| {
+            let parent = object.parent();
+            parent.map_or(Affine::IDENTITY, |p| place::up_to(self.stage, &p, art))
+        };
+        let objects = objects.iter().rev();
+        let items = objects.flat_map(|object| self.object(object, to(object), deep));
+        let items: Vec<DrawItem> = items.collect();
+        let shape = shape.map(|shape| {
+            let mut out = BezPath::new();
+            self.outlines(&shape, to(&shape), &mut out);
+            out
+        });
+        envelope::distorted(envelope, items, shape.as_ref())
     }
 
     /// The box around the outlines of what is in the group `art`, in its coordinates.
@@ -1269,32 +1303,34 @@ pub fn place_item(item: &mut DrawItem, by: Affine) {
     }
 }
 
+/// `items` with the areas their strokes cover instead of these.
+pub(crate) fn filled(items: &[DrawItem]) -> Vec<DrawItem> {
+    let one = |item: &DrawItem| match item {
+        DrawItem::Stroke(s) => {
+            let outline = s.outline.clone().unwrap_or_else(|| {
+                let path = s.path.iter();
+                bae_vector::kurbo::stroke(path, &s.style.to_kurbo(), &Default::default(), 0.01)
+            });
+            DrawItem::Fill(FillDraw {
+                path: outline,
+                transform: s.transform,
+                rule: FillRule::NonZero,
+                brush: s.brush.clone(),
+                opacity: s.opacity,
+            })
+        }
+        DrawItem::Layer(l) => {
+            let mut l = l.clone();
+            l.items = filled(&l.items);
+            DrawItem::Layer(l)
+        }
+        other => other.clone(),
+    };
+    items.iter().map(one).collect()
+}
+
 /// Where `items` are, with their strokes: to where these are, not how far they could be.
 pub fn bounds(items: &[DrawItem]) -> Option<Rect> {
-    fn filled(items: &[DrawItem]) -> Vec<DrawItem> {
-        let one = |item: &DrawItem| match item {
-            DrawItem::Stroke(s) => {
-                let outline = s.outline.clone().unwrap_or_else(|| {
-                    let path = s.path.iter();
-                    bae_vector::kurbo::stroke(path, &s.style.to_kurbo(), &Default::default(), 0.01)
-                });
-                DrawItem::Fill(FillDraw {
-                    path: outline,
-                    transform: s.transform,
-                    rule: FillRule::NonZero,
-                    brush: s.brush.clone(),
-                    opacity: s.opacity,
-                })
-            }
-            DrawItem::Layer(l) => {
-                let mut l = l.clone();
-                l.items = filled(&l.items);
-                DrawItem::Layer(l)
-            }
-            other => other.clone(),
-        };
-        items.iter().map(one).collect()
-    }
     let scene = VectorScene {
         items: filled(items),
     };

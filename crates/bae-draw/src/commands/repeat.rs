@@ -104,7 +104,7 @@ fn inside(stage: &Stage, art: &PrimPath) -> Result<Rect, CommandError> {
     all.ok_or_else(|| fail("nothing in it can be seen"))
 }
 
-fn token(value: impl Serialize) -> Value {
+pub(super) fn token(value: impl Serialize) -> Value {
     // (They are called as the attributes have them.)
     let name = serde_json::to_value(value).ok();
     let name = name.and_then(|v| v.as_str().map(str::to_owned));
@@ -390,6 +390,7 @@ pub fn expand_made(tx: &mut Transaction<'_>, art: &PrimPath) -> Result<(), Comma
     match made {
         Some(Made::Blend(_)) => super::blend::expand_blend(tx, art),
         Some(Made::Repeat(_)) => expand_repeat(tx, art),
+        Some(Made::Envelope(_)) => super::envelope::expand_envelope(tx, art),
         None => Ok(()),
     }
 }

@@ -3355,3 +3355,53 @@ fn a_repeat_shows_its_artwork_over_and_over() {
     let wrong = json!({"objects": [b], "kind": "radial", "instances": 101});
     assert!(me.tries("repeat.make", wrong).is_err());
 }
+
+/// Artwork is bent by a warp or into another object, is still what it was, and can become outlines.
+#[test]
+fn an_envelope_bends_what_is_in_it() {
+    let mut me = Person::new("me");
+    let (drawing, layer, [a, b, c]) = abc(&mut me);
+    let set = json!({"fill:kind": kind("color"), "fill:color": color(1.0)});
+    me.run("art.set_look", json!({"objects": [a, b, c], "set": set}));
+    let there = |me: &Person, art: &Json| -> Vec<[i64; 4]> {
+        let steps = blend_steps(me, &drawing, art).into_iter();
+        steps.map(|(is, _)| is).collect()
+    };
+    // As the effect of that name does it.
+    let warp = json!({"objects": [b], "style": "rise", "bend": 100, "prim": "bent"});
+    let made = me.run("envelope.make", warp);
+    let art = made["path"].clone();
+    let bent = there(&me, &art);
+    assert_eq!(bent.len(), 1);
+    assert_ne!(bent[0], [1800, 900, 2200, 1100]);
+    // What there is around it is that of what is seen.
+    let is = place::bounds(&me.stage, &p(&art), Affine::IDENTITY).unwrap();
+    let is = [is.x0, is.y0, is.x1, is.y1].map(|v| (v * 10.0).round() as i64);
+    assert_eq!(is, bent[0]);
+    me.run("envelope.set", json!({"objects": [art], "bend": 0}));
+    assert_eq!(there(&me, &art), [[1800, 900, 2200, 1100]]);
+    me.undo();
+    me.run("envelope.expand", json!({"objects": [art]}));
+    assert_eq!(there(&me, &art), bent);
+    assert_eq!(me.value(&art, "live:kind"), None);
+    me.undo();
+    me.run("envelope.release", json!({"objects": [art]}));
+    assert_eq!(me.names(&p(&layer)), "a b c");
+    let wrong = json!({"objects": [b], "bend": 101});
+    assert!(me.tries("envelope.make", wrong).is_err());
+
+    // Into the topmost: b is 40 × 20, a 20 × 20 about 100, 100.
+    let made = me.run(
+        "envelope.make",
+        json!({"objects": [a, b, c], "top": true, "prim": "into"}),
+    );
+    let art = made["path"].clone();
+    // (c, 20 × 60, is lower and to the right; all of it goes where a is.)
+    let into = there(&me, &art);
+    assert_eq!(into, [[1069, 900, 1100, 1100], [900, 967, 962, 1033]]);
+    me.run("envelope.release", json!({"objects": [art]}));
+    assert_eq!(me.names(&p(&layer)), "a b c");
+    assert_eq!(me.seen(&drawing)["c"], [29000, 7000, 31000, 13000]);
+    let alone = json!({"objects": [a], "top": true});
+    assert!(me.tries("envelope.make", alone).is_err());
+}

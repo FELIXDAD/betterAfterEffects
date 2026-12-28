@@ -14,6 +14,7 @@ mod cut;
 mod drawing;
 mod drawn;
 mod effect;
+mod envelope;
 mod expand;
 mod find;
 mod guides;
@@ -57,6 +58,7 @@ pub use builder::faces;
 pub use by_hand::{knifed, loose};
 pub use drawing::{ColorMode, DrawingOutput};
 pub use effect::NewEffect;
+pub use envelope::{WarpAxis, WarpOptions, WarpStyle};
 pub use look::NewItem;
 pub use order::{To, in_order};
 pub use paste::{Copied, copied};
@@ -141,6 +143,10 @@ pub fn register_commands(to: &mut CommandRegistry) -> Result<(), CommandError> {
     to.register(repeat::SetRepeat)?;
     to.register(repeat::ReleaseRepeat)?;
     to.register(repeat::ExpandRepeat)?;
+    to.register(envelope::MakeEnvelope)?;
+    to.register(envelope::SetEnvelope)?;
+    to.register(envelope::ReleaseEnvelope)?;
+    to.register(envelope::ExpandEnvelope)?;
     to.register(builder::BuildShape)?;
     // Covers in part: `ai:menu/sendToFront`, `ai:menu/sendForward`: the command only, no menu item
     // Covers in part: `ai:menu/sendBackward`, `ai:menu/sendToBack`: the command only, no menu item

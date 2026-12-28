@@ -200,6 +200,7 @@ pub(super) fn end(tx: &mut Transaction<'_>, art: &PrimPath) -> Result<(), Comman
         ["live:kind", "knockout"].contains(attr)
             || attr.starts_with("blend:")
             || attr.starts_with("repeat:")
+            || attr.starts_with("envelope:")
     };
     let view = tx.stage().require_prim(art)?;
     let own = view.attr_names().into_iter().filter(is_own);

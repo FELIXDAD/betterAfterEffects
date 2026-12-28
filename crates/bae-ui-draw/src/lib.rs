@@ -16,6 +16,7 @@ mod craft;
 mod documents;
 mod edits;
 mod effects;
+mod envelopes;
 mod export;
 mod find;
 mod gradient;

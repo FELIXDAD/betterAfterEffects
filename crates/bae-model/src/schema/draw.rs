@@ -270,8 +270,35 @@ pub(super) const ART_GROUP: PrimSchema = PrimSchema {
         choice("repeat:flip_row", "none", FLIPS),
         choice("repeat:flip_column", "none", FLIPS),
         float("repeat:axis", 90.0).doc("Degrees, of the mirror; 90: it stands."),
+        choice("envelope:kind", "none", &["none", "warp", "shape"]).doc(
+            "Of an envelope: how what is in it is bent, as a warp or into the outline of one of \
+             them. `none`: it is of an .ai file, and in it is only what it looks like.",
+        ),
+        choice("envelope:style", "arc", WARPS),
+        float("envelope:bend", 50.0).within(-100.0, 100.0).doc("Percent, as the two below."),
+        float("envelope:horizontal", 0.0).within(-100.0, 100.0),
+        float("envelope:vertical", 0.0).within(-100.0, 100.0),
+        choice("envelope:axis", "horizontal", &["horizontal", "vertical"]),
     ],
 };
+
+const WARPS: &[&str] = &[
+    "arc",
+    "arc_lower",
+    "arc_upper",
+    "arch",
+    "bulge",
+    "shell_lower",
+    "shell_upper",
+    "flag",
+    "wave",
+    "fish",
+    "rise",
+    "fisheye",
+    "inflate",
+    "squeeze",
+    "twist",
+];
 
 const FLIPS: &[&str] = &["none", "horizontal", "vertical"];
 
@@ -303,6 +330,7 @@ pub(super) const ART_PATH: PrimSchema = PrimSchema {
         float("shape:pie_end", 0.0),
         boolean("guide", false),
         boolean("spine", false).doc("The objects of the blend it is in lie on it."),
+        boolean("envelope", false).doc("What else is in the envelope it is in is bent into it."),
         choice(
             "combine",
             "add",

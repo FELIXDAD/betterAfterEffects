@@ -77,14 +77,14 @@ pub enum LostKind {
     /// It has no effect any more: only paths can be written with one. Or what it draws could not
     /// be made.
     Effect,
-    /// A blend or a repeat: all that is seen of it is there, as objects of their own.
+    /// A blend, a repeat or an envelope: all that is seen of it is there, as objects of their own.
     Made,
     /// Artboards, units, bleed or resolution are as they were.
     Document,
 }
 
-/// `drawing` in a copy of `stage` where the blends and repeats BAI makes are groups of all that is
-/// seen of them, and which these were. `None`: it has none.
+/// `drawing` in a copy of `stage` where the blends, repeats and envelopes BAI makes are groups of all
+/// that is seen of them, and which these were. `None`: it has none.
 pub(crate) fn without_made(stage: &Stage, drawing: &PrimPath) -> Option<(Stage, Vec<Lost>)> {
     let mut found = Vec::new();
     let mut open = vec![drawing.clone()];

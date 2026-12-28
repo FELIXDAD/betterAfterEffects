@@ -5,6 +5,11 @@ use bae_model::{PrimPath, PrimType, PrimView, Stage, Value};
 use bae_vector::content::GroupTransform;
 use bae_vector::kurbo::{Affine, BezPath, Point, Rect, Shape as _, Vec2};
 
+use crate::blend::outlined;
+use crate::letters::Installed;
+use crate::made::Made;
+use crate::repeat::Repeat;
+use crate::scene::{Painter, place_item};
 use crate::{query, shape};
 
 pub(crate) const POSITION: &str = "transform:position";
@@ -233,11 +238,37 @@ pub fn bounds_with(stage: &Stage, art: &PrimPath, by: Affine) -> Option<Rect> {
         return Some(by.transform_rect_bbox(size));
     }
     let within = query::artwork(stage, art);
-    let one = |inner: &PrimPath| match inner.parent() {
-        Some(parent) if parent != *art => bounds(stage, inner, by * up_to(stage, &parent, art)),
-        _ => bounds(stage, inner, by),
+    let all = |by: Affine| {
+        let one = |inner: &PrimPath| match inner.parent() {
+            Some(parent) if parent != *art => bounds(stage, inner, by * up_to(stage, &parent, art)),
+            _ => bounds(stage, inner, by),
+        };
+        within.iter().filter_map(one).reduce(|a, b| a.union(b))
     };
-    within.iter().filter_map(one).reduce(|a, b| a.union(b))
+    match Made::of(&view) {
+        Some(Made::Repeat(repeat)) => {
+            let inside = all(Affine::IDENTITY)?;
+            if let Some(area) = repeat.clip(inside) {
+                return Some(by.transform_rect_bbox(area));
+            }
+            let around = matches!(repeat, Repeat::Radial { .. });
+            let one = |to: Affine| match around {
+                true => all(by * to),
+                false => Some((by * to).transform_rect_bbox(inside)),
+            };
+            let places = repeat.places(inside).into_iter();
+            places.filter_map(one).reduce(|a, b| a.union(b))
+        }
+        Some(Made::Envelope(_)) => {
+            let drawing = query::drawing_of(stage, art)?;
+            let painter = Painter::new(stage, &drawing, &Installed);
+            let mut items = painter.envelope(art);
+            items.iter_mut().for_each(|item| place_item(item, by));
+            outlined(&items)
+        }
+        // (A blend goes no farther than its objects, and the line they lie on.)
+        Some(Made::Blend(_)) | None => all(by),
+    }
 }
 
 #[cfg(test)]

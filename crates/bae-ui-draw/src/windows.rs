@@ -198,6 +198,7 @@ impl DialogSide for Dialogs {
         crate::find::opens(cx, window, values);
         crate::blends::opens(cx, window, values);
         crate::repeats::opens(cx, window, values);
+        crate::envelopes::opens(cx, window, values);
         crate::tool_options::opens(cx, window, values);
     }
 
@@ -300,6 +301,9 @@ impl DialogSide for Dialogs {
         if window.id == crate::repeats::OPTIONS {
             return crate::repeats::runs(cx, values, &selection);
         }
+        if window.id == crate::envelopes::WARP {
+            return crate::envelopes::runs(cx, values, &selection);
+        }
         if let Some(mut does) = crate::tidy::runs(cx, command, &values) {
             if does.params.get("drawing").is_none() {
                 does.params["objects"] = json!(selection);
@@ -336,6 +340,7 @@ impl DialogSide for Dialogs {
         crate::tidy::ran(cx, does);
         crate::effects::ran(cx, does);
         crate::blends::ran(cx, does);
+        crate::envelopes::ran(cx, does);
         crate::find::ran(cx, does);
         if does.id == "art.create" {
             let state = state::of(cx.resources);

@@ -95,7 +95,7 @@ pub const TWIST: &str = "Adobe Twirl";
 pub const OFFSET_PATH: &str = "Adobe Offset Path";
 pub const TRANSFORM: &str = "Adobe Transform";
 pub const WARP: &str = "Adobe Deform";
-pub use warp::STYLES as WARPS;
+pub use warp::{STYLES as WARPS, Warp, bent, warped};
 pub const SHADOW: &str = "Adobe Drop Shadow";
 pub const OUTER_GLOW: &str = "Adobe Outer Glow";
 pub const INNER_GLOW: &str = "Adobe Inner Glow";
@@ -550,7 +550,7 @@ fn noise(i: usize) -> f64 {
 }
 
 /// Has every outline in `item` be another; `change` is asked in the coordinates of all of them.
-fn reshape(item: &mut DrawItem, change: &impl Fn(&BezPath) -> BezPath) {
+pub(crate) fn reshape(item: &mut DrawItem, change: &impl Fn(&BezPath) -> BezPath) {
     let within = |path: &BezPath, to: Affine| -> BezPath {
         let back = to.inverse();
         match back.is_finite() {

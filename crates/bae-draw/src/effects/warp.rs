@@ -206,10 +206,22 @@ pub fn warped(path: &BezPath, warp: &Warp, area: Rect) -> BezPath {
         return path.clone();
     }
     let patch = patch(warp, area);
+    bent(path, area, &|u, v| at(&patch, u, v))
+}
+
+/// Where a point is after it was bent, by how far across and down it was, 0 to 1; and which way it
+/// goes there across and down.
+pub type Bend<'b> = &'b dyn Fn(f64, f64) -> (Point, Vec2, Vec2);
+
+/// `path` of something that covers `area`, bent.
+pub fn bent(path: &BezPath, area: Rect, bend: Bend<'_>) -> BezPath {
+    if area.width() < 1e-9 || area.height() < 1e-9 {
+        return path.clone();
+    }
     let scale = Vec2::new(1.0 / area.width(), 1.0 / area.height());
     let to =
         Affine::scale_non_uniform(scale.x, scale.y) * Affine::translate(-area.origin().to_vec2());
-    let place = |p: Point| at(&patch, p.x, p.y).0;
+    let place = |p: Point| bend(p.x, p.y).0;
     let mut out = BezPath::new();
     let (mut last, mut first) = (Point::ZERO, Point::ZERO);
     for el in path.elements() {
@@ -221,7 +233,7 @@ pub fn warped(path: &BezPath, warp: &Warp, area: Rect) -> BezPath {
             }
             PathEl::ClosePath => {
                 if last != first {
-                    curve(&mut out, &patch, to * line(last, first), DEEP);
+                    curve(&mut out, bend, to * line(last, first), DEEP);
                 }
                 out.close_path();
                 last = first;
@@ -234,7 +246,7 @@ pub fn warped(path: &BezPath, warp: &Warp, area: Rect) -> BezPath {
             }
             PathEl::CurveTo(a, b, p) => (CubicBez::new(last, a, b, p), p),
         };
-        curve(&mut out, &patch, to * end.0, DEEP);
+        curve(&mut out, bend, to * end.0, DEEP);
         last = end.1;
     }
     out
@@ -244,10 +256,10 @@ fn line(a: Point, b: Point) -> CubicBez {
     CubicBez::new(a, a.lerp(b, 1.0 / 3.0), a.lerp(b, 2.0 / 3.0), b)
 }
 
-/// Adds what becomes of `c`, which is in the patch's own coordinates.
-fn curve(out: &mut BezPath, patch: &[[Point; 4]; 4], c: CubicBez, deep: usize) {
-    let end = |at_: Point, way: Vec2| {
-        let (p, across, down) = at(patch, at_.x, at_.y);
+/// Adds what becomes of `c`, which is 0 to 1 across and down.
+fn curve(out: &mut BezPath, bend: Bend<'_>, c: CubicBez, deep: usize) {
+    let end = |at: Point, way: Vec2| {
+        let (p, across, down) = bend(at.x, at.y);
         (p, across * way.x + down * way.y)
     };
     let (a, out_of) = end(c.p0, c.p1 - c.p0);
@@ -255,15 +267,15 @@ fn curve(out: &mut BezPath, patch: &[[Point; 4]; 4], c: CubicBez, deep: usize) {
     let new = CubicBez::new(a, a + out_of, b + into, b);
     let off = [0.25, 0.5, 0.75].map(|t| {
         let on = c.eval(t);
-        at(patch, on.x, on.y).0.distance(new.eval(t))
+        bend(on.x, on.y).0.distance(new.eval(t))
     });
     if deep == 0 || off.iter().all(|far| *far < NEAR) {
         out.curve_to(new.p1, new.p2, new.p3);
         return;
     }
     let (left, right) = c.subdivide();
-    curve(out, patch, left, deep - 1);
-    curve(out, patch, right, deep - 1);
+    curve(out, bend, left, deep - 1);
+    curve(out, bend, right, deep - 1);
 }
 
 #[cfg(test)]

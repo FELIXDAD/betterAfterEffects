@@ -756,6 +756,7 @@ fn what(view: &bae_model::PrimView<'_>) -> &'static str {
     tr(match live {
         Some("blend") => "<Blend>",
         Some("envelope") => "<Envelope>",
+        Some("repeat") => "<Repeat>",
         Some("live_paint") => "<Live Paint>",
         _ if is(&PrimType::ART_LAYER) => "<Layer>",
         _ if is(&PrimType::ART_GROUP) => "<Group>",
@@ -812,6 +813,7 @@ pub const ZH: &[(&str, &str)] = &[
     ("<Mesh>", "<网格>"),
     ("<Blend>", "<混合>"),
     ("<Envelope>", "<封套>"),
+    ("<Repeat>", "<重复>"),
     ("<Live Paint>", "<实时上色>"),
     ("<Rectangle>", "<矩形>"),
     ("<Ellipse>", "<椭圆>"),
