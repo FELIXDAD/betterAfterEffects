@@ -144,6 +144,7 @@ pub static PREMIERE: Habits = Habits {
         ("edit.export_frame", "Export Frame"),
         ("edit.proxies", "Create Proxies..."),
         ("edit.scene_edit", "Scene Edit Detection..."),
+        ("edit.track_mask", "Track selected mask forward"),
         ("edit.automate", "Automate to Sequence..."),
         ("edit.multicam", "Create Multi-Camera Source Sequence..."),
         ("edit.synchronize", "Synchronize..."),
@@ -880,6 +881,15 @@ pub static PREMIERE: Habits = Habits {
             "show_video_names",
             ("timeline.show", r#"{"what":"video_names"}"#),
         ),
+        (
+            "track_position",
+            ("edit.track_mask", r#"{"method":"position"}"#),
+        ),
+        (
+            "track_rotation",
+            ("edit.track_mask", r#"{"method":"rotation"}"#),
+        ),
+        ("track_scale", ("edit.track_mask", r#"{"method":"scale"}"#)),
         ("keys_time", ("edit.clip_line", r#"{"of":"speed"}"#)),
         ("keys_opacity", ("edit.clip_line", r#"{"of":"opacity"}"#)),
         ("show_waves", ("timeline.show", r#"{"what":"waves"}"#)),

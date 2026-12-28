@@ -174,6 +174,17 @@ pub(crate) const ZH: &[(&str, &str)] = &[
     ("Create ellipse mask", "创建椭圆形蒙版"),
     ("Create 4-point polygon mask", "创建 4 点多边形蒙版"),
     ("Free draw bezier", "自由绘制贝塞尔曲线"),
+    (
+        "Track selected mask backward 1 frame",
+        "向后跟踪所选蒙版 1 个帧",
+    ),
+    ("Track selected mask backward", "向后跟踪所选蒙版"),
+    ("Track selected mask forward", "向前跟踪所选蒙版"),
+    (
+        "Track selected mask forward 1 frame",
+        "向前跟踪所选蒙版 1 个帧",
+    ),
+    ("Tracking Method", "跟踪方法"),
     ("Nothing was copied.", "还没有复制东西。"),
     (
         "The selected clips have nothing it could go to.",

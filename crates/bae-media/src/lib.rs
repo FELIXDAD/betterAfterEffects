@@ -54,13 +54,14 @@ mod compact;
 pub mod component;
 pub mod conform;
 pub mod export;
+pub mod follow;
 mod frame;
 mod gpu;
 mod item_sound;
 mod library;
+pub mod lufs;
 #[cfg(windows)]
 pub mod media_foundation;
-pub mod lufs;
 pub mod memory;
 mod meta;
 pub mod mix;

@@ -157,7 +157,7 @@ pub(super) struct Masks {
 }
 
 /// The mask that is selected in Effect Controls.
-fn chosen(stage: &Stage, session: &EditSession) -> Option<PrimPath> {
+pub(crate) fn chosen(stage: &Stage, session: &EditSession) -> Option<PrimPath> {
     let is = |p: &&PrimPath| stage.prim(p).is_some_and(|v| v.is_a(&PrimType::MASK));
     session.effects.iter().rev().find(is).cloned()
 }

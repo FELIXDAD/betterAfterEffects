@@ -360,6 +360,8 @@ pub struct EditSession {
     fade: Option<PrimPath>,
     /// Effects that are selected in Effect Controls.
     pub(crate) effects: Vec<PrimPath>,
+    /// How a mask goes along with what is inside it.
+    pub(crate) mask_moves: bae_media::follow::Moves,
     /// A value that is dragged there, and is not in the project yet.
     pub(crate) scrub: Option<Scrub>,
     /// A line on a clip that is bent in the timeline, as it is then; and since when it is written.
@@ -456,6 +458,7 @@ impl Default for EditSession {
             gap: None,
             fade: None,
             effects: Vec::new(),
+            mask_moves: bae_media::follow::Moves::default(),
             scrub: None,
             bent: None,
             pair: None,

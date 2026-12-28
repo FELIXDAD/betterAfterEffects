@@ -33,7 +33,8 @@ mod queue;
 
 pub(crate) use exchange::{EDL_WINDOW, EXCHANGE, MARKERS_WINDOW, ZH as OTHERS_ZH, run as exchange};
 pub(crate) use jobs::{
-    EXTRACT, FRAME, PROXIES, PROXY_WINDOW, RENDER, RENDER_WINDOW, SHOTS, SHOTS_WINDOW, run as other,
+    EXTRACT, FRAME, MOVES, PROXIES, PROXY_WINDOW, RENDER, RENDER_WINDOW, SHOTS, SHOTS_WINDOW,
+    TRACK, run as other,
 };
 
 use preview::{Fit, Marked, Preview};
@@ -656,6 +657,10 @@ impl bae_ui::DialogHost for Exports {
         if end == Some(End::Stopped) {
             *running = None;
             return;
+        }
+        // (What is over at once does not flash.)
+        if end.is_none() && job.began.elapsed() < Duration::from_millis(250) {
+            return ctx.request_repaint_after(Duration::from_millis(50));
         }
         let shown = egui::Modal::new(egui::Id::new("bpr.export")).show(ctx, |ui| {
             ui.set_width(420.0);

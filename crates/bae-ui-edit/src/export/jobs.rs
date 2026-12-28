@@ -1,5 +1,6 @@
 //! What is made on another thread besides a whole film: one picture, small copies of films to
-//! work with (proxies), and where a film goes from one shot to the next.
+//! work with (proxies), where a film goes from one shot to the next, and where what is inside a
+//! mask goes.
 
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
@@ -8,7 +9,10 @@ use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 use bae_edit::query::{self, TrackKind};
 use bae_import::ImportDefaults;
 use bae_media::MediaLibrary;
-use bae_model::{AssetFile, FrameRate, PrimPath, PrimType, Stage, Time, TimeRange, UNDO_GROUP};
+use bae_media::follow::{self, Moves, Similar};
+use bae_model::{
+    AssetFile, BezierPath, FrameRate, PrimPath, PrimType, Stage, Time, TimeRange, UNDO_GROUP, Value,
+};
 use bae_render::AssetFiles;
 use bae_render::export::ExportFormat;
 use bae_ui::action::ids::NOTICE;
@@ -19,6 +23,7 @@ use serde_json::{Value as Json, json};
 use super::{
     Captions, End, Exports, Film, Fit, Of, Wish, Words, file_name, free_of, is_there, usual_folder,
 };
+use crate::monitor::masks;
 use crate::session::{Deck, SharedEdit};
 
 pub(crate) const FRAME: &str = "edit.export_frame";
@@ -26,6 +31,7 @@ pub(crate) const PROXIES: &str = "edit.proxies";
 pub(crate) const SHOTS: &str = "edit.scene_edit";
 pub(crate) const RENDER: &str = "edit.render_replace";
 pub(crate) const EXTRACT: &str = "edit.extract_audio";
+pub(crate) const TRACK: &str = "edit.track_mask";
 pub(crate) const PROXY_WINDOW: &str = "pr.create_proxies";
 pub(crate) const RENDER_WINDOW: &str = "pr.render_replace";
 pub(crate) const SHOTS_WINDOW: &str = "pr.scene_edit";
@@ -40,6 +46,7 @@ pub(crate) fn run(shared: &SharedEdit, cx: &mut PanelContext<'_>, id: &str, para
         SHOTS => shots(&exports, shared, cx, params),
         RENDER => render(&exports, shared, cx, params),
         EXTRACT => extract(&exports, shared, cx),
+        TRACK => track(&exports, shared, cx, params),
         _ => match params["what"].as_str().unwrap_or("create") {
             "create" => proxies(&exports, shared, cx, params),
             "attach" => attach(shared, cx),
@@ -629,9 +636,208 @@ fn found(
     Ok(cuts.map(|all| all.into_iter().map(|i| rate.frame_to_time(i)).collect()))
 }
 
+/// How masks may move, as the menu of Effect Controls calls it.
+pub(crate) const MOVES: [(&str, Moves); 3] = [
+    ("position", Moves::Position),
+    ("rotation", Moves::PositionRotation),
+    ("scale", Moves::PositionScaleRotation),
+];
+
+/// A mask that stays on what is inside it, from the playhead to the end of its clip or to where
+/// it begins (`back`), or for one frame (`one`): a keyframe of its path for each.
+fn track(exports: &Exports, shared: &SharedEdit, cx: &mut PanelContext<'_>, params: &Json) {
+    let mut session = shared.lock();
+    if let Some(method) = params["method"].as_str() {
+        let own = MOVES.iter().find(|(name, _)| *name == method);
+        session.mask_moves = own.map_or_else(Moves::default, |(_, moves)| *moves);
+        return;
+    }
+    // (That is what the end of it asks for.)
+    if let Some(to) = params["went"].as_i64() {
+        return session.go_to(Time(to));
+    }
+    session.sync(cx.stage);
+    let (back, one) = (params["back"] == json!(true), params["one"] == json!(true));
+    let own = params["mask"].as_str().and_then(|p| PrimPath::new(p).ok());
+    let Some(mask) = own.or_else(|| masks::chosen(cx.stage, &session)) else {
+        return cx.notice("No mask is selected.");
+    };
+    let (now, moves) = (session.playhead(), session.mask_moves);
+    let t = session.timeline().cloned();
+    drop(session);
+    let found = t.and_then(|t| {
+        let mut clips = t.clips().map(|(_, c)| c);
+        let clip = clips.find(|c| c.path.is_ancestor_of(&mask))?.clone();
+        let source = clip.source.as_ref().filter(|_| clip.hold.is_none())?;
+        let view = cx.stage.prim(&query::whole(cx.stage, source))?;
+        let file = AssetFile::from_prim(&view)?;
+        let size = query::size(cx.stage, source)?.0;
+        Some((t.sequence.frame_rate, clip, file, size))
+    });
+    let Some((rate, clip, file, size)) = found else {
+        return cx.notice("Only a mask on a film can be tracked.");
+    };
+    let place = clip.place;
+    if now < place.start() || now >= place.end() {
+        return cx.notice("The playhead is not on the clip.");
+    }
+    let here = rate.time_to_frame(now);
+    let mut frames: Vec<i64> = match back {
+        true => (rate.time_to_frame(place.start())..=here).rev().collect(),
+        false => (here..=rate.time_to_frame(place.end() - Time(1))).collect(),
+    };
+    frames.truncate(if one { 2 } else { usize::MAX });
+    let times = frames.iter().map(|i| rate.frame_to_time(*i));
+    let times: Vec<Time> = times.filter(|t| *t >= place.start()).collect();
+    let path = bae_anim::Evaluator::new()
+        .evaluate_attribute(cx.stage, &mask, "path", place.clip_time(now))
+        .ok();
+    let Some(Value::Bezier(path)) = path.filter(|_| times.len() > 1) else {
+        return;
+    };
+    let Some(actions) = cx.resources.get::<Actions>().cloned() else {
+        return;
+    };
+    let project = cx.resources.get::<bae_ui::files::ProjectFile>();
+    let project = project.and_then(|p| p.get());
+    let (path, count) = ((*path).clone(), times.len());
+    let work = move |stop: &Arc<AtomicBool>, done: &AtomicUsize| {
+        let assets = AssetFiles::open(project.as_deref());
+        let file = {
+            let there = assets.resolve_file(&file).ok().flatten();
+            there.unwrap_or_else(|| PathBuf::from(&file.original))
+        };
+        let goes_on = |n: usize| {
+            done.store(n, Ordering::Relaxed);
+            !stop.load(Ordering::Acquire)
+        };
+        let shown: Vec<(Time, Time)> = times.iter().map(|t| (*t, clip.source_at(*t))).collect();
+        let moved = match followed(&file, &shown, (&path, size), moves, goes_on) {
+            Ok(moved) => moved,
+            Err(why) => return End::Failed(why),
+        };
+        let last = moved.last().map_or(times[0], |(t, _)| *t);
+        let edits = moved.iter().map(|(t, by)| {
+            let path = Value::Bezier(carried(&path, by).into());
+            json!({"path": mask, "attr": "path", "time": place.clip_time(*t), "value": path})
+        });
+        let edits: Vec<Json> = edits.collect();
+        if edits.len() > 1 {
+            let params = json!({"auto_key": true, "edits": edits});
+            actions.send(Invocation::with_params("attr.set_many", params));
+            actions.send(Invocation::with_params(TRACK, json!({ "went": last })));
+        }
+        if last != times[count - 1] && !stop.load(Ordering::Acquire) {
+            let said = json!({"text": tr("The mask could not be tracked any further.")});
+            actions.send(Invocation::with_params(NOTICE, said));
+        }
+        // (The window has nothing more to say.)
+        End::Stopped
+    };
+    let words = Words {
+        going: "Tracking the mask",
+        over: "Tracking the mask",
+    };
+    exports.work(cx, words, PathBuf::new(), count, work);
+}
+
+/// How a mask of a film goes along with what is inside it, for each of these times of the
+/// sequence (with the film's own); in the mask's own coordinates, those of a picture of `size`.
+fn followed(
+    file: &Path,
+    shown: &[(Time, Time)],
+    (path, size): (&BezierPath, [u32; 2]),
+    moves: Moves,
+    goes_on: impl FnMut(usize) -> bool,
+) -> Result<Vec<(Time, Similar)>, String> {
+    let options = bae_media::OpenOptions::default();
+    let source = bae_import::formats().open(file, &options);
+    let mut source = source.map_err(|e| e.to_string())?;
+    let video = source.info().video.as_ref();
+    let video = video.ok_or_else(|| tr("Only a mask on a film can be tracked.").to_owned())?;
+    let last = video.frame_count.map_or(i64::MAX, |n| n as i64) - 1;
+    // (Its pixels may be more or fewer than the project knows of.)
+    let large = f64::from(video.width) / f64::from(size[0].max(1));
+    // Where a film is slow one of its pictures is there for more than one of the sequence.
+    let mut each: Vec<(i64, Vec<Time>)> = Vec::new();
+    for (t, own) in shown {
+        let i = source.frame_at(*own).clamp(0, last.max(0));
+        match each.last_mut() {
+            Some((same, all)) if *same == i => all.push(*t),
+            _ => each.push((i, vec![*t])),
+        }
+    }
+    let outline: Vec<_> = outline(path).iter().map(|p| p.map(|n| n * large)).collect();
+    let frames = each.iter().map(|(i, _)| *i);
+    let moved = follow::follow(&mut *source, frames, &outline, moves, goes_on);
+    let moved = moved.map_err(|e| e.to_string())?;
+    let moved = moved.into_iter().map(|m| Similar {
+        by: m.by.map(|n| n / large),
+        ..m
+    });
+    let all = each.iter().zip(std::iter::once(Similar::NONE).chain(moved));
+    Ok(all
+        .flat_map(|((_, times), m)| times.iter().map(move |t| (*t, m)))
+        .collect())
+}
+
+/// Points along a path, close enough to tell what is inside.
+fn outline(path: &BezierPath) -> Vec<[f64; 2]> {
+    let n = path.vertices.len();
+    let mut all = Vec::with_capacity(n * 8);
+    for i in 0..n {
+        let (a, d) = (path.vertices[i], path.vertices[(i + 1) % n]);
+        let (out, to) = (path.out_tangents[i], path.in_tangents[(i + 1) % n]);
+        for step in 0..8 {
+            let s = f64::from(step) / 8.0;
+            let r = 1.0 - s;
+            all.push([0, 1].map(|k| {
+                let (b, c) = (a[k] + out[k], d[k] + to[k]);
+                r * r * r * a[k] + 3.0 * r * r * s * b + 3.0 * r * s * s * c + s * s * s * d[k]
+            }));
+        }
+    }
+    all
+}
+
+/// The path when what is inside it moved so.
+fn carried(path: &BezierPath, by: &Similar) -> BezierPath {
+    let turned = |all: &[[f64; 2]]| all.iter().map(|p| by.turn(*p)).collect();
+    BezierPath {
+        vertices: path.vertices.iter().map(|p| by.point(*p)).collect(),
+        in_tangents: turned(&path.in_tangents),
+        out_tangents: turned(&path.out_tangents),
+        ..path.clone()
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_mask_goes_along() {
+        let path = masks::usual(true, [1200.0, 600.0]);
+        let round = outline(&path);
+        // (Round: every point is as far from the middle.)
+        let far = |p: &[f64; 2]| (p[0] - 600.0).hypot(p[1] - 300.0);
+        assert_eq!(round.len(), 32);
+        assert!(round.iter().all(|p| (far(p) - 100.0).abs() < 0.1));
+        // A quarter turn about the corner, twice as large, and moved.
+        let by = Similar {
+            a: 0.0,
+            b: 2.0,
+            by: [5.0, 0.0],
+        };
+        let new = carried(&path, &by);
+        for (old, new) in path.vertices.iter().zip(&new.vertices) {
+            assert_eq!(*new, [5.0 - 2.0 * old[1], 2.0 * old[0]]);
+        }
+        for (old, new) in path.out_tangents.iter().zip(&new.out_tangents) {
+            assert_eq!(*new, [-2.0 * old[1], 2.0 * old[0]]);
+        }
+        assert!(new.closed);
+    }
 
     #[test]
     fn where_proxies_go() {

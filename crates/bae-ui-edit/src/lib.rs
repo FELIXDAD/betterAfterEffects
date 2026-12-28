@@ -184,7 +184,7 @@ impl AppModule for EditUiModule {
                 }),
                 // Covers in part: `pr:PR-FX-003`: only one clip at a time
                 // Covers in part: `pr:PR-FX-005`: not tried beside Premiere yet
-                // Covers in part: `pr:PR-FX-006`: one mask for an effect, no tracking, not on graphics
+                // Covers in part: `pr:PR-FX-006`: one mask for an effect, not on graphics; tracking sees the film without its effects, no perspective
                 // Covers in part: `pr:PR-FX-007`, `pr:PR-FX-010`: their masks are not copied with them
                 // Covers in part: `pr:PR-FX-009`: one at a time, not those a clip always has
                 // Covers in part: `pr:PR-KF-001`, `pr:PR-KF-002`, `pr:PR-KF-006`: no graphs, not made longer and shorter together

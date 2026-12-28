@@ -30,6 +30,7 @@ use serde_json::json;
 
 use crate::actions;
 use crate::effects::{Lists, put_effect, put_preset};
+use crate::export::{MOVES, TRACK};
 use crate::monitor::masks;
 use crate::session::{EditSession, SharedEdit, Tool};
 use crate::timecode;
@@ -55,8 +56,9 @@ const SPEED: &str = "speed";
 /// Of what is fixed: the numbers of its parameters are of all of it together.
 const HEIGHT: u32 = 2;
 const WIDTH: u32 = 3;
-/// The controls of a mask, and two of its parameters.
+/// The controls of a mask, and three of its parameters.
 const MASK: &str = "mask";
+const MASK_PATH: u32 = 71;
 const MASK_FEATHER: u32 = 72;
 const MASK_INVERTED: u32 = 75;
 
@@ -646,10 +648,14 @@ impl ControlsSide for Side<'_> {
     fn own_value(
         &mut self,
         ui: &mut Ui,
-        _: &mut PanelContext<'_>,
+        cx: &mut PanelContext<'_>,
         row: OwnRow<'_>,
         value: Option<&Value>,
     ) -> Option<Edit> {
+        if row.def.match_name == MASK && row.param.id == MASK_PATH {
+            self.tracking(ui, cx, &row.of.prim);
+            return Some(Edit::None);
+        }
         // A mask's feather is the same both ways.
         if let (MASK_FEATHER, "feather", Some(Value::Vec2([both, _]))) = (
             row.param.id,
@@ -704,6 +710,58 @@ impl ControlsSide for Side<'_> {
 }
 
 impl Side<'_> {
+    /// What makes a mask go along with what is inside it: both ways, by one frame or as far as
+    /// the clip goes, and how it may move.
+    fn tracking(&mut self, ui: &mut Ui, cx: &mut PanelContext<'_>, mask: &PrimPath) {
+        use bae_ui::Icon;
+        let button = |ui: &mut Ui, icon: Icon, title: &'static str| {
+            let r = bae_ui::icons::button(ui, icon, 16.0, false);
+            r.widget_info(|| egui::WidgetInfo::labeled(egui::WidgetType::Button, true, tr(title)));
+            r.on_hover_text(tr(title))
+        };
+        ui.spacing_mut().item_spacing.x = 2.0;
+        for (icon, title, back, one) in [
+            (
+                Icon::PrevFrame,
+                "Track selected mask backward 1 frame",
+                true,
+                true,
+            ),
+            (
+                Icon::PlayBackward,
+                "Track selected mask backward",
+                true,
+                false,
+            ),
+            (Icon::Play, "Track selected mask forward", false, false),
+            (
+                Icon::NextFrame,
+                "Track selected mask forward 1 frame",
+                false,
+                true,
+            ),
+        ] {
+            if button(ui, icon, title).clicked() {
+                let params = json!({"mask": mask, "back": back, "one": one});
+                cx.invoke_with(TRACK, params);
+            }
+        }
+        let method = button(ui, Icon::Settings, "Tracking Method");
+        let now = self.session.mask_moves;
+        let state = |_: &str, what: &serde_json::Value| State {
+            on: MOVES
+                .iter()
+                .any(|(name, moves)| what["method"] == *name && *moves == now),
+            ..State::default()
+        };
+        let habits = self.session.habits;
+        let done = egui::Popup::menu(&method)
+            .show(|ui| windows::menu(ui, cx, (habits, "mask_tracking"), &state));
+        if let Some(done) = done.and_then(|r| r.inner) {
+            cx.invoke_with(&done.id, done.params);
+        }
+    }
+
     /// Where a picture is that nobody moved.
     fn middle(&self, attr: &str) -> Option<Value> {
         let size = self.timeline.sequence.size;
@@ -728,7 +786,13 @@ fn of_mask(name: &str) -> Arc<EffectDef> {
         MASK,
         name,
         vec![
-            param(71, "Mask Path", "path", ParamKind::ArbitraryData, None),
+            param(
+                MASK_PATH,
+                "Mask Path",
+                "path",
+                ParamKind::ArbitraryData,
+                None,
+            ),
             param(
                 MASK_FEATHER,
                 "Mask Feather",

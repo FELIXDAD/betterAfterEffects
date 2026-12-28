@@ -376,6 +376,20 @@ pub(crate) const ZH: &[(&str, &str)] = &[
     ("Choose Location...", "选择位置..."),
     ("Looking for cuts", "正在查找剪切点"),
     ("Shots", "镜头"),
+    ("Tracking the mask", "正在跟踪蒙版"),
+    ("No mask is selected.", "没有选中蒙版。"),
+    (
+        "Only a mask on a film can be tracked.",
+        "只能跟踪影片上的蒙版。",
+    ),
+    (
+        "The playhead is not on the clip.",
+        "播放指示器不在这个剪辑上。",
+    ),
+    (
+        "The mask could not be tracked any further.",
+        "再往后找不到蒙版里的内容了，跟踪停在这里。",
+    ),
     ("{} cuts were found.", "找到 {} 个剪切点。"),
     ("There is no footage in the project.", "工程里没有素材。"),
     ("There are no markers in the sequence.", "序列里没有标记。"),
