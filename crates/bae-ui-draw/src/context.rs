@@ -61,7 +61,7 @@ impl Can {
         Can {
             ungroup: group(false),
             unmask: group(true),
-            paste: !state.clipboard.is_empty(),
+            paste: crate::clip::can_paste(state),
             again: crate::edits::can_again(state),
             compound: selection.iter().any(compound),
         }

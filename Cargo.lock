@@ -1464,6 +1464,7 @@ dependencies = [
  "bae-render",
  "bae-text",
  "bae-ui",
+ "bae-ui-artwork",
  "bae-ui-panels",
  "bae-vector",
  "egui",

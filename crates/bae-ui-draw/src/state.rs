@@ -161,6 +161,8 @@ pub struct DrawState {
     /// What of each is seen.
     pub looks: HashMap<PrimPath, Look>,
     pub clipboard: crate::clip::Clipboard,
+    /// What other programs copied, and which copy is the last one: only in the program's window.
+    pub outside: bae_ui_artwork::Clipboard,
     /// Where the pointer is over the drawing.
     pub pointer: Option<Point>,
     /// Where new artwork goes.
@@ -260,6 +262,7 @@ impl Default for DrawState {
             tabs: Vec::new(),
             looks: HashMap::new(),
             clipboard: Default::default(),
+            outside: Default::default(),
             pointer: None,
             layer: None,
             isolated: Vec::new(),

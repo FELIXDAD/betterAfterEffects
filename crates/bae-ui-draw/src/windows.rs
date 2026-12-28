@@ -543,7 +543,7 @@ pub fn register(app: &mut AppBuilder) {
         let pastes = crate::clip::ACTIONS.contains(&item.action.as_str());
         if pastes && !copies {
             let state = |cx: &bae_ui::menu::MenuContext<'_>| state::of(cx.resources);
-            return item.and_when(move |cx| !state(cx).lock().clipboard.is_empty());
+            return item.and_when(move |cx| crate::clip::can_paste(&state(cx).lock()));
         }
         match needs || copies {
             true => item.and_when(|cx| crate::objects::has_selection(cx.stage, cx.resources)),

@@ -242,8 +242,10 @@ impl ActionHandler for Views {
             .chain([
                 canvas::REOPEN,
                 find::NEXT,
+                open::LOADED,
                 open::OPEN,
                 open::PLACE,
+                open::PUT,
                 save::SAVE,
                 tools::CHOOSE,
                 tool_options::RUN,
@@ -261,6 +263,10 @@ impl ActionHandler for Views {
             open::act(cx.resources, &action.params);
         } else if action.id == open::PLACE {
             open::place(cx.resources);
+        } else if action.id == open::LOADED {
+            open::has_loaded(cx.resources, &action.params);
+        } else if action.id == open::PUT {
+            open::put(cx, &action.params);
         } else if action.id == canvas::REOPEN {
             state::of(cx.resources).lock().reopen(cx.stage);
         } else if action.id == save::SAVE {

@@ -1,17 +1,19 @@
 //! Artwork that comes into a drawing from elsewhere: File ▸ Place of a file with objects in it
-//! (.ai, PDF, SVG), and Edit ▸ Paste of what another program copied.
+//! (.ai, PDF, SVG), and Edit ▸ Paste of what another program copied; and Copy for those.
 
 use std::path::{Path, PathBuf};
 
+use bae_draw::scene::Sources;
 use bae_draw::{NewArt, NewKind, build, place, query};
-use bae_model::{Command, CommandError, PrimPath, Transaction, Value};
+use bae_model::{AuthorId, Command, CommandError, PrimPath, Stage, Transaction, Value};
 use bae_vector::kurbo::{Affine, Point, Rect, Shape as _, Vec2};
 use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
 
 use crate::command::{asset, read_before};
 use crate::doc_art::PIXELS;
-use crate::native::drawing::outline_of;
+use crate::error::Error;
+use crate::native::drawing::{OpenedDrawing, outline_of};
 
 pub struct PlaceArtwork;
 
@@ -128,6 +130,64 @@ impl Command for PlaceArtwork {
     }
 }
 
+/// What another program copied, as a drawing: by Illustrator's own data where there are any, else by
+/// the PDF, which is asked for then, and the text in it.
+pub fn copied_drawing(
+    native: Option<&[u8]>,
+    pdf: impl FnOnce() -> Option<(Vec<u8>, Option<String>)>,
+) -> Result<OpenedDrawing, String> {
+    if let Some(native) = native {
+        let own = crate::native::unpack(native);
+        let own = own.and_then(|data| crate::native::drawing::open(data).ok());
+        if let Some(own) = own.filter(|o| !o.layers.is_empty()) {
+            return Ok(own);
+        }
+        if let Ok(copied) = crate::read_native(native) {
+            return Ok(crate::drawing_of(&copied.doc));
+        }
+    }
+    let (pdf, text) = pdf().ok_or("there is no artwork to paste")?;
+    let copied = crate::read_clipboard(&pdf, native, text.as_deref());
+    let copied = copied.map_err(|e| e.to_string())?;
+    Ok(crate::drawing_of(&copied.doc))
+}
+
+/// `objects` of a drawing for other programs, as Illustrator copies: its own data, and a PDF.
+/// `sources`: letters and pictures for that.
+pub fn copy_of(
+    stage: &Stage,
+    drawing: &PrimPath,
+    objects: &[PrimPath],
+    sources: &dyn Sources,
+) -> Result<[Vec<u8>; 2], Error> {
+    let mut others = Vec::new();
+    let mut open = query::roots(stage, drawing);
+    while let Some(within) = open.pop() {
+        for path in query::artwork(stage, &within) {
+            if objects.contains(&path) {
+                continue;
+            }
+            if objects.iter().any(|o| path.is_ancestor_of(o)) {
+                open.push(path);
+            } else {
+                others.push(path);
+            }
+        }
+    }
+    let mut alone = stage.reading_copy();
+    let author = AuthorId::new("user:file").map_err(|e| Error::Unsupported(e.to_string()))?;
+    let without = |tx: &mut Transaction<'_>| -> Result<(), CommandError> {
+        others.iter().try_for_each(|path| build::delete(tx, path))
+    };
+    alone
+        .preview(&author, &|_| true, without)
+        .map_err(|e| Error::Unsupported(e.to_string()))?;
+    let pages = crate::export::Pages::Objects(objects.to_vec());
+    let doc = crate::export::document(&alone, drawing, sources, &pages);
+    let own = crate::save_drawing(&alone, drawing, sources, None)?;
+    Ok([own.data, crate::write_plain_pdf(&doc)])
+}
+
 fn point(of: [f64; 2]) -> Point {
     Point::new(of[0], of[1])
 }
@@ -208,7 +268,11 @@ fn keep_on(objects: &mut Vec<NewArt>, page: Rect, beyond: &mut bool) {
                     keep_on(objects, page, beyond);
                     return !objects.is_empty();
                 }
-                _ => *beyond = true,
+                // (Where they begin is all that is known of texts and pictures here.)
+                NewKind::Text { at, .. }
+                | NewKind::Image { at, .. }
+                | NewKind::Instance { at, .. } => *beyond |= !page.contains(point(*at)),
+                _ => {}
             },
         }
         true

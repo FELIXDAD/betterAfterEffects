@@ -210,6 +210,15 @@ impl Clipboard {
         })
     }
 
+    /// The text that another program copied last, if it copied no artwork.
+    pub fn last_text(&self) -> Option<String> {
+        let source = self.source.as_ref()?;
+        let (now, artwork) = source.glance();
+        (!artwork && now.is_some() && now != self.ahead.own())
+            .then(|| source.text())
+            .flatten()
+    }
+
     /// To put on the system clipboard what was copied here just now.
     pub fn to_offer(&self) -> Option<Offer> {
         Some(Offer {
@@ -256,6 +265,20 @@ impl Copy {
     /// Reads it, on any thread but the window's: the program makes it now.
     pub fn read(&self, job: &Job) -> Result<Copied, String> {
         read_after(job, &*self.source, Some(&self.ahead))
+    }
+
+    /// Illustrator's own data as they are there, for who makes something else of them. Not on the
+    /// window's thread, as [`Self::pdf`].
+    pub fn native(&self) -> Option<Vec<u8>> {
+        let ahead = self.ahead.take(&*self.source).map(|(data, _)| data);
+        let native = ahead.or_else(|| self.source.native());
+        self.ahead.was_read(self.source.sequence());
+        native
+    }
+
+    /// The PDF, and the text in it.
+    pub fn pdf(&self) -> Option<(Vec<u8>, Option<String>)> {
+        Some((self.source.pdf()?, self.source.text()))
     }
 }
 

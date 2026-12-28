@@ -1,15 +1,21 @@
 //! Edit ▸ Cut, Copy and the ways to paste: what is copied stays in the program, for all documents of
-//! the project.
-// Covers in part: `ai:menu/cut`, `ai:menu/copy`: not for other programs, whole paths where only some anchors are selected
+//! the project, and is on the system's clipboard as Illustrator has it, for that and for BAE. What
+//! another program copied last is pasted instead: artwork, an SVG, a text.
+// Covers in part: `ai:menu/cut`, `ai:menu/copy`: whole paths where only some anchors are selected
 
+use std::path::Path;
 use std::sync::Arc;
 
 use bae_draw::commands::{Copied, copied, new_name};
 use bae_model::PrimPath;
-use bae_ui::PanelContext;
+use bae_ui::files::ProjectFile;
+use bae_ui::{Invocation, PanelContext};
 use bae_vector::kurbo::Rect;
 use serde_json::json;
 
+use crate::canvas::sources::CanvasSources;
+use crate::i18n::tr;
+use crate::open::{self, aside};
 use crate::state::{self, DrawState};
 
 pub const CUT: &str = "edit.cut";
@@ -38,6 +44,12 @@ impl Clipboard {
     }
 }
 
+/// Whether something was copied, here or elsewhere: what the latter is, is asked when it is pasted.
+pub fn can_paste(state: &DrawState) -> bool {
+    let (_, now, own) = state.outside.state();
+    !state.clipboard.is_empty() || now.is_some() && now != own
+}
+
 /// `false`: it is none of [`ACTIONS`].
 pub fn act(id: &str, cx: &mut PanelContext<'_>) -> bool {
     if !ACTIONS.contains(&id) {
@@ -56,6 +68,8 @@ pub fn act(id: &str, cx: &mut PanelContext<'_>) -> bool {
                 art: art.into(),
                 area,
             };
+            state.outside.copied_here();
+            offer(cx, &mut state, &selection);
             if id == CUT {
                 state.select(Vec::new());
                 cx.invoke_with("art.delete", json!({"objects": selection}));
@@ -70,6 +84,9 @@ fn paste(id: &str, cx: &mut PanelContext<'_>, state: &mut DrawState, selection: 
     let Some(drawing) = state.drawing(cx.stage) else {
         return;
     };
+    if from_outside(cx, state, &drawing) {
+        return;
+    }
     let Clipboard { art, area } = state.clipboard.clone();
     let Some(layer) = state.layer(cx.stage).filter(|_| !art.is_empty()) else {
         return;
@@ -117,6 +134,88 @@ fn paste(id: &str, cx: &mut PanelContext<'_>, state: &mut DrawState, selection: 
     state.select_after(cx.stage, names);
     cx.invoke_with("art.paste", params);
 }
+
+/// Puts what was just copied on the system's clipboard, for other programs, as soon as it is made.
+fn offer(cx: &PanelContext<'_>, state: &mut DrawState, objects: &[PrimPath]) {
+    let (Some(offer), Some(drawing)) = (state.outside.to_offer(), state.drawing(cx.stage)) else {
+        return;
+    };
+    let stage = cx.stage.reading_copy();
+    let project = cx.resources.get::<ProjectFile>().cloned();
+    let objects = objects.to_vec();
+    aside(cx.resources, "copy artwork", move |_| {
+        if offer.is_over() {
+            return Ok(());
+        }
+        let sources = CanvasSources::new(project.unwrap_or_default());
+        match bae_interop_ai::copy_of(&stage, &drawing, &objects, &sources) {
+            Ok(data) => {
+                let there = offer.put(data);
+                tracing::info!(
+                    "copied {} objects for other programs: {there}",
+                    objects.len()
+                );
+            }
+            Err(why) => tracing::warn!("nothing for other programs on the clipboard: {why}"),
+        }
+        Ok(())
+    });
+}
+
+/// Pastes what another program copied, if that was the last copy: into the middle of what is seen.
+fn from_outside(cx: &mut PanelContext<'_>, state: &mut DrawState, drawing: &PrimPath) -> bool {
+    let look = state.looks.get(drawing).map(|l| l.middle);
+    let middle = look.or_else(|| {
+        let board = state.board(cx.stage)?;
+        let info = bae_draw::query::artboard_info(cx.stage, &board)?;
+        Some([0, 1].map(|i| info.origin[i] + info.size[i] / 2.0))
+    });
+    let middle = middle.unwrap_or_default();
+    let project = cx.resources.get::<ProjectFile>().and_then(ProjectFile::get);
+    let done = Invocation::with_params(open::PUT, json!({ "middle": middle }));
+    let folder = open::folder(project.as_deref(), Path::new("Pasted"));
+    if let Some(copy) = state.outside.last() {
+        aside(cx.resources, "paste artwork", move |actions| {
+            let native = copy.native();
+            let read = bae_interop_ai::copied_drawing(native.as_deref(), || copy.pdf());
+            let read = read.map_err(|why| tr(NOT_READ).replace("{why}", &why))?;
+            open::give(actions, read, &folder, done);
+            Ok(())
+        });
+        return true;
+    }
+    let Some(text) = state.outside.last_text() else {
+        return false;
+    };
+    if bae_interop_ai::sniff(text.as_bytes()) == bae_interop_ai::FileKind::Svg {
+        aside(cx.resources, "paste artwork", move |actions| {
+            let read = bae_interop_ai::read_bytes("SVG", text.as_bytes());
+            let doc = read.map_err(|why| tr(NOT_READ).replace("{why}", &why.to_string()))?;
+            open::give(actions, bae_interop_ai::drawing_of(&doc), &folder, done);
+            Ok(())
+        });
+        return true;
+    }
+    let Some(layer) = state.layer(cx.stage) else {
+        return true;
+    };
+    let mut source = crate::canvas::letters::first_style();
+    source.text = text.replace("\r\n", "\r").replace('\n', "\r");
+    let name = new_name("art");
+    let new = json!({
+        "within": layer,
+        "in_drawing": true,
+        "prims": [name],
+        "objects": [{ "kind": "text", "at": middle, "source": source }],
+    });
+    state.select_after(cx.stage, vec![name]);
+    cx.invoke_with("art.create", new);
+    true
+}
+
+const NOT_READ: &str = "What was copied could not be pasted: {why}";
+
+pub const ZH: &[(&str, &str)] = &[(NOT_READ, "复制的内容粘贴不进来：{why}")];
 
 /// Onto each artboard, where it was on the one in use.
 fn on_all(
@@ -246,5 +345,53 @@ mod tests {
         assert_eq!(all, wanted);
         desk.undo();
         assert_eq!(names(&desk), "A B A B C", "one step");
+    }
+
+    /// What another program copied.
+    struct Elsewhere(&'static str);
+
+    impl bae_ui_artwork::Source for Elsewhere {
+        fn sequence(&self) -> Option<u64> {
+            Some(7)
+        }
+        fn glance(&self) -> (Option<u64>, bool) {
+            (Some(7), false)
+        }
+        fn native(&self) -> Option<Vec<u8>> {
+            None
+        }
+        fn pdf(&self) -> Option<Vec<u8>> {
+            None
+        }
+        fn text(&self) -> Option<String> {
+            Some(self.0.to_owned())
+        }
+    }
+
+    #[test]
+    fn a_text_from_another_program_is_a_text() {
+        let mut desk = Desk::new(vec![rectangle([100.0, 100.0, 40.0, 40.0], &[])]);
+        assert!(!can_paste(&desk.state.lock()));
+        desk.state.lock().outside.source = Some(Arc::new(Elsewhere("One\r\nTwo")));
+        assert!(can_paste(&desk.state.lock()));
+        desk.go(|cx| assert!(super::act(PASTE, cx)));
+        let new = desk.state.lock().selection(&desk.stage);
+        let text = desk.stage.prim(&new[0]).unwrap();
+        let source = text.value("text:source").cloned();
+        let Some(Value::TextDocument(source)) = source else {
+            panic!("{source:?}")
+        };
+        assert_eq!(source.text, "One\rTwo");
+        // What is copied here after that counts.
+        desk.state.lock().select(vec![desk.objects[0].clone()]);
+        desk.go(|cx| assert!(super::act(COPY, cx)));
+        desk.go(|cx| assert!(super::act(PASTE, cx)));
+        let new = desk.state.lock().selection(&desk.stage);
+        assert!(
+            desk.stage
+                .prim(&new[0])
+                .unwrap()
+                .is_a(&bae_model::PrimType::ART_PATH)
+        );
     }
 }

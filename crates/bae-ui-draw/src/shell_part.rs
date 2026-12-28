@@ -15,6 +15,12 @@ const NEW_DOCUMENT: &str = "ai.new_document";
 pub struct DrawPart;
 
 impl ShellPart for DrawPart {
+    fn in_window(&self, app: &mut bae_app::App) {
+        if let Some(state) = app.resource::<crate::state::SharedDraw>() {
+            state.lock().outside = bae_ui_artwork::Clipboard::system();
+        }
+    }
+
     /// (Projects the shell opens itself.)
     fn import(&self, files: &[PathBuf]) -> Option<Invocation> {
         let art: Vec<&PathBuf> = files.iter().filter(|f| open::is_art(f)).collect();
@@ -44,9 +50,9 @@ mod tests {
         assert_eq!(home.map(|does| does.id), [NEW_DOCUMENT, open::OPEN]);
         assert!(DrawPart.home("motion").is_none());
         assert!(crate::windows::tables().get(NEW_DOCUMENT).is_some());
-        let files = ["a.ai", "b.AI", "c.png", "d.bae"].map(PathBuf::from);
+        let files = ["a.ai", "b.AI", "c.svg", "d.png", "e.bae"].map(PathBuf::from);
         let does = DrawPart.import(&files).unwrap();
-        assert_eq!(does.params, json!({"paths": ["a.ai", "b.AI"]}));
-        assert!(DrawPart.import(&files[2..]).is_none());
+        assert_eq!(does.params, json!({"paths": ["a.ai", "b.AI", "c.svg"]}));
+        assert!(DrawPart.import(&files[3..]).is_none());
     }
 }

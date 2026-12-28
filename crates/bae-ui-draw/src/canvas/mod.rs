@@ -829,10 +829,9 @@ impl Panel for Canvas {
     }
 
     fn ui(&mut self, ui: &mut Ui, cx: &mut PanelContext<'_>) {
-        let dropped = crate::open::dropped(ui, cx.resources);
         let drawing = self.state.lock().drawing(cx.stage);
         let Some(drawing) = drawing else {
-            if !dropped.is_empty() {
+            if !crate::open::dropped(ui, cx.resources, None).is_empty() {
                 let text = tr("Make a document first, then put the picture on it.");
                 cx.invoke_with(bae_ui::action::ids::NOTICE, json!({ "text": text }));
             }
@@ -916,10 +915,11 @@ impl Panel for Canvas {
             return;
         };
         let units = tiles.units();
+        let at = ui.input(|i| i.pointer.latest_pos());
+        let at = at.filter(|at| self.area.contains(*at));
+        let at = screen.point_at(at.unwrap_or(self.area.center()));
+        let dropped = crate::open::dropped(ui, cx.resources, Some([at.x, at.y]));
         if !dropped.is_empty() {
-            let at = ui.input(|i| i.pointer.latest_pos());
-            let at = at.filter(|at| self.area.contains(*at));
-            let at = screen.point_at(at.unwrap_or(self.area.center()));
             placing::drop_at(cx, &mut self.state.lock(), at, dropped);
         }
         self.work(ui, cx, &response, screen, &units, !taken);

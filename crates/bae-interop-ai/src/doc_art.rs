@@ -402,7 +402,7 @@ fn clipped(mut inner: NewArt, clips: &[Vec<BezierPath>], to: Affine) -> NewArt {
 fn effect(effect: &AiEffect) -> NewEffect {
     let mut params = BTreeMap::new();
     let mut put = |name: &str, value: f64| _ = params.insert(name.to_owned(), value);
-    let mut light = |light: &AiLight, put: &mut dyn FnMut(&str, f64)| {
+    let light = |light: &AiLight, put: &mut dyn FnMut(&str, f64)| {
         let mode = BLENDS.iter().position(|b| *b == light.blend).unwrap_or(0);
         put("blnd", mode as f64);
         put("opac", light.opacity);

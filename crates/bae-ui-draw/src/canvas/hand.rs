@@ -1401,7 +1401,7 @@ fn a_picture_goes_where_it_is_put() {
     writer.finish().unwrap();
     let found = bae_interop_ai::place::look(&file).unwrap();
     assert_eq!((found.size, found.points()), ([20, 10], [10.0, 5.0]));
-    let loaded = Loaded { file, found };
+    let loaded = Loaded::picture(file, found);
 
     let mut hand = hand(Tool::Rectangle);
     let layer = hand.desk.objects[0].parent().unwrap();

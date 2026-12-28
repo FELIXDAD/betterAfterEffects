@@ -59,7 +59,7 @@ mod unlike;
 
 use std::path::Path;
 
-pub use artwork::{PlaceArtwork, PlaceArtworkParams, PlacedArtworkOutput};
+pub use artwork::{PlaceArtwork, PlaceArtworkParams, PlacedArtworkOutput, copied_drawing, copy_of};
 pub use batch::{BatchStep, CommandBatch};
 pub use bridge::{BRIDGE_FORMAT, BridgeOptions, read_bridge, read_bridge_with};
 pub use command::{

@@ -297,3 +297,59 @@ fn what_was_exported_comes_back() {
         }
     }
 }
+
+/// What is copied for Illustrator is what is pasted from there: only what was copied, still live.
+#[test]
+fn a_copy_for_other_programs_is_pasted_again() {
+    let mut desk = Desk::new();
+    let file = desk.file("art.svg", ART.as_bytes());
+    let drawing = desk.open(&file);
+    let layer = bae_draw::query::layers(&desk.stage, &drawing).remove(0);
+    let all = bae_draw::query::artwork(&desk.stage, &layer);
+    // The red box, and the circle in the group below it in the list.
+    let red = all[5].clone();
+    let circle = bae_draw::query::artwork(&desk.stage, &all[4])
+        .pop()
+        .unwrap();
+    let sources = bae_draw::scene::NoSources;
+    let of = [red, circle];
+    let [native, pdf] = bae_interop_ai::copy_of(&desk.stage, &drawing, &of, &sources).unwrap();
+    let paint = |desk: &Desk, path: &PrimPath| {
+        let view = desk.stage.prim(path).unwrap();
+        let kind = view.value("fill:kind").and_then(Value::as_str);
+        kind.unwrap_or("none").to_owned()
+    };
+    let made = desk.run("drawing.create", json!({ "name": "Page" }));
+    let page = made["layer"].clone();
+    for (own, pdf) in [(Some(native.as_slice()), None), (None, Some((pdf, None)))] {
+        let is_own = own.is_some();
+        let read = bae_interop_ai::copied_drawing(own, || pdf).unwrap();
+        let read = bae_interop_ai::read_ahead(read);
+        let params = json!({"within": page, "read": read, "middle": [500, 400]});
+        let done = desk.run("art.place_artwork", params);
+        let paths: Vec<PrimPath> = done["paths"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .map(|p| PrimPath::new(p.as_str().unwrap()).unwrap())
+            .collect();
+        let mut leaves = Vec::new();
+        let mut open = paths.clone();
+        while let Some(path) = open.pop() {
+            match desk.stage.prim(&path).unwrap().is_a(&PrimType::ART_GROUP) {
+                true => open.extend(bae_draw::query::artwork(&desk.stage, &path)),
+                false => leaves.push(paint(&desk, &path)),
+            }
+        }
+        leaves.sort_unstable();
+        assert_eq!(leaves, ["color", "gradient"], "own data: {is_own}");
+        let area = paths.iter().filter_map(|path| {
+            let within = bae_draw::place::in_drawing(&desk.stage, &path.parent().unwrap());
+            bae_draw::place::bounds(&desk.stage, path, within)
+        });
+        let area = area.reduce(|a, b| a.union(b)).unwrap();
+        let middle = area.center();
+        assert!((middle.x - 500.0).abs() < 1e-3 && (middle.y - 400.0).abs() < 1e-3);
+        desk.stage.undo(&desk.me);
+    }
+}

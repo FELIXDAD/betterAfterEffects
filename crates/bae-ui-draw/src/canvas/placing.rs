@@ -1,6 +1,6 @@
-//! Pictures the pointer has after File ▸ Place: a click puts the first one down as large as its file
-//! says, a drag as large as the frame that is drawn; Escape lets it go. Those that are let go of
-//! over the window are put there.
+//! What the pointer has after File ▸ Place, pictures and artwork: a click puts the first one down as
+//! large as its file says, a drag as large as the frame that is drawn; Escape lets it go. Those that
+//! are let go of over the window are put there.
 
 use std::path::PathBuf;
 
@@ -17,11 +17,46 @@ const COLOR: Color32 = Color32::from_rgb(79, 128, 255);
 /// Points the pointer goes before it draws a frame.
 const FAR: f32 = 3.0;
 
-/// A picture that is to be placed.
+/// A file that is to be placed.
 #[derive(Clone, Debug)]
 pub struct Loaded {
     pub file: PathBuf,
-    pub found: Found,
+    /// Width and height in points.
+    size: [f64; 2],
+    what: What,
+}
+
+#[derive(Clone, Debug)]
+enum What {
+    /// Its pixels.
+    Picture([u32; 2]),
+    /// The number of what was read ahead, and the files of the pictures in it.
+    Art(u64, Vec<Option<PathBuf>>),
+}
+
+impl Loaded {
+    pub fn picture(file: PathBuf, found: Found) -> Self {
+        Self {
+            file,
+            size: found.points(),
+            what: What::Picture(found.size),
+        }
+    }
+
+    pub fn art(file: PathBuf, size: [f64; 2], read: u64, pictures: Vec<Option<PathBuf>>) -> Self {
+        Self {
+            file,
+            size,
+            what: What::Art(read, pictures),
+        }
+    }
+
+    /// Nobody places it.
+    fn forget(self) {
+        if let What::Art(read, _) = self.what {
+            bae_interop_ai::forget_ahead(read);
+        }
+    }
 }
 
 #[derive(Debug, Default)]
@@ -39,29 +74,45 @@ fn framed(from: Point, to: Point, [wide, high]: [f64; 2]) -> Rect {
     Rect::from_points(from, to)
 }
 
-/// Puts `pictures` down, each in its frame, the last on top; they are selected then.
-fn put(cx: &mut PanelContext<'_>, state: &mut DrawState, pictures: Vec<(Loaded, Rect)>) {
+/// Puts `files` down, each in its frame, the last on top; they are selected then.
+fn put(cx: &mut PanelContext<'_>, state: &mut DrawState, files: Vec<(Loaded, Rect)>) {
     let Some(layer) = state.layer(cx.stage) else {
         return;
     };
-    let one = |(loaded, area): (Loaded, Rect)| {
-        json!({
+    let mut pictures = Vec::new();
+    let mut all = Vec::new();
+    for (loaded, area) in files.into_iter().rev() {
+        let mut one = json!({
             "file": loaded.file,
-            "pixels": loaded.found.size,
             "at": [area.x0, area.y0],
             "size": [area.width(), area.height()],
-        })
-    };
-    let pictures: Vec<_> = pictures.into_iter().rev().map(one).collect();
+        });
+        match loaded.what {
+            What::Picture(pixels) => {
+                one["pixels"] = json!(pixels);
+                pictures.push(one);
+            }
+            What::Art(read, files) => {
+                one["within"] = json!(layer);
+                one["read"] = json!(read);
+                one["pictures"] = json!(files);
+                all.push(("art.place_artwork", one));
+            }
+        }
+    }
+    if !pictures.is_empty() {
+        let pictures = json!({"within": layer, "pictures": pictures});
+        all.push(("art.place", pictures));
+    }
     state.select(Vec::new());
     state.select_new_after(cx.stage);
-    cx.invoke_with("art.place", json!({"within": layer, "pictures": pictures}));
+    crate::edits::as_one(cx, all);
 }
 
 /// Those that were let go of at `at`: their middles are there, each a little further.
 pub fn drop_at(cx: &mut PanelContext<'_>, state: &mut DrawState, at: Point, pictures: Vec<Loaded>) {
     let all = pictures.into_iter().enumerate().map(|(i, loaded)| {
-        let size = loaded.found.points();
+        let size = loaded.size;
         let at = at + bae_vector::kurbo::Vec2::new(12.0, 12.0) * i as f64;
         (loaded, Rect::from_center_size(at, (size[0], size[1])))
     });
@@ -96,12 +147,12 @@ impl Placing {
         if escape {
             // (While a frame is drawn only that is given up.)
             if self.from.take().is_none() {
-                state.placing.remove(0);
+                state.placing.remove(0).forget();
             }
             return true;
         }
         let Some(at) = at else { return true };
-        let size = first.found.points();
+        let size = first.size;
         let to = screen.point_at(at);
         if pressed && free && response.contains_pointer() {
             self.from = Some(to);

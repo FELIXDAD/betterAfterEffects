@@ -245,6 +245,10 @@ pub mod build {
         Ok(paths)
     }
 
+    pub fn delete(tx: &mut Transaction<'_>, art: &PrimPath) -> Result<(), CommandError> {
+        art::delete(tx, art)
+    }
+
     /// Has `art` be where it is after `by`, in the drawing; its strokes are as much wider.
     pub fn transform(
         tx: &mut Transaction<'_>,
