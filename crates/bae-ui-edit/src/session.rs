@@ -10,7 +10,7 @@ use bae_anim::AttrOverride;
 use bae_app::Resources;
 use bae_edit::query::{TrackInfo, TrackKind};
 use bae_edit::{Edge, Timeline, Trim, nearest_frame, query};
-use bae_model::{PrimPath, PrimType, Stage, Time, TimeRange};
+use bae_model::{FrameRate, PrimPath, PrimType, Stage, Time, TimeRange};
 use bae_ui_panels::values::Scrub;
 
 use crate::habits::{Habits, PREMIERE};
