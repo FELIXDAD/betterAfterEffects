@@ -1309,6 +1309,7 @@ pub static PREMIERE: Habits = Habits {
         ("Cmd+Shift+/", ("edit.duplicate", "")),
         ("Cmd+Shift+E", ("edit.export_frame", "")),
         ("Cmd+U", ("edit.make_subclip", "")),
+        ("Shift+G", ("edit.modify", r#"{"page":0}"#)),
         ("Cmd+B", ("edit.new_bin", "")),
         ("Shift+B", ("edit.new_bin", r#"{"with":"selection"}"#)),
         ("Cmd+/", ("edit.new_bin", "")),
