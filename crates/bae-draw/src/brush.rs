@@ -462,7 +462,7 @@ impl Art {
     fn along(&self, path: &BezPath, width: f64, color: [f32; 4]) -> Vec<(BezPath, [f32; 4])> {
         let mut out: Vec<(BezPath, [f32; 4])> = Vec::new();
         // (Every contour has all of it.)
-        for contour in contours(path) {
+        for (contour, _) in contours(path) {
             // (As much higher as it is longer.)
             let wide = self.long.map_or(width, |own| {
                 let long: f64 = contour.iter().map(|s| s.arclen(1e-4)).sum();
@@ -535,19 +535,21 @@ fn turned([r, g, b]: [f32; 3]) -> [f32; 3] {
     [hue, high, low]
 }
 
-/// The curves of each contour, that of a closed one back to its beginning, too.
-fn contours(path: &BezPath) -> Vec<Vec<PathSeg>> {
-    let mut out: Vec<Vec<PathSeg>> = Vec::new();
+/// The curves of each contour, that of a closed one back to its beginning, too; and whether it is
+/// one.
+pub(crate) fn contours(path: &BezPath) -> Vec<(Vec<PathSeg>, bool)> {
+    let mut out: Vec<(Vec<PathSeg>, bool)> = Vec::new();
     let mut from = 0;
     let all = path.elements();
     for i in 1..=all.len() {
         if i == all.len() || matches!(all[i], PathEl::MoveTo(_)) {
+            let closed = matches!(all[i - 1], PathEl::ClosePath);
             let one = BezPath::from_vec(all[from..i].to_vec());
-            out.push(one.segments().collect());
+            out.push((one.segments().collect(), closed));
             from = i;
         }
     }
-    out.retain(|c| !c.is_empty());
+    out.retain(|(c, _)| !c.is_empty());
     out
 }
 

@@ -3043,3 +3043,41 @@ fn styles_are_made_given_and_followed() {
         "it looks as it did"
     );
 }
+
+/// A line gets arrowheads; it ends in them, and they are as large as it is wide.
+#[test]
+fn lines_have_arrowheads() {
+    let mut me = Person::new("me");
+    let made = me.run("drawing.create", json!({}));
+    let (drawing, layer) = (made["path"].clone(), made["layer"].clone());
+    let mut line = open_path("line", &[&[0.0, 0.0], &[200.0, 0.0]]);
+    line["set"] = json!({"stroke:kind": kind("color"), "stroke:color": color(1.0),
+        "stroke:width": number(2.0)});
+    let new = json!({"within": layer, "objects": [line, open_path("other", &[&[0.0, 9.0], &[9.0, 9.0]])]});
+    let new = me.run("art.create", new);
+    let line = new["paths"][0].clone();
+    let end = json!({"named": "BAI Triangle"});
+    me.run("art.set_arrows", json!({"objects": [line], "end": end}));
+    // (5 × 5 at a width of 1; its tip is where the line ended.)
+    let near = |a: [i64; 4], b: [i64; 4]| a.iter().zip(b).all(|(a, b)| (a - b).abs() < 4);
+    let is = covers(&me, &drawing, &p(&line));
+    assert!(near(is.0, [0, -500, 20000, 500]), "{is:?}");
+    assert_eq!(is.1, [100], "in its color");
+    let all = |me: &Person| bae_draw::arrow::all(&me.stage, &p(&drawing)).len();
+    assert_eq!(all(&me), 1);
+    assert!(
+        query::symbols(&me.stage, &p(&drawing)).is_empty(),
+        "no panel shows it"
+    );
+    // The same again needs no second one. Twice as large, and after the line.
+    let both = json!({"objects": [line], "start": end, "start_scale": 200.0, "beyond": true});
+    me.run("art.set_arrows", both);
+    assert_eq!(all(&me), 1);
+    let is = covers(&me, &drawing, &p(&line));
+    assert!(near(is.0, [-1680, -1000, 20840, 1000]), "{is:?}");
+    me.undo();
+    me.run("art.set_arrows", json!({"objects": [line], "end": "none"}));
+    assert_eq!(me.value(&line, "stroke:arrow_end"), None);
+    let wrong = json!({"objects": [line], "end": {"named": "nobody's"}});
+    assert!(me.tries("art.set_arrows", wrong).is_err());
+}

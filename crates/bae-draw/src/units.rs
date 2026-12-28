@@ -485,7 +485,12 @@ fn folder<'p>(drawing: &PrimPath, path: &'p PrimPath) -> Option<&'p str> {
 
 /// Symbols, patterns, brushes: many objects may show it.
 fn is_shared(drawing: &PrimPath, path: &PrimPath) -> bool {
-    let shared = [crate::SYMBOLS, crate::PATTERNS, crate::BRUSHES];
+    let shared = [
+        crate::SYMBOLS,
+        crate::PATTERNS,
+        crate::BRUSHES,
+        crate::ARROWS,
+    ];
     folder(drawing, path).is_some_and(|f| shared.contains(&f))
 }
 

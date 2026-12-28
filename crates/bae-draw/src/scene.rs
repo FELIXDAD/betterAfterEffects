@@ -16,6 +16,7 @@ use bae_vector::{
     BlendMode, Brush, FillRule, Gradient, GradientKind, LineCap, LineJoin, Picture, StrokeStyle,
 };
 
+use crate::arrow::{self, Arrow};
 use crate::effects::Soft;
 use crate::place::{self, Placed};
 use crate::query::Shown;
@@ -101,6 +102,8 @@ pub struct Painter<'s> {
     sources: &'s dyn Sources,
     /// The brushes that something was drawn with. `None`: nothing here draws with it.
     brushes: RefCell<HashMap<PrimPath, Option<Rc<crate::brush::Brush>>>>,
+    /// The arrowheads, by their names.
+    arrows: RefCell<HashMap<String, Option<Rc<Arrow>>>>,
 }
 
 impl<'s> Painter<'s> {
@@ -111,7 +114,99 @@ impl<'s> Painter<'s> {
             drawing: drawing.clone(),
             sources,
             brushes: RefCell::default(),
+            arrows: RefCell::default(),
         }
+    }
+
+    fn arrow(&self, name: &str) -> Option<Rc<Arrow>> {
+        if let Some(known) = self.arrows.borrow().get(name) {
+            return known.clone();
+        }
+        // (Its strokes could have arrowheads, too: not in here.)
+        self.arrows.borrow_mut().insert(name.to_owned(), None);
+        let path = arrow::find(self.stage, &self.drawing, name);
+        let items = path.map(|path| {
+            let all = query::artwork(self.stage, &path);
+            self.all(&all, Affine::IDENTITY, MAX_DEPTH)
+        });
+        let arrow = items.and_then(Arrow::read).map(Rc::new);
+        self.arrows
+            .borrow_mut()
+            .insert(name.to_owned(), arrow.clone());
+        arrow
+    }
+
+    /// A stroke with arrowheads: what is left of `path`, and what these are drawn with. `None`: it
+    /// has none.
+    fn arrowed(
+        &self,
+        view: &PrimView<'_>,
+        item: &str,
+        path: &BezPath,
+        paint: &Brush,
+    ) -> Option<(BezPath, Vec<DrawItem>)> {
+        let of = |what: &str| view.value(&look::attr(item, what));
+        let number = |what: &str, or: f64| of(what).and_then(Value::as_f64).unwrap_or(or);
+        let width = number("width", 1.0);
+        let end = |which: &str| {
+            let name = of(which).and_then(Value::as_str)?;
+            let arrow = self.arrow(name)?;
+            let size = number(&format!("{which}_scale"), 100.0) / 100.0;
+            Some((arrow, width * size))
+        };
+        let ends = [end("arrow_start"), end("arrow_end")];
+        if ends.iter().all(Option::is_none) || width <= 0.0 {
+            return None;
+        }
+        let beyond = of("arrow_beyond") == Some(&Value::Bool(true));
+        let ends = ends.each_ref().map(|end| {
+            let (arrow, size) = end.as_ref()?;
+            Some((&**arrow, *size))
+        });
+        Some(arrow::with(path, ends, beyond, paint))
+    }
+
+    /// What the stroke `item` of `view` draws of `path` if it is more than a line: with a brush, or
+    /// with arrowheads. Its opacity is not in it.
+    pub fn stroke_items(
+        &self,
+        view: &PrimView<'_>,
+        item: &str,
+        path: &BezPath,
+    ) -> Option<Vec<DrawItem>> {
+        let has = |what: &str| view.value(&look::attr(item, what)).is_some();
+        if !["brush", "arrow_start", "arrow_end"].into_iter().any(has) {
+            return None;
+        }
+        let paint = self.brush(view, item, Affine::IDENTITY)?;
+        self.more_than_a_line(view, item, path, Affine::IDENTITY, &paint)
+    }
+
+    fn more_than_a_line(
+        &self,
+        view: &PrimView<'_>,
+        item: &str,
+        path: &BezPath,
+        transform: Affine,
+        paint: &Brush,
+    ) -> Option<Vec<DrawItem>> {
+        if let Some(all) = self.brushed(view, item, path, paint) {
+            let one = |(path, color)| {
+                DrawItem::Fill(FillDraw {
+                    path,
+                    transform,
+                    rule: FillRule::NonZero,
+                    brush: Brush::Solid(color),
+                    opacity: 1.0,
+                })
+            };
+            return Some(all.into_iter().map(one).collect());
+        }
+        let (line, mut heads) = self.arrowed(view, item, path, paint)?;
+        heads.iter_mut().for_each(|i| place_item(i, transform));
+        let mut out = stroke(view, item, &line, transform, paint.clone(), 1.0);
+        out.append(&mut heads);
+        Some(out)
     }
 
     /// The brush at `path`.
@@ -659,20 +754,8 @@ impl<'s> Painter<'s> {
                     brush,
                     opacity,
                 })],
-                true => match self.brushed(view, item, path, &brush) {
-                    Some(all) => {
-                        let one = |(path, color)| {
-                            DrawItem::Fill(FillDraw {
-                                path,
-                                transform,
-                                rule: FillRule::NonZero,
-                                brush: Brush::Solid(color),
-                                opacity: 1.0,
-                            })
-                        };
-                        let all = all.into_iter().map(one).collect();
-                        whole(all, f64::from(opacity), BlendMode::Normal, false)
-                    }
+                true => match self.more_than_a_line(view, item, path, transform, &brush) {
+                    Some(all) => whole(all, f64::from(opacity), BlendMode::Normal, false),
                     None => stroke(view, item, path, transform, brush, opacity),
                 },
             };

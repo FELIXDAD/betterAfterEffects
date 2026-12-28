@@ -2,6 +2,7 @@
 //! color is set: whoever calls one says so. A command is one step to undo.
 
 mod align;
+mod arrows;
 mod art;
 mod artboard;
 mod brush;
@@ -55,6 +56,7 @@ pub use look::NewItem;
 pub use order::{To, in_order};
 pub use paste::{Copied, copied};
 pub use path::AnchorChange;
+pub(crate) use pathfinder::new_outline;
 pub use pathfinder::{OffsetJoins, PathfinderHow};
 pub use paths::AverageAxis;
 pub use points::{DeletePoints, PointsOf, split};
@@ -138,6 +140,7 @@ pub fn register_commands(to: &mut CommandRegistry) -> Result<(), CommandError> {
     to.register(symbol::BreakSymbol)?;
     to.register(symbol::ReplaceSymbol)?;
     to.register(symbol::ResetSymbol)?;
+    to.register(arrows::SetArrows)?;
     to.register(brush::CreateBrush)?;
     to.register(brush::UpdateBrush)?;
     to.register(brush::DuplicateBrushes)?;
@@ -223,6 +226,22 @@ pub mod build {
         create(tx, &path, PrimType::PATTERN, None)?;
         set(tx, &path, "name", Value::String(name))?;
         set(tx, &path, "tile_size", Value::Vec2(size))?;
+        artwork(tx, &path, objects)?;
+        Ok(path)
+    }
+
+    /// An arrowhead that strokes can have by its name.
+    pub fn arrow(
+        tx: &mut Transaction<'_>,
+        drawing: &PrimPath,
+        name: String,
+        objects: Vec<NewArt>,
+    ) -> Result<PrimPath, CommandError> {
+        let folder = child(drawing, crate::ARROWS)?;
+        ensure_folder(tx, &folder)?;
+        let path = child(&folder, &new_name("arrow"))?;
+        create(tx, &path, PrimType::SYMBOL, None)?;
+        set(tx, &path, "name", Value::String(name))?;
         artwork(tx, &path, objects)?;
         Ok(path)
     }

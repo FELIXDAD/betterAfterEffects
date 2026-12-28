@@ -11,6 +11,7 @@
 //!
 //! Users see "document"; in code that word is the open project.
 
+pub mod arrow;
 pub mod brush;
 pub mod commands;
 pub mod effects;
@@ -39,6 +40,8 @@ pub const DRAWINGS: &str = "/drawings";
 pub const ARTBOARDS: &str = bae_model::document::BOARDS;
 pub const LAYERS: &str = "layers";
 pub const SYMBOLS: &str = "symbols";
+/// Arrowheads: symbols that no panel shows. Strokes have them by their names.
+pub const ARROWS: &str = "arrows";
 pub const SWATCHES: &str = "swatches";
 pub const PATTERNS: &str = "patterns";
 pub const BRUSHES: &str = "brushes";

@@ -119,7 +119,8 @@ const LOOK: &[AttrDef] = &[
     choice("stroke:align", "center", &["center", "inside", "outside"]),
     floats("stroke:profile")
         .doc("Of a width that is not even: [place along it 0–1, left, right] a point, 1 = half the width."),
-    string("stroke:arrow_start"),
+    string("stroke:arrow_start")
+        .doc("The name of an arrowhead: of a symbol in the drawing's folder `arrows`."),
     string("stroke:arrow_end"),
     float("stroke:arrow_start_scale", 100.0).at_least(0.0),
     float("stroke:arrow_end_scale", 100.0).at_least(0.0),
