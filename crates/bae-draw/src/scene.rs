@@ -19,8 +19,10 @@ use bae_vector::{
 use crate::arrow::{self, Arrow};
 use crate::blend::{self, Blend};
 use crate::effects::Soft;
+use crate::made::Made;
 use crate::place::{self, Placed};
 use crate::query::Shown;
+use crate::repeat::Repeat;
 use crate::{effects, look, query, shape, swatches};
 
 /// What this crate cannot make itself: letters need fonts, pictures their files. Where there is
@@ -583,13 +585,17 @@ impl<'s> Painter<'s> {
             Some(parent) if parent != *art => own * place::up_to(self.stage, &parent, art),
             _ => own,
         };
-        let blended = Blend::of(view);
-        if let Some(blend) = &blended {
+        let made = Made::of(view);
+        if let Some(Made::Blend(blend)) = &made {
             let steps = self.blended(blend, art, &place, deep);
             items.extend(steps.into_iter().flat_map(|step| step.items));
+        } else {
+            for object in inside.iter().rev() {
+                items.extend(self.object(object, place(object), deep));
+            }
         }
-        for object in inside.iter().rev().filter(|_| blended.is_none()) {
-            items.extend(self.object(object, place(object), deep));
+        if let Some(Made::Repeat(repeat)) = &made {
+            items = self.repeated(repeat, art, items, own);
         }
         let clips = |object: &&PrimPath| {
             let view = self.stage.prim(object);
@@ -646,6 +652,55 @@ impl<'s> Painter<'s> {
             })
             .collect();
         blend::steps(blend, &sources, line.filter(|l| !l.is_empty()).as_ref())
+    }
+
+    /// `items`, what is in the repeat `art`, wherever it is seen. `own`: from its coordinates to
+    /// where they are.
+    fn repeated(
+        &self,
+        repeat: &Repeat,
+        art: &PrimPath,
+        items: Vec<DrawItem>,
+        own: Affine,
+    ) -> Vec<DrawItem> {
+        let (Some(all), true) = (self.inside(art), own.determinant() != 0.0) else {
+            return items;
+        };
+        let mut out = Vec::new();
+        for to in repeat.places(all) {
+            let by = own * to * own.inverse();
+            for item in &items {
+                let mut item = item.clone();
+                if to != Affine::IDENTITY {
+                    place_item(&mut item, by);
+                }
+                out.push(item);
+            }
+        }
+        match repeat.clip(all) {
+            None => out,
+            Some(area) => {
+                let mut cut = LayerDraw::new(1.0, BlendMode::Normal, out);
+                cut.clip = Some(Box::new(ClipDraw {
+                    path: area.to_path(0.1),
+                    transform: own,
+                    rule: FillRule::NonZero,
+                }));
+                vec![DrawItem::Layer(cut)]
+            }
+        }
+    }
+
+    /// The box around the outlines of what is in the group `art`, in its coordinates.
+    pub fn inside(&self, art: &PrimPath) -> Option<Rect> {
+        let one = |object: &PrimPath| {
+            let parent = object.parent()?;
+            let to = place::up_to(self.stage, &parent, art);
+            let items = self.object(object, to, 0);
+            blend::outlined(&items).or_else(|| place::bounds(self.stage, object, to))
+        };
+        let all = query::artwork(self.stage, art);
+        all.iter().filter_map(one).reduce(|all, one| all.union(one))
     }
 
     /// What is between the objects of the blend `art`, those too, the lowest first; in the

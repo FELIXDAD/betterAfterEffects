@@ -513,7 +513,7 @@ fn is_unit(stage: &Stage, art: &PrimPath) -> bool {
         || is("isolated", &Value::Bool(true))
         || look::items(&view).len() > 1
         || scene::is_live_paint(&view)
-        || crate::blend::Blend::of(&view).is_some()
+        || crate::made::Made::of(&view).is_some()
         || query::mask(stage, art).is_some()
         || !crate::effects::of(stage, art).is_empty()
         || query::artwork(stage, art).iter().any(|inside| {

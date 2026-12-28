@@ -199,8 +199,8 @@ pub fn save_drawing(
     sources: &dyn bae_draw::scene::Sources,
     bytes: Option<&[u8]>,
 ) -> Result<SavedDrawing, Error> {
-    let expanded = native::save::without_blends(stage, drawing);
-    let (copy, blends) = expanded.unzip();
+    let expanded = native::save::without_made(stage, drawing);
+    let (copy, made) = expanded.unzip();
     let stage = copy.as_ref().unwrap_or(stage);
     let data = match bytes {
         Some(bytes) => unpacked(bytes)?,
@@ -208,7 +208,7 @@ pub fn save_drawing(
     };
     let saved = native::save::save(stage, drawing, sources, data);
     let mut saved = saved.map_err(|why| Error::Unsupported(why.into()))?;
-    saved.lost.extend(blends.into_iter().flatten());
+    saved.lost.extend(made.into_iter().flatten());
     Ok(saved)
 }
 

@@ -268,28 +268,28 @@ dialog ai.tile_edge_color "Pattern Tile Edge Color" "图案拼贴边缘颜色" r
   check default "Make Default" "作为默认" is=on
 
 dialog ai.repeat_options "Repeat Options" "重复图选项" runs=repeat.set preview
-  tabs kind
-    tab "Radial" "径向"
-      number instances "Number of instances:" "实例数：" 1..100 is=8
-      number radius "Radius:" "半径：" 0..16383 in=length decimals=4
-      check reverse_overlap "Reverse Overlap" "反向重叠"
-    tab "Grid" "网格"
-      number horizontal "Horizontal spacing:" "水平间距：" -16383..16383 in=length decimals=4 is=10
-      number vertical "Vertical spacing:" "垂直间距：" -16383..16383 in=length decimals=4 is=10
-      icons type "Grid type:" "网格类型："
-        - grid "Grid" "网格" icon=rearrange
-        - brick_row "Brick by row" "砖形（按行）" icon=brick_row
-        - brick_column "Brick by column" "砖形（按列）" icon=brick_column
-      icons flip_row "Flip row:" "翻转行："
-        - none "None" "无" icon=clear
-        - horizontal "Flip horizontal" "水平翻转" icon=Reflect
-        - vertical "Flip vertical" "垂直翻转" icon=reflect_v
-      icons flip_column "Flip column:" "翻转列："
-        - none "None" "无" icon=clear
-        - horizontal "Flip horizontal" "水平翻转" icon=Reflect
-        - vertical "Flip vertical" "垂直翻转" icon=reflect_v
-    tab "Mirror" "镜像"
-      number axis "Angle of mirror axis:" "镜像轴的角度：" 0..360 in=angle decimals=2 is=90
+  icons kind "Repeat Type:" "重复类型："
+    - radial "Radial" "径向" icon=Rotate
+    - grid "Grid" "网格" icon=rearrange
+    - mirror "Mirror" "镜像" icon=Reflect
+  number instances "Number of instances:" "实例数：" 1..100 is=8 shown=kind:radial
+  number radius "Radius:" "半径：" 0..16383 in=length decimals=4 shown=kind:radial
+  check reverse_overlap "Reverse Overlap" "反向重叠" shown=kind:radial
+  number horizontal "Horizontal spacing:" "水平间距：" -16383..16383 in=length decimals=4 is=10 shown=kind:grid
+  number vertical "Vertical spacing:" "垂直间距：" -16383..16383 in=length decimals=4 is=10 shown=kind:grid
+  icons type "Grid type:" "网格类型：" shown=kind:grid
+    - grid "Grid" "网格" icon=rearrange
+    - brick_row "Brick by row" "砖形（按行）" icon=brick_row
+    - brick_column "Brick by column" "砖形（按列）" icon=brick_column
+  icons flip_row "Flip row:" "翻转行：" shown=kind:grid
+    - none "None" "无" icon=clear
+    - horizontal "Flip horizontal" "水平翻转" icon=Reflect
+    - vertical "Flip vertical" "垂直翻转" icon=reflect_v
+  icons flip_column "Flip column:" "翻转列：" shown=kind:grid
+    - none "None" "无" icon=clear
+    - horizontal "Flip horizontal" "水平翻转" icon=Reflect
+    - vertical "Flip vertical" "垂直翻转" icon=reflect_v
+  number axis "Angle of mirror axis:" "镜像轴的角度：" 0..360 in=angle decimals=2 is=90 shown=kind:mirror
 
 # Measured: docs/reference/ai/interaction/objects-on-path-options.md.
 dialog ai.objects_on_path "Objects on Path Tool Options" "路径上的对象工具选项" runs=on_path.set wide=302

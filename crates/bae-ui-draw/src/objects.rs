@@ -99,6 +99,11 @@ pub const ITEMS: &[Item] = &[
     item("draw.blend_spine", true),
     item("draw.blend_reverse_spine", true),
     item("draw.blend_reverse_order", true),
+    // (And of these: `repeats.rs`.)
+    item("draw.repeat_radial", true),
+    item("draw.repeat_grid", true),
+    item("draw.repeat_mirror", true),
+    item("draw.repeat_release", true),
     // Covers in part: `ai:menu/selectall`: not compared in a window yet
     item("draw.select_all", false),
     // Covers in part: `ai:menu/deselectall`: not compared in a window yet
@@ -356,6 +361,9 @@ pub fn act(id: &str, cx: &mut PanelContext<'_>) -> bool {
             let texts = same::like_text(stage, &within, &selection, id, &family, size);
             let found = texts.unwrap_or_else(|| same::like(stage, &within, &selection, id));
             state.select(found);
+        }
+        _ if id.starts_with("draw.repeat_") => {
+            crate::repeats::act(id, stage, &mut state, &selection, &mut run);
         }
         _ if id.starts_with("draw.blend_") => {
             crate::blends::act(id, stage, &mut state, &selection, &mut run);

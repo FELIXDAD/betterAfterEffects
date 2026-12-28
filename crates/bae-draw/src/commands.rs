@@ -27,6 +27,7 @@ mod pathfinder;
 mod paths;
 mod pattern;
 mod points;
+mod repeat;
 mod style;
 mod swatch;
 mod symbol;
@@ -50,7 +51,7 @@ use bae_model::making::{child, create, ensure_folder, fail, outermost, set};
 pub use align::AlignHow;
 pub use art::{ArtChanges, NewArt, NewKind, NewMask, TransformArtParams};
 pub use artboard::{ArtboardLayout, NewArtboard};
-pub use blend::{BlendOptions, BlendOrientation, BlendSpacing, expand_blend};
+pub use blend::{BlendOptions, BlendOrientation, BlendSpacing};
 pub use brush::{BrushOutput, BrushesOutput, Heading, NewBrush};
 pub use builder::faces;
 pub use by_hand::{knifed, loose};
@@ -65,6 +66,7 @@ pub use pathfinder::{OffsetJoins, PathfinderHow};
 pub use paths::AverageAxis;
 pub use pattern::PatternOutput;
 pub use points::{DeletePoints, PointsOf, split};
+pub use repeat::{GridFlip, GridKind, RepeatKind, RepeatOptions, expand_made};
 pub use style::{StyleOutput, StylesOutput};
 pub use swatch::{NewSwatch, NewSwatches, name_of as swatch_name};
 pub use symbol::{LastInstances, SymbolOutput, SymbolsOutput};
@@ -135,6 +137,10 @@ pub fn register_commands(to: &mut CommandRegistry) -> Result<(), CommandError> {
     to.register(blend::ExpandBlend)?;
     to.register(blend::ReplaceSpine)?;
     to.register(blend::ReverseBlend)?;
+    to.register(repeat::MakeRepeat)?;
+    to.register(repeat::SetRepeat)?;
+    to.register(repeat::ReleaseRepeat)?;
+    to.register(repeat::ExpandRepeat)?;
     to.register(builder::BuildShape)?;
     // Covers in part: `ai:menu/sendToFront`, `ai:menu/sendForward`: the command only, no menu item
     // Covers in part: `ai:menu/sendBackward`, `ai:menu/sendToBack`: the command only, no menu item

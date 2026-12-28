@@ -3049,7 +3049,7 @@ fn a_blend_is_saved_as_its_steps() {
         .iter()
         .map(|l| (l.what, l.object.as_deref()))
         .collect();
-    assert_eq!(lost, [(LostKind::Blend, Some("Mix"))]);
+    assert_eq!(lost, [(LostKind::Made, Some("Mix"))]);
     if let Some(folder) = std::env::var_os("BAE_AI_WRITE_OUT") {
         std::fs::write(
             std::path::Path::new(&folder).join("blend-1.ai"),

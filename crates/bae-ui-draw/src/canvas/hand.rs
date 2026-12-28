@@ -1784,3 +1784,60 @@ fn two_clicks_on_an_instance_go_into_its_symbol() {
     hand.twice([40.0, 40.0]);
     assert_eq!(hand.desk.state.lock().isolated(&hand.desk.stage), None);
 }
+
+/// A click on one object, then on another; each more goes in, too. Chosen again it begins anew.
+#[test]
+fn the_blend_tool_takes_one_object_after_another() {
+    let mut hand = hand(Tool::Blend);
+    let blend = |hand: &Hand| {
+        let all = hand.desk.state.lock().selection(&hand.desk.stage);
+        assert_eq!(all.len(), 1);
+        let (_, objects) = bae_draw::blend::parts(&hand.desk.stage, &all[0]);
+        objects.len()
+    };
+    hand.click([200.0, 160.0], NONE);
+    assert_eq!(hand.selected(), "A");
+    hand.click([30.0, 30.0], NONE);
+    assert_eq!(
+        hand.selected(),
+        "A",
+        "beside everything nothing comes of it"
+    );
+    hand.click([500.0, 200.0], NONE);
+    assert_eq!(blend(&hand), 2);
+    hand.click([760.0, 180.0], NONE);
+    assert_eq!(blend(&hand), 3);
+    hand.desk.go(|cx| crate::tools::choose(cx, "blend"));
+    hand.click([750.0, 440.0], NONE);
+    assert_eq!(hand.selected(), "Outer");
+}
+
+/// The right side of a grid is dragged: there are as many as there is room for.
+#[test]
+fn a_repeat_is_made_larger_by_its_handles() {
+    use bae_draw::repeat::Repeat;
+    let mut hand = hand(Tool::Selection);
+    let art = hand.named("A");
+    let new = json!({"objects": [art], "kind": "grid", "size": [160, 100], "prim": "grid"});
+    hand.desk.go(|cx| cx.invoke_with("repeat.make", new));
+    let art = hand.named("A").parent().unwrap();
+    hand.desk.state.lock().select(vec![art.clone()]);
+    let area = |hand: &Hand| match Repeat::of(&hand.desk.stage.prim(&art).unwrap()) {
+        Some(Repeat::Grid { area, .. }) => [area.x0, area.y0, area.x1, area.y1],
+        other => panic!("{other:?}"),
+    };
+    assert_eq!(area(&hand), [180.0, 140.0, 340.0, 240.0]);
+    hand.drag([340.0, 190.0], [520.0, 190.0], NONE);
+    assert_eq!(area(&hand), [180.0, 140.0, 520.0, 240.0]);
+    // (One step, whatever was shown on the way.)
+    hand.desk.undo();
+    assert_eq!(area(&hand), [180.0, 140.0, 340.0, 240.0]);
+    let mirror = json!({"objects": [art], "kind": "mirror", "at": [400, 190]});
+    hand.desk.go(|cx| cx.invoke_with("repeat.set", mirror));
+    hand.drag([400.0, 190.0], [380.0, 190.0], NONE);
+    let is = Repeat::of(&hand.desk.stage.prim(&art).unwrap());
+    let Some(Repeat::Mirror { through, .. }) = is else {
+        panic!("{is:?}")
+    };
+    assert_eq!((through.x, through.y), (380.0, 190.0));
+}

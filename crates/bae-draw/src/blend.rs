@@ -84,8 +84,8 @@ pub struct Source {
     pub middle: Point,
 }
 
-/// The middle of the outlines of `items`, whatever their strokes are.
-pub fn middle(items: &[DrawItem]) -> Option<Point> {
+/// The box around the outlines of `items`, whatever their strokes are.
+pub fn outlined(items: &[DrawItem]) -> Option<Rect> {
     fn all(items: &[DrawItem]) -> Option<Rect> {
         let one = |item: &DrawItem| match item {
             DrawItem::Fill(f) => around(f.transform * &f.path),
@@ -105,7 +105,12 @@ pub fn middle(items: &[DrawItem]) -> Option<Point> {
     fn around(path: BezPath) -> Option<Rect> {
         (!path.is_empty()).then(|| path.bounding_box())
     }
-    all(items).map(|all| all.center())
+    all(items)
+}
+
+/// The middle of the outlines of `items`.
+pub fn middle(items: &[DrawItem]) -> Option<Point> {
+    outlined(items).map(|all| all.center())
 }
 
 #[derive(Clone, Debug)]

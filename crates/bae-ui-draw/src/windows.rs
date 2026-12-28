@@ -197,6 +197,7 @@ impl DialogSide for Dialogs {
         crate::screens::opens(cx, window, values);
         crate::find::opens(cx, window, values);
         crate::blends::opens(cx, window, values);
+        crate::repeats::opens(cx, window, values);
         crate::tool_options::opens(cx, window, values);
     }
 
@@ -295,6 +296,9 @@ impl DialogSide for Dialogs {
         }
         if window.id == crate::blends::OPTIONS {
             return crate::blends::runs(cx, window.id, &values, &selection);
+        }
+        if window.id == crate::repeats::OPTIONS {
+            return crate::repeats::runs(cx, values, &selection);
         }
         if let Some(mut does) = crate::tidy::runs(cx, command, &values) {
             if does.params.get("drawing").is_none() {

@@ -12,6 +12,7 @@ mod hand;
 pub mod letters;
 mod pen;
 pub mod placing;
+mod repeats;
 mod rub;
 pub mod ruled;
 pub mod select;
@@ -120,6 +121,7 @@ pub struct Canvas {
     rub: rub::Rub,
     pulled: ruled::Pulled,
     gradients: gradients::Gradients,
+    repeats: repeats::Repeats,
     letters: Letters,
     placing: placing::Placing,
     checks: viewing::Checks,
@@ -158,6 +160,7 @@ impl Canvas {
             rub: rub::Rub::default(),
             pulled: ruled::Pulled::default(),
             gradients: gradients::Gradients::default(),
+            repeats: repeats::Repeats::default(),
             letters: Letters::default(),
             placing: placing::Placing::default(),
             checks: viewing::Checks::default(),
@@ -389,6 +392,7 @@ impl Canvas {
             self.freehand.stop();
             self.rub.stop();
             self.gradients.stop(cx);
+            self.repeats.stop(cx);
             self.pen.stop();
         }
         let types = matches!(
@@ -502,8 +506,13 @@ impl Canvas {
             Tool::Pen if free || self.pen.is_busy() => {
                 (self.pen).pointer(ui, cx, response, screen, units, state);
             }
-            Tool::Selection | Tool::GroupSelection if free || self.select.is_busy() => {
-                (self.select).pointer(ui, cx, response, screen, units, state, inside);
+            Tool::Selection | Tool::GroupSelection
+                if free || self.select.is_busy() || self.repeats.is_busy() =>
+            {
+                let handles = tool == Tool::Selection && !self.select.is_busy();
+                if !(handles && (self.repeats).pointer(ui, cx, response, screen, state)) {
+                    (self.select).pointer(ui, cx, response, screen, units, state, inside);
+                }
             }
             Tool::ShapeBuilder if free || self.builder.is_busy() => {
                 (self.builder).pointer(ui, cx, response, screen, state);
@@ -570,6 +579,9 @@ impl Canvas {
                 (self.select).paint(&painter, stage, screen, state, pointer, boxed);
                 if tool.turns() {
                     self.turns.paint(&painter, stage, screen, state);
+                }
+                if tool == Tool::Selection {
+                    (self.repeats).paint(&painter, stage, screen, state);
                 }
                 if tool == Tool::Gradient && !viewing.no_annotator {
                     (self.gradients).paint(&painter, stage, screen, state);

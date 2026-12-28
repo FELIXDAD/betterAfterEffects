@@ -4,7 +4,7 @@ use bae_model::{PrimPath, PrimType, Stage, Value};
 use bae_vector::kurbo::{Affine, ParamCurveNearest as _, Point, Rect, Shape as _};
 use bae_vector::scene::DrawItem;
 
-use crate::blend::Blend;
+use crate::made::Made;
 use crate::units::{Unit, Units};
 use crate::{place, query, shape};
 
@@ -51,8 +51,8 @@ fn inside(stage: &Stage, art: &PrimPath, at: Point, reach: f64) -> Option<PrimPa
         let all = query::artwork(stage, art);
         let found = all.iter().find_map(|a| inside(stage, a, at, reach));
         // (A step of a blend is no object of its own: it is the blend.)
-        let is_blend = Blend::of(&view).is_some();
-        return found.or_else(|| is_blend.then(|| art.clone()));
+        let is_made = Made::of(&view).is_some();
+        return found.or_else(|| is_made.then(|| art.clone()));
     }
     if !view.is_a(&PrimType::ART_PATH) {
         return Some(art.clone());

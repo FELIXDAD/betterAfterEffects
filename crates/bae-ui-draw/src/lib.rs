@@ -29,6 +29,7 @@ mod objects;
 mod open;
 mod paint;
 mod previews;
+mod repeats;
 mod same;
 mod save;
 mod screens;

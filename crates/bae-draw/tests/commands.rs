@@ -3276,3 +3276,82 @@ fn a_blend_goes_from_one_object_to_another() {
     assert!(me.tries("blend.make", json!({"objects": [a]})).is_err());
     assert!(me.tries("blend.release", json!({"objects": [b]})).is_err());
 }
+
+/// Artwork is seen around a point, side by side, in a mirror; it is there once, until it is
+/// expanded.
+#[test]
+fn a_repeat_shows_its_artwork_over_and_over() {
+    let mut me = Person::new("me");
+    let (drawing, layer, [a, b, _]) = abc(&mut me);
+    let set = json!({"fill:kind": kind("color"), "fill:color": color(1.0)});
+    me.run("art.set_look", json!({"objects": [a, b], "set": set}));
+    let made = me.run(
+        "repeat.make",
+        json!({"objects": [a], "kind": "radial", "instances": 4, "radius": 50, "prim": "around"}),
+    );
+    let art = made["path"].clone();
+    let there = |me: &Person| -> Vec<[i64; 4]> {
+        let steps = blend_steps(me, &drawing, &art).into_iter();
+        steps.map(|(is, _)| is.map(|v| v / 10)).collect()
+    };
+    let around = [
+        [90, 90, 110, 110],
+        [140, 140, 160, 160],
+        [90, 190, 110, 210],
+        [40, 140, 60, 160],
+    ];
+    assert_eq!(there(&me), around);
+    // (The first is on top.)
+    me.run(
+        "repeat.set",
+        json!({"objects": [art], "reverse_overlap": true}),
+    );
+    assert_eq!(there(&me).last(), Some(&around[0]));
+    me.undo();
+    // What is done to all of it, and what to the artwork in it.
+    me.run(
+        "art.transform",
+        json!({"objects": [art], "move": [100.0, 0.0]}),
+    );
+    assert_eq!(there(&me)[3], [140, 140, 160, 160]);
+    me.undo();
+    let inside = query::artwork(&me.stage, &p(&art));
+    me.run(
+        "art.transform",
+        json!({"objects": [inside[0]], "move": [0.0, 10.0]}),
+    );
+    assert_eq!(there(&me)[2], [90, 180, 110, 200], "the point stays");
+    me.undo();
+
+    me.run("repeat.expand", json!({"objects": [art]}));
+    assert_eq!(me.names(&p(&layer)), "?(a a a a) b c");
+    assert_eq!(there(&me), around);
+    me.undo();
+
+    // It becomes a grid: as many as there is room for.
+    let grid = json!({"objects": [art], "kind": "grid", "vertical": 5, "size": [50, 20]});
+    me.run("repeat.set", grid);
+    assert_eq!(there(&me), [[90, 90, 110, 110], [120, 90, 140, 110]]);
+    me.run("repeat.set", json!({"objects": [art], "size": [40, 20]}));
+    me.run("repeat.expand", json!({"objects": [art]}));
+    assert_eq!(me.names(&p(&art)), "? a a", "cut where the grid ends");
+    let clip = query::artwork(&me.stage, &p(&art))[0].clone();
+    assert_eq!(me.value(&json!(clip), "clips"), Some(Value::Bool(true)));
+    me.undo();
+
+    me.run("repeat.set", json!({"objects": [art], "kind": "mirror"}));
+    assert_eq!(there(&me), [[90, 90, 110, 110], [130, 90, 150, 110]]);
+    me.run(
+        "repeat.set",
+        json!({"objects": [art], "axis": 0, "at": [0, 150]}),
+    );
+    assert_eq!(there(&me)[1], [90, 190, 110, 210]);
+    me.run("repeat.release", json!({"objects": [art]}));
+    assert_eq!(me.names(&p(&layer)), "a b c");
+    assert!(
+        me.tries("repeat.set", json!({"objects": [b], "axis": 0}))
+            .is_err()
+    );
+    let wrong = json!({"objects": [b], "kind": "radial", "instances": 101});
+    assert!(me.tries("repeat.make", wrong).is_err());
+}

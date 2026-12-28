@@ -248,8 +248,32 @@ pub(super) const ART_GROUP: PrimSchema = PrimSchema {
         float("blend:distance", 4.0).at_least(0.1).doc("Points."),
         choice("blend:orientation", "page", &["page", "path"])
             .doc("`path`: each step is turned as the line is that they lie on."),
+        choice(
+            "repeat:kind",
+            "none",
+            &["none", "radial", "grid", "mirror"],
+        )
+        .doc("Of a repeat. `none`: it is of an .ai file, and in it is only what it looks like."),
+        vec2("repeat:at", [0.0, 0.0]).doc(
+            "The middle it goes around, the left top corner of the grid, a point of the mirror; in \
+             the coordinates of what is in it.",
+        ),
+        int("repeat:instances", 8).doc("Around a middle, with the artwork itself."),
+        boolean("repeat:reverse", false).doc("The first of them is on top."),
+        vec2("repeat:size", [0.0, 0.0]).doc("Of a grid: as many are there as there is room for."),
+        vec2("repeat:spacing", [10.0, 10.0]),
+        choice(
+            "repeat:grid",
+            "grid",
+            &["grid", "brick_row", "brick_column"],
+        ),
+        choice("repeat:flip_row", "none", FLIPS),
+        choice("repeat:flip_column", "none", FLIPS),
+        float("repeat:axis", 90.0).doc("Degrees, of the mirror; 90: it stands."),
     ],
 };
+
+const FLIPS: &[&str] = &["none", "horizontal", "vertical"];
 
 pub(super) const ART_PATH: PrimSchema = PrimSchema {
     prim_type: PrimType::ART_PATH,

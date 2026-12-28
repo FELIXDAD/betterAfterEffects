@@ -134,10 +134,10 @@ pub fn artwork(stage: &Stage, within: &PrimPath) -> Vec<PrimPath> {
 }
 
 /// Whether what is in a group is there only to be seen: something of an .ai file that BAI does not
-/// make itself. Of a blend that it makes the objects are edited as any others.
+/// make itself. The objects of a blend or a repeat that it makes are edited as any others.
 pub fn is_only_shown(group: &PrimView<'_>) -> bool {
     let live = group.value("live:kind").and_then(Value::as_str);
-    live.is_some_and(|kind| kind != "none") && crate::blend::Blend::of(group).is_none()
+    live.is_some_and(|kind| kind != "none") && crate::made::Made::of(group).is_none()
 }
 
 /// Whether prims of this type are drawn where they are. (Not a mask or an effect.)

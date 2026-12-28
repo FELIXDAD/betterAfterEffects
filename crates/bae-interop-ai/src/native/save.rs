@@ -77,20 +77,20 @@ pub enum LostKind {
     /// It has no effect any more: only paths can be written with one. Or what it draws could not
     /// be made.
     Effect,
-    /// A blend: all its steps are there, as objects of their own.
-    Blend,
+    /// A blend or a repeat: all that is seen of it is there, as objects of their own.
+    Made,
     /// Artboards, units, bleed or resolution are as they were.
     Document,
 }
 
-/// `drawing` in a copy of `stage` where the blends BAI makes are groups of their steps, and which
-/// these were. `None`: it has none.
-pub(crate) fn without_blends(stage: &Stage, drawing: &PrimPath) -> Option<(Stage, Vec<Lost>)> {
+/// `drawing` in a copy of `stage` where the blends and repeats BAI makes are groups of all that is
+/// seen of them, and which these were. `None`: it has none.
+pub(crate) fn without_made(stage: &Stage, drawing: &PrimPath) -> Option<(Stage, Vec<Lost>)> {
     let mut found = Vec::new();
     let mut open = vec![drawing.clone()];
     while let Some(path) = open.pop() {
         let view = stage.prim(&path);
-        if view.is_some_and(|v| bae_draw::blend::Blend::of(&v).is_some()) {
+        if view.is_some_and(|v| bae_draw::made::Made::of(&v).is_some()) {
             found.push(path.clone());
         }
         open.extend(stage.children(&path));
@@ -99,7 +99,7 @@ pub(crate) fn without_blends(stage: &Stage, drawing: &PrimPath) -> Option<(Stage
         return None;
     }
     let lost = found.iter().map(|path| Lost {
-        what: LostKind::Blend,
+        what: LostKind::Made,
         object: (stage.prim(path)).and_then(|v| name(&v).map(str::to_owned)),
     });
     let lost = lost.collect();
@@ -109,7 +109,7 @@ pub(crate) fn without_blends(stage: &Stage, drawing: &PrimPath) -> Option<(Stage
     found.sort_by_key(|path| std::cmp::Reverse(path.as_str().len()));
     let expand = |tx: &mut bae_model::Transaction<'_>| {
         let mut all = found.iter();
-        all.try_for_each(|path| bae_draw::commands::expand_blend(tx, path))
+        all.try_for_each(|path| bae_draw::commands::expand_made(tx, path))
     };
     copy.preview(&author, &|_| true, expand).ok()?;
     Some((copy, lost))

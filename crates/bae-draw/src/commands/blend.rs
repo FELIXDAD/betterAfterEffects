@@ -70,7 +70,7 @@ fn steps(stage: &Stage, art: &PrimPath) -> Vec<Step> {
 }
 
 /// Has the object `path` in `art` be where it is after `by`, in the coordinates of what is in that.
-fn shift_in(
+pub(super) fn shift_in(
     tx: &mut Transaction<'_>,
     art: &PrimPath,
     path: &PrimPath,
@@ -195,21 +195,17 @@ impl Command for SetBlend {
 // ----------------------------------------------------------------
 
 /// `art` is a group as any other then.
-fn end(tx: &mut Transaction<'_>, art: &PrimPath) -> Result<(), CommandError> {
-    const OWN: [&str; 6] = [
-        "live:kind",
-        "blend:spacing",
-        "blend:steps",
-        "blend:distance",
-        "blend:orientation",
-        "knockout",
-    ];
-    for attr in OWN {
-        if tx.stage().require_prim(art)?.value(attr).is_some() {
-            tx.clear_attr(art, attr)?;
-        }
-    }
-    Ok(())
+pub(super) fn end(tx: &mut Transaction<'_>, art: &PrimPath) -> Result<(), CommandError> {
+    let is_own = |attr: &&str| {
+        ["live:kind", "knockout"].contains(attr)
+            || attr.starts_with("blend:")
+            || attr.starts_with("repeat:")
+    };
+    let view = tx.stage().require_prim(art)?;
+    let own = view.attr_names().into_iter().filter(is_own);
+    let own: Vec<String> = own.map(str::to_owned).collect();
+    own.iter()
+        .try_for_each(|attr| Ok(tx.clear_attr(art, attr)?))
 }
 
 pub struct ReleaseBlend;
@@ -253,7 +249,7 @@ impl Command for ExpandBlend {
 }
 
 /// Makes objects of the steps of the blend `art`, which is a group with these then.
-pub fn expand_blend(tx: &mut Transaction<'_>, art: &PrimPath) -> Result<(), CommandError> {
+pub(super) fn expand_blend(tx: &mut Transaction<'_>, art: &PrimPath) -> Result<(), CommandError> {
     let steps = steps(tx.stage(), art);
     let (line, objects) = parts(tx.stage(), art);
     // Each two objects, and what is between them: directly below the upper one.
