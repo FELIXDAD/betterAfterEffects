@@ -175,6 +175,27 @@ pub(crate) fn edit_text(cx: &mut PanelContext<'_>, layer: &PrimPath) -> bool {
     true
 }
 
+/// Whether `source` is changed in a program of its own: a drawing, a photo, a sequence, or one of
+/// their layers or artboards. (A composition is changed here.)
+pub(crate) fn is_document(stage: &bae_model::Stage, source: &PrimPath) -> bool {
+    use bae_model::{PrimType, document};
+    (stage.prim(source)).is_some_and(|v| v.is_a(&PrimType::SEQUENCE))
+        || document::shown(stage, source, None).is_some()
+        || document::photo(stage, source).is_some()
+}
+
+/// Which such document, or part of one, `layer` shows.
+pub(crate) fn document_of(stage: &bae_model::Stage, layer: &PrimPath) -> Option<PrimPath> {
+    let source = stage.prim(layer)?.value("source")?.as_prim_ref()?.clone();
+    is_document(stage, &source).then_some(source)
+}
+
+/// Opens `source` ([`document_of`]) where it is changed; what is changed there is seen here at once.
+pub(crate) fn show_document(cx: &mut PanelContext<'_>, source: &PrimPath) {
+    let params = serde_json::json!({ "path": source });
+    cx.invoke_with(bae_ui::action::ids::SHOW, params);
+}
+
 /// Resolve a timeline or Composition viewer double-click with AE's Composition preferences.
 pub(crate) fn open_clicked(
     cx: &mut PanelContext<'_>,
@@ -241,6 +262,12 @@ pub(crate) fn open_clicked(
                 drop(s);
                 cx.open_panel("composition");
                 cx.open_panel("timeline");
+                return;
+            }
+        } else if let Some(source) = document_of(cx.stage, layer) {
+            // As with a composition: Alt, or the preference, opens the layer itself.
+            if (prefs.str("composition.double_click_comp_layer") == "source_comp_panel") != alt {
+                show_document(cx, &source);
                 return;
             }
         } else if (prefs.str("composition.double_click_footage_layer") == "source_footage_panel")

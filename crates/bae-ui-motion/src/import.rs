@@ -496,8 +496,21 @@ fn its_file(cx: &PanelContext<'_>, session: &SharedSession, command: &str) -> Op
 }
 
 /// Edit > Edit Original (Cmd/Ctrl+E): the footage file in the application the
-/// system opens it with; of layers from Illustrator, the document they are from.
-pub(crate) fn edit_original(cx: &PanelContext<'_>, session: &SharedSession) {
+/// system opens it with; of layers from Illustrator, the document they are from;
+/// a drawing of this project, in the program it is drawn in.
+pub(crate) fn edit_original(cx: &mut PanelContext<'_>, session: &SharedSession) {
+    let (items, layers) = {
+        let s = session.lock();
+        (s.selected_items.clone(), s.selected_layers.clone())
+    };
+    use crate::layer_panel::{document_of, is_document, show_document};
+    let document = match items.is_empty() {
+        true => layers.iter().find_map(|l| document_of(cx.stage, l)),
+        false => items.into_iter().find(|i| is_document(cx.stage, i)),
+    };
+    if let Some(document) = document {
+        return show_document(cx, &document);
+    }
     if session.lock().selected_items.is_empty() {
         let files = crate::artwork::follow::originals(cx, session);
         if !files.is_empty() {

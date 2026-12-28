@@ -1,6 +1,6 @@
 //! The Layer panel's time ruler: dragging an end trims the layer.
 
-use super::Harness;
+use super::{Harness, Invocation, PanelRequests, json};
 use crate::layer_panel::LayerPanel;
 use bae_model::{PrimPath, Time, Value};
 use bae_motion::query;
@@ -1002,4 +1002,77 @@ fn roto_gpu_freeze_finishes_inclusive_range_and_keeps_the_seed() {
         prim.value("param:50002"),
         Some(&bae_model::Value::Bool(false))
     );
+}
+
+/// A layer that shows a drawing of the project opens it where it is drawn: by a double click, by
+/// Open Layer Source and by Edit Original. With Alt the layer itself.
+#[test]
+fn a_layer_of_a_drawing_opens_it_in_its_own_program() {
+    use crate::actions::ids;
+    use bae_model::{Op, PrimType};
+    use bae_ui::action::ids::SHOW;
+    let mut h = Harness::new();
+    let (comp, solid, _) = h.comp_with_layers();
+    let kinds = [
+        ("/drawings", PrimType::FOLDER),
+        ("/drawings/logo", PrimType::DRAWING),
+        ("/drawings/logo/artboards", PrimType::FOLDER),
+        ("/drawings/logo/artboards/page", PrimType::ARTBOARD),
+    ];
+    let made = h
+        .stage
+        .transact::<_, bae_model::ModelError>(&h.author, "Draw", |tx| {
+            kinds.into_iter().try_for_each(|(path, kind)| {
+                tx.apply(Op::CreatePrim {
+                    path: PrimPath::new(path).unwrap(),
+                    specifier: Default::default(),
+                    prim_type: Some(kind),
+                    index: None,
+                })
+                .map(|_| ())
+            })
+        });
+    made.unwrap();
+    let source = json!({"comp": comp, "kind": "footage", "source": "/drawings/logo"});
+    let layer = h.run("layer.create", source)["path"].clone();
+    let layer = PrimPath::new(layer.as_str().unwrap()).unwrap();
+    let asked = |requests: &PanelRequests| {
+        let mut of = requests.invocations.iter();
+        of.find(|i| i.id == SHOW).map(|i| i.params["path"].clone())
+    };
+    let clicked = |h: &Harness, layer: &PrimPath, alt: bool| {
+        let mut requests = PanelRequests::default();
+        let id = bae_ui::PanelId::new("timeline");
+        let mut cx = bae_ui::PanelContext::new(
+            &id,
+            "Timeline",
+            &h.stage,
+            &h.author,
+            &h.resources,
+            &mut requests,
+        );
+        crate::layer_panel::open_clicked(
+            &mut cx,
+            &h.session(),
+            layer,
+            alt,
+            crate::tools::Tool::Selection,
+            &mut crate::common::EvalCache::default(),
+        );
+        requests
+    };
+    let drawing = Some(json!("/drawings/logo"));
+    assert_eq!(asked(&clicked(&h, &layer, false)), drawing);
+    assert_eq!(h.session().lock().layer_panel, None);
+    assert_eq!(asked(&clicked(&h, &layer, true)), None);
+    assert_eq!(h.session().lock().layer_panel, Some(layer.clone()));
+    assert_eq!(asked(&clicked(&h, &solid, false)), None);
+
+    let mut viewer = crate::viewer::CompositionViewer::new(None);
+    h.frame("composition", &mut viewer, Vec::new());
+    h.session().lock().selected_layers = vec![layer];
+    for id in [ids::OPEN_LAYER_SOURCE, ids::EDIT_ORIGINAL] {
+        let requests = h.action(&mut viewer, Invocation::new(id));
+        assert_eq!(asked(&requests), drawing, "{id}");
+    }
 }

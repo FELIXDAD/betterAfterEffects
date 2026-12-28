@@ -2832,7 +2832,8 @@ pub(crate) fn new_folder(cx: &mut PanelContext<'_>, session: &SharedSession) {
 
 /// Layer ▸ Open Layer: the Layer panel (not for cameras and lights). Open
 /// Layer Source: a pre-comp's composition, footage in the Footage panel, a
-/// solid in the Layer panel; nothing for layers without a source (AE).
+/// solid in the Layer panel, a drawing in the program it is drawn in; nothing
+/// for layers without a source (AE).
 fn open_layer(cx: &mut PanelContext<'_>, session: &SharedSession, layer: &PrimPath, source: bool) {
     use crate::project::{ItemKind, item_kind};
     if matches!(
@@ -2851,6 +2852,10 @@ fn open_layer(cx: &mut PanelContext<'_>, session: &SharedSession, layer: &PrimPa
             why::say(cx, ids::OPEN_LAYER_SOURCE, why::NO_SOURCE);
             return;
         };
+        if let Some(document) = crate::layer_panel::document_of(cx.stage, layer) {
+            crate::layer_panel::show_document(cx, &document);
+            return;
+        }
         match item_kind(cx.stage, &src) {
             Some(ItemKind::Comp) => {
                 session.lock().open_comp(&src);
