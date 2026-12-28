@@ -131,9 +131,18 @@ impl AudioMix {
             };
             let track_pan = balance(&track.info.path);
             for h in heard(track) {
-                let Some(input) = input(stage, h.clip, (place, solo), outer) else {
+                let Some(mut input) = input(stage, h.clip, (place, solo), outer) else {
                     continue;
                 };
+                let effects = crate::audio_fx::Rack::read(stage, &h.clip.path);
+                let timing = timing(&h, frame);
+                if let (Input::File(footage), true) = (&mut input, effects.listens()) {
+                    // (As [`Track::listen`] asks for it.)
+                    let ends = [timing.in_point, timing.out_point];
+                    let ends = ends.map(|t| timing.layer_time(t).as_seconds());
+                    let part = (ends[0].min(ends[1]).max(0.0), ends[0].max(ends[1]));
+                    footage.listens = Some(part);
+                }
                 let (own, level) = level_of(stage, &h.clip.path, "audio:level");
                 let view = stage.prim(&h.clip.path);
                 let gain = view.and_then(|v| v.value("audio:gain")?.as_f64());
@@ -147,7 +156,7 @@ impl AudioMix {
                 tracks.push(Track {
                     input,
                     kernel: None,
-                    timing: timing(&h, frame),
+                    timing,
                     remap: None,
                     loudness: Loudness {
                         levels: parts.levels(),
@@ -157,7 +166,7 @@ impl AudioMix {
                         ..Loudness::default()
                     },
                     glides: None,
-                    effects: crate::audio_fx::Rack::read(stage, &h.clip.path),
+                    effects,
                     late: true,
                     whose: Some(Whose {
                         clip: h.clip.path.clone(),

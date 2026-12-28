@@ -44,7 +44,10 @@ const KINDS: [(&str, &str, f64); 4] = [
 ];
 /// The switches that do something: their control, what the command calls them, and the control
 /// that says how much of it there is or which kind.
-const SWITCHES: [(&str, &str, &str); 6] = [
+const SWITCHES: [(&str, &str, &str); 9] = [
+    ("noise", "noise", "noise_by"),
+    ("ess", "ess", "ess_by"),
+    ("reverb", "echo", "reverb_by"),
     ("rumble", "rumble", "rumble_by"),
     ("hum", "hum", "hum_by"),
     ("dynamics", "dynamics", "dynamics_by"),
@@ -498,6 +501,16 @@ impl Side for Essential {
                 Value::Number(amount) if id == more => params["amount"] = json!(amount),
                 Value::Text(preset) if id == more => params["preset"] = json!(preset),
                 _ => continue,
+            }
+            // (After Effects has none of these three.)
+            let own = match part {
+                "noise" => "BAE DeNoise",
+                "ess" => "BAE DeEsser",
+                "echo" => "BAE DeReverb",
+                _ => "",
+            };
+            if let Some(own) = bae_effects::premiere::sound(own) {
+                params["definition"] = json!(own.definition());
             }
             return cx.invoke_with("clip.sound_part", params);
         }

@@ -342,6 +342,7 @@ fn apply(lists: &Lists, name: &str, clips: &[PrimPath]) -> Option<Value> {
         let called = (own.id != own.match_name).then_some(called);
         return Some(json!({
             "layers": clips, "match_name": own.match_name, "values": own.values(), "name": called,
+            "definition": own.definition(),
         }));
     }
     let all = lists.effects.snapshot();

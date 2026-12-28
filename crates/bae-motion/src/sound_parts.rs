@@ -22,6 +22,14 @@ const HIGH_PASS: &str = "ADBE Aud HiLo";
 const EQ: &str = "ADBE Param EQ";
 const REVERB: &str = "ADBE Aud Reverb";
 const COMPRESSOR: &str = "ADBE Aud Compressor";
+const NOISE: &str = "BAE DeNoise";
+const ESS: &str = "BAE DeEsser";
+const ECHO: &str = "BAE DeReverb";
+
+/// One after the other, however they were turned on: what is not to be heard goes first.
+const ORDER: [&str; 9] = [
+    "noise", "rumble", "hum", "echo", "ess", "dynamics", "eq", "vocal", "reverb",
+];
 
 pub struct SoundPart {
     defs: Arc<Registry<EffectDef>>,
@@ -37,7 +45,7 @@ impl SoundPart {
 #[derive(Deserialize, JsonSchema)]
 pub struct SoundPartParams {
     pub clips: Vec<PrimPath>,
-    /// `rumble`, `hum`, `dynamics`, `eq`, `vocal` or `reverb`.
+    /// `noise`, `rumble`, `hum`, `ess`, `echo`, `dynamics`, `eq`, `vocal` or `reverb`.
     pub part: String,
     #[serde(default = "yes")]
     pub on: bool,
@@ -45,6 +53,9 @@ pub struct SoundPartParams {
     pub amount: Option<f64>,
     /// Which of the ways there are; the first when left out.
     pub preset: Option<String>,
+    /// What the effect is, for one that is not among the program's (`noise`, `ess`, `echo`).
+    #[serde(default)]
+    pub definition: Option<EffectDef>,
 }
 
 fn yes() -> bool {
@@ -69,6 +80,9 @@ fn bands(all: [[f64; 3]; 3]) -> Vec<(u32, f64)> {
 fn made(part: &str, amount: f64, preset: &str) -> Option<(&'static str, Vec<(u32, f64)>)> {
     let amount = amount.clamp(0.0, 10.0);
     Some(match part {
+        "noise" => (NOISE, vec![(1, 10.0 * amount)]),
+        "ess" => (ESS, vec![(1, 10.0 * amount)]),
+        "echo" => (ECHO, vec![(1, 10.0 * amount)]),
         // What is lower than a voice goes.
         "rumble" => (HIGH_PASS, vec![(1, 1.0), (2, 40.0 + 12.0 * amount)]),
         // The mains and the first two above it.
@@ -149,16 +163,22 @@ impl Command for SoundPart {
     type Output = ();
     const ID: &'static str = "clip.sound_part";
     const TITLE: &'static str = "Essential Sound";
-    const DESCRIPTION: &'static str = "Turn a switch of Essential Sound on or off for the sounds of clips: against rumble or hum, dynamics, an equalizer, a clearer voice, reverb. Each is an effect of its own on the clip.";
+    const DESCRIPTION: &'static str = "Turn a switch of Essential Sound on or off for the sounds of clips: against noise, rumble, hum, sharp s sounds or echo, dynamics, an equalizer, a clearer voice, reverb. Each is an effect of its own on the clip.";
 
     fn run(&self, tx: &mut Transaction<'_>, p: SoundPartParams) -> Result<(), CommandError> {
         for clip in &p.clips {
-            let all = effects_of(tx.stage(), clip).into_iter();
-            let is = |e: &PrimPath| {
-                let view = tx.stage().prim(e);
-                view.is_some_and(|v| v.value(PART).and_then(Value::as_str) == Some(&p.part))
+            let all = effects_of(tx.stage(), clip);
+            let place = |e: &PrimPath| {
+                let view = tx.stage().prim(e)?;
+                let part = view.value(PART)?.as_str()?;
+                ORDER.iter().position(|own| *own == part)
             };
-            let own = { all }.find(is);
+            let own_place = ORDER.iter().position(|own| *own == p.part);
+            let own = all
+                .iter()
+                .find(|e| place(e) == own_place && own_place.is_some());
+            let own = own.cloned();
+            let index = all.iter().position(|e| place(e) > own_place);
             if !p.on {
                 let effects: Vec<_> = own.into_iter().collect();
                 if !effects.is_empty() {
@@ -196,9 +216,9 @@ impl Command for SoundPart {
                         layers: vec![clip.clone()],
                         match_name: name.to_owned(),
                         values: values.collect(),
-                        definition: None,
+                        definition: p.definition.clone(),
                         name: None,
-                        index: None,
+                        index,
                     };
                     let made = ApplyEffect::new(self.defs.clone()).run(tx, apply)?;
                     let effect = made.effects.into_iter().next();

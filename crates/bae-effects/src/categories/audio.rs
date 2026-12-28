@@ -18,6 +18,7 @@ mod delay;
 mod eq;
 mod filter;
 mod processing;
+pub(crate) mod repair;
 mod reverb;
 mod reverse;
 mod stereo;

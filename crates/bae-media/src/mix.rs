@@ -16,6 +16,7 @@ use nested::Nested;
 use remap::Remap;
 use sinc::Sinc;
 
+use crate::audio_fx::spectral::{self, Print};
 use crate::conform::ConformedAudio;
 use crate::item_sound::ItemSound;
 use bae_anim::LayerTiming;
@@ -71,6 +72,8 @@ struct Footage {
     picked: Vec<f32>,
     /// It plays, and is opened on another thread.
     aside: Option<aside::Aside>,
+    /// The part of it that has to be listened to first, in its seconds ([`Print`]).
+    listens: Option<(f64, f64)>,
 }
 
 impl Footage {
@@ -92,7 +95,12 @@ impl Footage {
             pick: None,
             picked: Vec::new(),
             aside: None,
+            listens: None,
         }
+    }
+
+    fn print_key(&self, part: (f64, f64)) -> spectral::Key {
+        spectral::key(self.path.clone(), part, self.pick)
     }
 
     /// It is opened again when it is needed.
@@ -584,6 +592,9 @@ impl Track {
             return self.add_remapped(start, rate, out, (a, b));
         }
         let src_rate = self.input.rate(rate);
+        if self.effects.listens() {
+            self.listen(rate)?;
+        }
         let layer_time = |i| {
             self.timing
                 .layer_time(sample_to_time(start + i as i64, rate))
@@ -602,6 +613,10 @@ impl Track {
             rate,
             (head / src_rate, step * f64::from(rate) / src_rate),
         );
+        // (Some effects are late: they get what comes so much earlier.)
+        let head = head + self.effects.late(rate) as f64 * step;
+        let warm_up = self.effects.warm_up(rate);
+        let from = head - warm_up as f64 * step;
         let tail = head + (b - a - 1) as f64 * step;
         let aligned = (step.abs() - 1.0).abs() < 1e-9 && (head - head.round()).abs() < 1e-5;
         let kernel = if matches!(self.input, Input::Silence) || aligned {
@@ -614,10 +629,10 @@ impl Track {
             self.kernel.as_ref()
         };
         let radius = kernel.map_or(0, |k| k.radius as u64);
-        let base = (head.min(tail).max(0.0).floor() as u64).saturating_sub(radius);
-        let last = head.max(tail).ceil() as u64 + radius + 1;
+        let base = (from.min(tail).max(0.0).floor() as u64).saturating_sub(radius);
+        let last = from.max(tail).ceil() as u64 + radius + 1;
         let channels = self.input.channels();
-        let data = if head.max(tail) >= 0. {
+        let data = if from.max(tail) >= 0. {
             self.input.read(base, last - base, rate)?
         } else {
             &[][..]
@@ -633,21 +648,29 @@ impl Track {
             )
         };
         let moves = self.loudness.moves() || self.glides.is_some();
+        // What of the source is `n` samples after the first.
+        let at = |n: f64| {
+            let pos = head + n * step - base as f64;
+            if frames == 0 || pos < -1e-5 || pos >= frames as f64 {
+                [0.0; 2]
+            } else if let Some(k) = kernel {
+                k.sample(data, channels, pos.max(0.0))
+            } else {
+                let frame = (pos.round() as usize).min(frames - 1) * channels;
+                [data[frame], data[frame + 1.min(channels - 1)]]
+            }
+        };
+        for n in (1..=warm_up).rev() {
+            let before = at(-(n as f64));
+            self.effects.process(before, rate, || layer_time(a));
+        }
         // Evaluate keyframes at short block boundaries, then ramp in linear gain.
         for offset in (a..b).step_by(32) {
             let end = (offset + 32).min(b);
             let from = gain_at(offset);
             let to = if moves { gain_at(end) } else { from };
             for (i, dst) in out[offset..end].iter_mut().enumerate() {
-                let pos = head + (offset + i - a) as f64 * step - base as f64;
-                let sample = if frames == 0 || pos < -1e-5 || pos >= frames as f64 {
-                    [0.0; 2]
-                } else if let Some(k) = kernel {
-                    k.sample(data, channels, pos.max(0.0))
-                } else {
-                    let frame = (pos.round() as usize).min(frames - 1) * channels;
-                    [data[frame], data[frame + 1.min(channels - 1)]]
-                };
+                let sample = at((offset + i - a) as f64);
                 let sample = self
                     .effects
                     .process(sample, rate, || layer_time(offset + i));
@@ -659,6 +682,43 @@ impl Track {
         }
         Ok(())
     }
+}
+
+impl Track {
+    /// What the recording sounds like when nobody speaks, for the effects that need it: of all of
+    /// it that is heard here.
+    fn listen(&mut self, rate: u32) -> Result<(), MediaError> {
+        let ends = [self.timing.in_point, self.timing.out_point].map(|t| self.source_seconds(t));
+        let part = (ends[0].min(ends[1]).max(0.0), ends[0].max(ends[1]));
+        let key = match &self.input {
+            Input::File(footage) => Some(footage.print_key(part)),
+            _ => None,
+        };
+        if let Some(print) = key.as_ref().and_then(Print::known) {
+            self.effects.learn(&print);
+            return Ok(());
+        }
+        let own = self.input.rate(rate);
+        let channels = self.input.channels();
+        let mut heard = Vec::new();
+        for (from, long) in Print::moments(part) {
+            let (first, many) = ((from * own) as u64, (long * own) as u64);
+            heard.push(stereo(self.input.read(first, many, rate)?, channels, None));
+        }
+        let print = Print::of(&heard, own.round() as u32).unwrap_or_default();
+        self.effects.learn(&match key {
+            Some(key) => print.keep(key),
+            None => Arc::new(print),
+        });
+        Ok(())
+    }
+}
+
+/// Two of the channels of interleaved samples: the first ones, or those that are named.
+fn stereo(samples: &[f32], channels: usize, pick: Option<[usize; 2]>) -> Vec<[f32; 2]> {
+    let two = pick.unwrap_or([0, 1]).map(|c| c.min(channels.max(1) - 1));
+    let frames = samples.chunks_exact(channels.max(1));
+    frames.map(|frame| two.map(|c| frame[c])).collect()
 }
 
 fn duration_of(stage: &Stage, comp: &PrimPath) -> Time {

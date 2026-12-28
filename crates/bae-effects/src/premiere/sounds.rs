@@ -2,9 +2,12 @@
 //! has one for what is a setting of one of these, it is this one set so.
 
 use std::collections::BTreeMap;
+use std::sync::OnceLock;
 
-use bae_model::Value;
 use bae_model::effect::param_attr;
+use bae_model::{EffectDef, Value};
+
+use crate::Builtin;
 
 pub struct Sound {
     /// Names it in the panel.
@@ -38,12 +41,14 @@ const fn set(id: &'static str, of: Sound, values: &'static [(u32, f64)]) -> Soun
 
 const LEVELS: &str = "Amplitude and Compression";
 const FILTERS: &str = "Filter and EQ";
+const REPAIR: &str = "Noise Reduction/Restoration";
 const PASS: &str = "ADBE Aud HiLo";
 const MIXER: &str = "ADBE Aud Stereo Mixer";
 
 #[rustfmt::skip]
-pub const SOUNDS: [Sound; 18] = [
+pub const SOUNDS: [Sound; 21] = [
     own("ADBE Aud Compressor", LEVELS, ["Compressor", "压缩程序"]),
+    own("BAE DeEsser", LEVELS, ["DeEsser", "消除齿音"]),
     own("ADBE Aud Gate", LEVELS, ["Gate", "门"]),
     own("ADBE Aud Delay", "Delay and Echo", ["Delay", "延迟"]),
     own("ADBE Aud BT", FILTERS, ["Bass & Treble", "低音和高音"]),
@@ -52,6 +57,8 @@ pub const SOUNDS: [Sound; 18] = [
     set("lowpass", own(PASS, FILTERS, ["Lowpass", "低通"]), &[(1, 2.0), (2, 8000.0)]),
     own("ADBE Aud_Flange", "Modulation", ["Flange & Chorus", "变调与合声"]),
     own("ADBE Aud Modulator", "Modulation", ["Modulator", "调制器"]),
+    own("BAE DeNoise", REPAIR, ["DeNoise", "降噪"]),
+    own("BAE DeReverb", REPAIR, ["DeReverb", "减少混响"]),
     own("ADBE Aud Reverb", "Reverb", ["Reverb", "混响"]),
     own("ADBE Aud Distortion", "Special", ["Distortion", "扭曲"]),
     own("ADBE Aud Tone", "Special", ["Tone", "音调"]),
@@ -69,15 +76,32 @@ pub fn sound(id: &str) -> Option<&'static Sound> {
     SOUNDS.iter().find(|s| s.id == id)
 }
 
+/// BAE's own effects of sounds, which After Effects does not have.
+pub fn repairs() -> &'static [Builtin] {
+    static ALL: OnceLock<[Builtin; 3]> = OnceLock::new();
+    ALL.get_or_init(crate::categories::audio::repair::all)
+}
+
+fn known(match_name: &str) -> Option<&'static Builtin> {
+    let own = repairs().iter().find(|b| b.info.match_name == match_name);
+    own.or_else(|| crate::get(match_name))
+}
+
 /// Whether `match_name` is an effect of sounds.
 pub fn is_sound(match_name: &str) -> bool {
-    crate::get(match_name).is_some_and(|b| b.info.category == "Audio")
+    known(match_name).is_some_and(|b| b.info.category == "Audio")
 }
 
 impl Sound {
+    /// What it is, for a command that does not find it among After Effects'.
+    pub fn definition(&self) -> Option<&'static EffectDef> {
+        let mut own = repairs().iter().map(|b| b.def());
+        own.find(|d| d.match_name == self.match_name)
+    }
+
     /// What is not as the effect has it at first.
     pub fn values(&self) -> BTreeMap<String, Value> {
-        let def = crate::get(self.match_name).map(|b| b.registered_def());
+        let def = known(self.match_name).map(|b| b.registered_def());
         let typed = |id: u32, value: f64| {
             let param = def.as_ref()?.param(id)?;
             Some(match param.default {
@@ -105,6 +129,11 @@ mod tests {
             assert!(!SOUNDS[..i].iter().any(|o| o.id == s.id || o.name == s.name));
         }
         assert!(!is_sound("ADBE Gaussian Blur 2"));
+        // Three are not After Effects': they bring what they are.
+        let brings = SOUNDS.iter().filter(|s| s.definition().is_some());
+        assert_eq!(brings.count(), repairs().len());
+        assert!(crate::get("BAE DeNoise").is_none());
+        assert!(crate::registries::clip_only("BAE DeNoise").is_some());
         let invert = sound("invert").unwrap().values();
         assert_eq!(invert["param:0005"], Value::Bool(true));
     }

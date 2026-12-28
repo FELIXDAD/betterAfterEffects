@@ -12,6 +12,15 @@ pub(super) trait Processor: Send {
         false
     }
     fn apply(&mut self, frame: [f32; 2], values: &[f64], rate: u32) -> [f32; 2];
+    /// How many samples later what goes in comes out.
+    fn late(&self, _rate: u32) -> usize {
+        0
+    }
+    /// It has to know first what the recording sounds like ([`spectral::Print`]).
+    fn listens(&self) -> bool {
+        false
+    }
+    fn learn(&mut self, _: &std::sync::Arc<spectral::Print>) {}
 }
 struct Definition {
     name: &'static str,
@@ -29,6 +38,7 @@ pub use eq::eq_band_response_db;
 mod filter;
 mod reverb;
 mod reverse;
+pub(crate) mod spectral;
 mod stereo;
 mod svf;
 const DEFINITIONS: &[Definition] = &[
@@ -113,6 +123,25 @@ const DEFINITIONS: &[Definition] = &[
         defaults: &[100.0, 75.0, 25.0, 10.0, 90.0, 10.0],
         reverse: false,
         create: || Box::new(reverb::Main::default()),
+    },
+    // (These three are BAE's: `bae_effects::premiere::repairs`.)
+    Definition {
+        name: "BAE DeNoise",
+        defaults: &[50.0],
+        reverse: false,
+        create: || Box::new(spectral::Spectral::<spectral::Noise>::default()),
+    },
+    Definition {
+        name: "BAE DeEsser",
+        defaults: &[50.0],
+        reverse: false,
+        create: || Box::new(spectral::Spectral::<spectral::Ess>::default()),
+    },
+    Definition {
+        name: "BAE DeReverb",
+        defaults: &[50.0],
+        reverse: false,
+        create: || Box::new(spectral::Spectral::<spectral::Echo>::default()),
     },
 ];
 
@@ -215,6 +244,26 @@ impl Rack {
             instance.prepare(rate);
         }
         self.prepared_rate = Some(rate);
+    }
+    /// How much later all of it is: what is given to it has to be of so much later.
+    pub fn late(&self, rate: u32) -> usize {
+        self.effects.iter().map(|i| i.state.late(rate)).sum()
+    }
+    /// How many samples before the first have to go through it after [`Rack::begin`], so that the
+    /// first is right.
+    pub fn warm_up(&self, rate: u32) -> usize {
+        match self.seek_origin {
+            Some(_) => 2 * self.late(rate),
+            None => 0,
+        }
+    }
+    /// One of them has to know first what the recording sounds like.
+    pub fn listens(&self) -> bool {
+        self.effects.iter().any(|i| i.state.listens())
+    }
+    pub fn learn(&mut self, print: &std::sync::Arc<spectral::Print>) {
+        let all = self.effects.iter_mut().map(|i| &mut i.state);
+        all.filter(|s| s.listens()).for_each(|s| s.learn(print));
     }
     pub fn begin(&mut self, start: i64, end: i64, rate: u32, source_clock: (f64, f64)) {
         self.seek_origin = (self.next != Some((start, rate))).then_some(source_clock);

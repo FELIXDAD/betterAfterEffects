@@ -120,6 +120,26 @@ fn a_switch_of_essential_sound() {
     run(&mut stage, "clip.sound_part", off.clone()).unwrap();
     assert!(effects_of(&stage, &clip).is_empty());
     run(&mut stage, "clip.sound_part", off).unwrap();
+    // One the program does not know brings what it is; it goes before those that are there.
+    let mut noise = high_pass();
+    noise.match_name = "BAE DeNoise".into();
+    noise.params.remove(0);
+    noise.params[0].id = 1;
+    let eq = json!({"clips": [clip], "part": "rumble"});
+    run(&mut stage, "clip.sound_part", eq).unwrap();
+    let new = json!({"clips": [clip], "part": "noise", "amount": 8.0, "definition": noise});
+    run(&mut stage, "clip.sound_part", new).unwrap();
+    let names = effects_of(&stage, &clip).into_iter().map(|e| {
+        let view = stage.prim(&e).unwrap();
+        let name = view.value("match_name").unwrap().as_str().unwrap();
+        (
+            name.to_owned(),
+            view.value("param:0001").unwrap().as_f64().unwrap(),
+        )
+    });
+    let names: Vec<_> = names.collect();
+    assert_eq!(names[0], ("BAE DeNoise".to_owned(), 80.0));
+    assert_eq!(names[1].0, "ADBE Aud HiLo");
     let wrong = json!({"clips": [clip], "part": "louder"});
     assert!(run(&mut stage, "clip.sound_part", wrong).is_err());
 }

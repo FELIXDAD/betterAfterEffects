@@ -450,3 +450,58 @@ fn what_is_held_is_heard() {
     });
     near(scene.left("/cut", [1.0]), [0.0]);
 }
+
+/// Effects that need a whole window of the sound before anything comes out are not heard later
+/// for it, and not silent at first: neither where the clip begins nor where one starts to listen.
+#[test]
+fn late_effects_are_on_time() {
+    let with = |effects: &[&str]| {
+        scene(|tx| {
+            clip(tx, "/cut/a1/a", "/tone", [1.0, 4.0, 2.0], &[]);
+            create(tx, "/cut/a1/a/effects", PrimType::FOLDER, &[]);
+            for (i, name) in effects.iter().enumerate() {
+                let own = [
+                    ("match_name", Value::String((*name).into())),
+                    ("param:0001", Value::Float(0.0)),
+                ];
+                let path = format!("/cut/a1/a/effects/e{i}");
+                create(tx, &path, PrimType::EFFECT, &own);
+            }
+        })
+    };
+    // Before it, its first sample, inside, its last and behind it.
+    let times = [0.5, 1.0, 1.01, 2.5, 3.9999, 4.5];
+    let plain = with(&[]).left("/cut", times);
+    assert_eq!((plain[0], plain[5]), (0.0, 0.0));
+    assert!(plain[1] > 0.19 && plain[4] > 0.49, "{plain:?}");
+    for effects in [
+        &["BAE DeNoise"][..],
+        &["BAE DeEsser"],
+        &["BAE DeReverb", "BAE DeEsser", "BAE DeNoise"],
+    ] {
+        let scene = with(effects);
+        near(scene.left("/cut", times), plain);
+        // And all along, block after block, from before it on.
+        let mut mix = AudioMix::from_stage(&scene.stage, &p("/cut"));
+        let from = i64::from(RATE) * 9 / 10;
+        let mut last = 0.0;
+        for block in 0..40_i64 {
+            let mut out = [[0.0; 2]; 500];
+            let start = from + block * 500;
+            mix.render(start, RATE, &mut out).unwrap();
+            for (i, [left, _]) in out.into_iter().enumerate() {
+                let at = start + i as i64;
+                let is = match at < i64::from(RATE) {
+                    true => 0.0,
+                    false => (at + i64::from(RATE)) as f32 / (RATE * 10) as f32,
+                };
+                assert!(
+                    (left - is).abs() < 1e-3,
+                    "{effects:?} at {at}: {left}, not {is}"
+                );
+                last = left;
+            }
+        }
+        assert!(last > 0.2);
+    }
+}

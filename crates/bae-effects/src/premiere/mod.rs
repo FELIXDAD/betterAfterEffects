@@ -23,7 +23,7 @@ use crate::params::Params;
 use crate::target::{EffectTarget, TargetEffect, in_texel_space};
 use crate::{Builtin, rust_builtin};
 
-pub use sounds::{SOUNDS, Sound, is_sound, sound};
+pub use sounds::{SOUNDS, Sound, is_sound, repairs, sound};
 
 const WGSL: bae_gpu::Wgsl = crate::wgsl!("clip.wgsl");
 const LABEL: &str = "bae.effects.clip";

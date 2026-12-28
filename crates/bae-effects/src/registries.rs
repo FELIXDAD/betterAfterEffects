@@ -53,7 +53,9 @@ pub fn clip_only(match_name: &str) -> Option<Arc<EffectDef>> {
 fn own(match_name: &str) -> Option<&'static (Arc<EffectDef>, Arc<EffectInfo>)> {
     static OWN: OnceLock<Vec<(Arc<EffectDef>, Arc<EffectInfo>)>> = OnceLock::new();
     let own = OWN.get_or_init(|| {
-        let own = crate::premiere::own().iter();
+        let own = crate::premiere::own()
+            .iter()
+            .chain(crate::premiere::repairs());
         own.map(|e| (Arc::new(e.def().clone()), Arc::new(e.info.clone())))
             .collect()
     });
