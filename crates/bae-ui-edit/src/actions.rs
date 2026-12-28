@@ -6,7 +6,7 @@ use std::collections::BTreeSet;
 
 use bae_app::AppBuilder;
 use bae_edit::query::{self, Clip, TrackKind};
-use bae_edit::{Edge, Fit, Timeline, Trim, three_points, wants_fit};
+use bae_edit::{Edge, Fit, Timeline, Trim, points_of, three_points, wants_fit};
 use bae_model::{PrimPath, Stage, Time};
 use bae_ui::action::ids;
 use bae_ui::{ActionHandler, ActionInfo, CommandVariant, Invocation, PanelContext};
@@ -21,6 +21,7 @@ use crate::monitor::cut_of;
 use crate::project;
 use crate::session::{Deck, EditSession, Points, SharedEdit, Tool};
 use crate::steps;
+use crate::subclips;
 use crate::timeline::{HIGH, LARGE, LOW, ROW, fit, look_at};
 
 pub(crate) const TOOL: &str = "edit.tool";
@@ -186,6 +187,11 @@ pub(crate) fn run(shared: &SharedEdit, action: &Invocation, cx: &mut PanelContex
     if let DUPLICATE | SEQUENCE_OF | CLEAN = action.id.as_str() {
         session.sync(cx.stage);
         project::run(&mut session, cx, &action.id, &action.params);
+        return true;
+    }
+    if let subclips::MAKE | subclips::EDIT = action.id.as_str() {
+        session.sync(cx.stage);
+        subclips::run(&mut session, cx, &action.id);
         return true;
     }
     if action.id == captions::CAPTION {
@@ -1041,7 +1047,9 @@ fn other(
             .find(|i| query::source(stage, i).is_some());
         let item = item.ok_or("No clip is selected in the project panel.")?;
         let marked = source.and_then(|s| s.marks_of(item).0);
-        return Ok((item.clone(), marked.unwrap_or_default(), None));
+        let begins = || Some(query::source(stage, item)?.part?.0);
+        let from = marked.or_else(begins).unwrap_or_default();
+        return Ok((item.clone(), from, None));
     }
     let open = source.and_then(|s| Some((s.active.clone()?, s.marks().0, s.playhead())));
     let (item, marked, now) = open.ok_or("Nothing is open in the source monitor.")?;
@@ -1179,7 +1187,8 @@ fn tracks(session: &mut EditSession, what: &str, half: Option<usize>, by: i64) {
 }
 
 /// Those that move through time and mark it: a source monitor has its own.
-const OWN: [&str; 9] = [
+const OWN: [&str; 10] = [
+    subclips::MAKE,
     MARKER,
     GO,
     STEP,
@@ -1225,11 +1234,14 @@ pub(crate) fn placing(
     let item = source.active.clone();
     let item = item.filter(|_| session.timeline().is_some());
     let item = item.ok_or_else(|| says("Nothing is open in the source monitor."))?;
-    let long = source.timeline().map(|t| t.duration());
-    let (own, there) = (source.marks(), session.marks());
+    let of = query::source(stage, &item).ok_or_else(|| says("No clip is selected."))?;
+    let (own, there) = (source.marks_of(&item), session.marks());
     if fit.is_none() && wants_fit(own, there) {
         return Err(No::Fits);
     }
+    let (own, end) = points_of(&of, own);
+    // (What has no length is as long as it is in the monitor.)
+    let long = end.or_else(|| source.timeline().map(|t| t.duration()));
     let points = three_points(own, long, there, session.playhead(), fit);
     let points = points.map_err(|why| No::Says(why.0))?;
     let [video, audio] = session.patched();

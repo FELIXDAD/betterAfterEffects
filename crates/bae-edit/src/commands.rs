@@ -14,10 +14,11 @@ use crate::captions::{
     AddCaption, ImportCaptions, MergeCaptions, SplitCaption, StyleCaptions, WriteCaptions,
 };
 use crate::draft::{Draft, Edge, Refused, refuse};
-use crate::edits::{Fit, Guest, Move, Retime, STILL, Trim, Way, part_of, three_points};
+use crate::edits::{Fit, Guest, Move, Retime, STILL, Trim, Way, part_of, points_of, three_points};
 use crate::graphics;
 use crate::groups::{GroupClips, regroup};
 use crate::nest::{NestClips, Subsequence};
+use crate::parts::{EditPart, MakePart};
 use crate::paste::PasteClips;
 use crate::place::nearest_frame;
 use crate::query::{self, TrackKind};
@@ -59,6 +60,9 @@ pub fn register_commands(r: &mut CommandRegistry) -> Result<(), CommandError> {
     r.register(Subsequence)?;
     // Covers in part: `pr:menu/clip.replace-with-clip.from-source-monitor`, `pr:menu/clip.replace-with-clip.from-bin`: not compared with Premiere yet
     r.register(ReplaceSource)?;
+    // Covers in part: `pr:menu/clip.make-subclip`, `pr:menu/clip.edit-subclip`, `pr:PR-PRJ-018`: what they do was not tried beside Premiere, not dragged out of the monitor
+    r.register(MakePart)?;
+    r.register(EditPart)?;
     // Covers in part: `pr:PR-TL-026`: the command only, no tool yet
     r.register(Razor)?;
     // Covers in part: `pr:menu/clip.video-options.add-frame-hold`, `pr:menu/clip.video-options.insert-frame-hold-segment`: PR-TIMELINE-276 to 282; which clip it is where none is selected was not measured
@@ -679,7 +683,8 @@ impl Command for PlaceClip {
             }
             Some(until) => {
                 let there = (Some(p.at), Some(until));
-                let all = three_points(own, source.duration, there, p.at, p.fit)?;
+                let (own, end) = points_of(&source, own);
+                let all = three_points(own, end, there, p.at, p.fit)?;
                 (all.at, all.source_in, all.end - all.at, all.speed)
             }
         };

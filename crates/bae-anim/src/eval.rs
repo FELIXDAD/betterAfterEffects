@@ -1399,7 +1399,8 @@ fn compile_layer(
     let shown = spec_of(v, l::SOURCE).and_then(|s| s.value.as_ref()?.as_prim_ref().cloned());
     // (A footage item by itself is its own clip.)
     let shown = shown.or_else(|| v.is_a(&PrimType::ASSET).then(|| v.path().clone()));
-    let source = match shown.clone() {
+    // (A part of footage shows what all of it does.)
+    let source = match shown.as_ref().map(|p| bae_edit::query::whole(stage, p)) {
         Some(p) => match stage.prim(&p) {
             Some(sv) if sv.is_a(&PrimType::COMP) || sv.is_a(&PrimType::SEQUENCE) => {
                 let of = match sv.is_a(&PrimType::COMP) {

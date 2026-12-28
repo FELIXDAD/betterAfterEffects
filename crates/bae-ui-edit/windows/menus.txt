@@ -156,8 +156,8 @@ menubar pr.menus "Menu Bar" "菜单栏"
   menu clip_menu "Clip" "剪辑"
     item clip_rename "Rename" "重命名"
     line
-    item clip_make_subclip "Make Subclip..." "制作子剪辑..." key=Cmd+U opens=pr.subclip
-    item clip_edit_subclip "Edit Subclip..." "编辑子剪辑..." opens=pr.edit_subclip
+    item clip_make_subclip "Make Subclip..." "制作子剪辑..." key=Cmd+U
+    item clip_edit_subclip "Edit Subclip..." "编辑子剪辑..."
     item clip_edit_offline "Edit Offline..." "编辑脱机..." opens=pr.edit_offline
     item clip_source_settings "Source Settings..." "源设置..."
     line

@@ -16,6 +16,7 @@ use bae_ui_panels::values::Scrub;
 use crate::habits::{Habits, PREMIERE};
 use crate::monitor::Pair;
 use crate::play::Transport;
+use crate::subclips::Asked;
 
 /// The session, as a resource of the app.
 #[derive(Clone, Debug, Default)]
@@ -334,6 +335,8 @@ pub struct EditSession {
     pub(crate) made: Option<PrimPath>,
     /// How the source goes into the sequence once the user has said how it fits (Fit Clip).
     pub(crate) fits: Option<&'static str>,
+    /// What a subclip is made of, or the one that is edited, until its window is open.
+    pub(crate) part: Option<Asked>,
     pub tool: Tool,
     /// Dragged things stick to edges (Snap in Timeline).
     pub snap: bool,
@@ -396,6 +399,7 @@ impl Default for EditSession {
             comps: None,
             made: None,
             fits: None,
+            part: None,
             tool: Tool::default(),
             snap: true,
             linked: true,
@@ -697,7 +701,8 @@ impl EditSession {
     /// The in and the out point there are.
     pub fn marks(&self) -> Marks {
         match (self.deck, &self.active) {
-            (Deck::Source, Some(item)) => self.marks_of(item),
+            (Deck::Source, Some(item)) if let Some(own) = self.own_marks.get(item) => *own,
+            // (Of a part of footage: where that is.)
             _ => self
                 .timeline()
                 .map_or((None, None), |t| (t.sequence.mark_in, t.sequence.mark_out)),

@@ -138,6 +138,8 @@ pub static PREMIERE: Habits = Habits {
         ("edit.to_comp", "Replace With BAE Composition"),
         ("edit.open_original", "Edit Original"),
         ("edit.duplicate", "Duplicate"),
+        ("edit.make_subclip", "Make Subclip..."),
+        ("edit.edit_subclip", "Edit Subclip..."),
         ("edit.sequence_from_clip", "Sequence From Clip"),
         ("edit.clean", "Remove Unused"),
         ("edit.nest", "Nest..."),
@@ -163,6 +165,23 @@ pub static PREMIERE: Habits = Habits {
     // Covers in part: `pr:menu/file.new.bin-from-selection`: one step to undo where Premiere has two, on purpose
     // Covers in part: `pr:menu/file.adobe-dynamic-link.replace-with-after-effects-composition`: how Premiere treats sounds and transitions was not measured
     // Covers in part: `pr:menu/edit.edit-original`: comps only, no files
+    // Covers in part: `pr:menu/file.new.bin`, `pr:menu/clip.rename`, `pr:menu/file.export.media`: not tried beside Premiere yet
+    // Covers in part: `pr:menu/file.export.captions`: SubRip only
+    // Covers in part: `pr:menu/edit.paste-attributes`, `pr:menu/edit.remove-attributes`: not tried beside Premiere yet
+    // Covers in part: `pr:menu/clip.video-options.scale-to-frame-size`, `pr:menu/clip.video-options.fit-to-frame`, `pr:menu/clip.video-options.fill-frame`: not tried beside Premiere yet
+    // Covers in part: `pr:menu/clip.replace-with-clip.from-source-monitor-match-frame`, `pr:menu/sequence.show-through-edits`: not tried beside Premiere yet
+    // Covers in part: `pr:menu/sequence.match-frame`, `pr:menu/sequence.reverse-match-frame`, `pr:menu/sequence.extend-selected-edit-to-playhead`: not tried beside Premiere yet
+    // Covers in part: `pr:menu/sequence.lift`, `pr:menu/sequence.extract`, `pr:menu/sequence.close-gap`: not tried beside Premiere yet
+    // Covers in part: `pr:menu/sequence.go-to-gap.next-in-sequence`, `pr:menu/sequence.go-to-gap.previous-in-sequence`: not tried beside Premiere yet
+    // Covers in part: `pr:menu/sequence.go-to-gap.next-in-track`, `pr:menu/sequence.go-to-gap.previous-in-track`: not tried beside Premiere yet
+    // Covers in part: `pr:menu/sequence.captions.add-new-caption-track`, `pr:menu/sequence.captions.add-caption-at-playhead`: subtitles only, none of the formats of broadcasting
+    // Covers in part: `pr:menu/sequence.captions.hide-all-caption-tracks`, `pr:menu/sequence.captions.show-all-caption-tracks`: not tried beside Premiere yet
+    // Covers in part: `pr:menu/sequence.captions.show-active-caption-track-only`: not tried beside Premiere yet
+    // Covers in part: `pr:menu/sequence.captions.go-to-next-caption-segment`, `pr:menu/sequence.captions.go-to-previous-caption-segment`: not tried beside Premiere yet
+    // Covers in part: `pr:menu/markers.add-chapter-marker`, `pr:menu/markers.add-flash-cue-marker`: not tried beside Premiere yet
+    // Covers in part: `pr:menu/graphics-and-titles.new-layer.text`, `pr:menu/graphics-and-titles.new-layer.vertical-text`: typed in the Properties panel, not in the picture
+    // Covers in part: `pr:menu/window.properties`, `pr:menu/window.lumetri-color`, `pr:menu/window.text`: not tried beside Premiere yet
+    // Covers in part: `pr:menu/window.audio-track-mixer`, `pr:menu/window.audio-clip-mixer`: not tried beside Premiere yet
     // Covers in part: `pr:menu/edit.duplicate`: items of the project only, with the names After Effects gives copies
     // Covers in part: `pr:menu/edit.remove-unused`, `pr:menu/edit.consolidate-duplicates`, `pr:menu/file.new.sequence-from-clip`: not tried beside Premiere yet
     // Covers in part: `pr:menu/sequence.trim-edit`: no playing around the cut, no trimming on the pictures
@@ -202,6 +221,8 @@ pub static PREMIERE: Habits = Habits {
         ("edit_select_all", ("edit.select_all", "")),
         ("edit_edit_original", ("edit.open_original", "")),
         ("edit_duplicate", ("edit.duplicate", "")),
+        ("clip_make_subclip", ("edit.make_subclip", "")),
+        ("clip_edit_subclip", ("edit.edit_subclip", "")),
         (
             "file_new_sequence_from_clip",
             ("edit.sequence_from_clip", ""),
@@ -797,6 +818,7 @@ pub static PREMIERE: Habits = Habits {
         ("B", ("edit.tool", r#"{"tool":"ripple"}"#)),
         ("Cmd+E", ("edit.open_original", "")),
         ("Cmd+Shift+/", ("edit.duplicate", "")),
+        ("Cmd+U", ("edit.make_subclip", "")),
         ("Cmd+B", ("edit.new_bin", "")),
         ("Shift+B", ("edit.new_bin", r#"{"with":"selection"}"#)),
         ("Cmd+/", ("edit.new_bin", "")),
@@ -1635,6 +1657,11 @@ const ZH: &[(&str, &str)] = &[
     ("Sequence From Clip", "来自剪辑的序列"),
     ("Remove Unused", "移除未使用资源"),
     ("Consolidate Duplicates", "合并重复项"),
+    ("Make Subclip...", "制作子剪辑..."),
+    ("Edit Subclip...", "编辑子剪辑..."),
+    (".Subclip", ".子剪辑"),
+    ("End: {}", "结束: {}"),
+    ("Duration: {}", "持续时间: {}"),
     ("Adjustment Layer", "调整图层"),
     ("Black Video", "黑场视频"),
     ("Color Matte", "颜色遮罩"),

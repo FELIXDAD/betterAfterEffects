@@ -258,7 +258,7 @@ impl<'t> Draft<'t> {
             .source
             .as_ref()
             .and_then(|s| query::source(self.stage, s));
-        let Some(long) = source.and_then(|s| s.duration) else {
+        let Some((first, last)) = source.and_then(|s| s.reach()) else {
             return (None, None);
         };
         // (What is remapped has no end that this says, and one frame has none.)
@@ -272,7 +272,7 @@ impl<'t> Draft<'t> {
             true => self.timeline.sequence.frame_rate.frame_duration(),
             false => Time::ZERO,
         };
-        let [begin, end] = [Time::ZERO - back, long - back].map(|t| place.time_of(t));
+        let [begin, end] = [first - back, last - back].map(|t| place.time_of(t));
         let (first, last) = (begin.min(end), begin.max(end));
         match edge {
             Edge::In => (Some(first - place.start()), None),

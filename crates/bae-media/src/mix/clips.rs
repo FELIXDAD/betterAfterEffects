@@ -206,11 +206,7 @@ fn input(
 ) -> Option<Input> {
     let mut source = clip.source.clone()?;
     // A part of another item plays as that one does.
-    let whole = stage.prim(&source).and_then(|v| {
-        let part = v.value("kind")?.as_str()? == "subclip";
-        part.then(|| v.value("subclip:of")?.as_prim_ref().cloned())?
-    });
-    source = whole.unwrap_or(source);
+    source = bae_edit::query::whole(stage, &source);
     if let Some(asset) = footage_with_sound(stage, &source) {
         let file = place(&asset).or_else(|| imported_from(&asset))?;
         let mut footage = Footage::new(file, &asset);

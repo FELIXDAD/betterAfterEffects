@@ -27,16 +27,16 @@ dialog pr.gain "Audio Gain" "音频增益" runs=attr.set_many wide=196
 dialog pr.nest "Nested Sequence Name" "嵌套序列名称" runs=clip.nest wide=260
   text name "Name:" "名称:" wide=225
 
-dialog pr.subclip "Make Subclip" "制作子剪辑" wide=398
+dialog pr.subclip "Make Subclip" "制作子剪辑" runs=subclip.create wide=398
   text name "Name:" "名称:" is=Clip.Subclip001 wide=363
   check restrict "Restrict Trims To Subclip Boundaries" "将修剪限制为子剪辑边界" is=on
 
-dialog pr.edit_subclip "Edit Subclip" "编辑子剪辑" wide=433
+dialog pr.edit_subclip "Edit Subclip" "编辑子剪辑" runs=subclip.edit wide=433
   group "Source Clip" "源剪辑"
     row "Start:" "开始:"
-      note "00:00:00:00"
-      note "End: 00:01:03:24" "结束: 00:01:03:24"
-      note "Duration: 00:01:04:00" "持续时间: 00:01:04:00"
+      note all_start "00:00:00:00"
+      note all_end "End: 00:01:03:24" "结束: 00:01:03:24"
+      note all_long "Duration: 00:01:04:00" "持续时间: 00:01:04:00"
   group "Subclip" "子剪辑"
     row
       text start "Start:" "开始:" is=00:00:00:00 wide=96
@@ -44,7 +44,7 @@ dialog pr.edit_subclip "Edit Subclip" "编辑子剪辑" wide=433
     row
       text start_by "Move:" "移动:" is=00:00:00:00 wide=96
       text end_by "Move:" "移动:" is=00:00:00:00 wide=96
-    note "Duration: 00:01:04:00" "持续时间: 00:01:04:00"
+    note long "Duration: 00:01:04:00" "持续时间: 00:01:04:00"
     check restrict "Restrict Trims To Subclip Boundaries" "将修剪限制为子剪辑边界" is=on
   check to_source "Convert to Source Clip" "转换到源剪辑"
   note "If sequences refer to this subclip it may not be possible to make it shorter." "如果有序列引用此子剪辑，可能无法任意缩短它的范围。"

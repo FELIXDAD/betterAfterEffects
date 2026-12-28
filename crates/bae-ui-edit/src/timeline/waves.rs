@@ -120,13 +120,8 @@ impl Waves {
 
 /// What `source` sounds like, when it is a file.
 fn sound(stage: &Stage, source: &PrimPath) -> Option<Sound> {
-    let mut view = stage.prim(source)?;
     // A part of another item plays as that one does.
-    if view.value("kind").and_then(|k| k.as_str()) == Some("subclip")
-        && let Some(whole) = view.value("subclip:of").and_then(|v| v.as_prim_ref())
-    {
-        view = stage.prim(whole)?;
-    }
+    let view = stage.prim(&bae_edit::query::whole(stage, source))?;
     let heard = view.value("has_audio")?.as_bool()?;
     heard.then_some(())?;
     Some(Sound {

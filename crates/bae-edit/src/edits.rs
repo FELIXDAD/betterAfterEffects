@@ -921,15 +921,21 @@ impl Draft<'_> {
 }
 
 /// The part of a source that is meant when somebody says only some of it: from
-/// where, for how long. `usual`: of one without a length.
+/// where, for how long. `usual`: of one without a length. Where the source is a part itself,
+/// nothing said is all of that.
 pub fn part_of(
     source: &query::Source,
     source_in: Option<Time>,
     source_out: Option<Time>,
     usual: Time,
 ) -> Result<(Time, Time), Refused> {
-    let from = source_in.unwrap_or_default();
-    let to = source_out.or(source.duration).unwrap_or(from + usual);
+    let (first, last) = source.part.unzip();
+    let mut from = source_in.or(first).unwrap_or_default();
+    let end = source_out.or(last).or(source.duration);
+    let mut to = end.unwrap_or(from + usual);
+    if let Some((first, last)) = source.part.filter(|_| source.bound) {
+        (from, to) = (from.max(first), to.min(last));
+    }
     if to <= from {
         return refuse("the source's out point is not after its in point");
     }
@@ -974,6 +980,16 @@ pub enum Fit {
 
 /// An in and an out point.
 type Ends = (Option<Time>, Option<Time>);
+
+/// The in and out points of a source for [`three_points`], and where it ends: a part of footage
+/// without any begins where it begins.
+pub fn points_of(source: &query::Source, own: Ends) -> (Ends, Option<Time>) {
+    let Some((first, last)) = source.part else {
+        return (own, source.duration);
+    };
+    let from = own.0.or(own.1.is_none().then_some(first));
+    ((from, own.1), Some(last))
+}
 
 /// Whether there are four points and they do not agree: somebody has to say how it is to fit.
 pub fn wants_fit(source: Ends, sequence: Ends) -> bool {

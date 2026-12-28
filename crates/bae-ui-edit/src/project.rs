@@ -26,6 +26,7 @@ use crate::dialogs;
 use crate::habits::Habits;
 use crate::pictures::Pictures;
 use crate::session::{EditSession, SharedEdit};
+use crate::subclips;
 use crate::windows::{self, State};
 
 /// A sequence, for the Project panel of any workspace.
@@ -286,8 +287,9 @@ impl EditSide {
                     item.is_some()
                 }
                 "open_timeline" => sequence,
+                "clip_edit_subclip" => item.is_some_and(|i| *i.kind == Kind::Subclip),
                 "open_source" => item.is_some() && !folder_is,
-                "file_new_sequence_from_clip" => item.is_some() && !folder_is,
+                "file_new_sequence_from_clip" | "clip_make_subclip" => item.is_some() && !folder_is,
                 _ => return None,
             };
             Some(State {
@@ -307,6 +309,8 @@ impl EditSide {
             }
             ("clip_rename", _) => return Some(Chosen::Rename),
             ("edit_duplicate", _) => cx.invoke(actions::DUPLICATE),
+            ("clip_make_subclip", _) => cx.invoke(subclips::MAKE),
+            ("clip_edit_subclip", _) => cx.invoke(subclips::EDIT),
             ("open_timeline", Some(item)) => _ = self.open(cx, item),
             ("open_source", Some(item)) => self.look_at(cx, item.path),
             ("file_new_sequence_from_clip", _) => {
@@ -418,7 +422,12 @@ impl ProjectSide for EditSide {
     fn thumbnail(&self, ui: &mut Ui, cx: &PanelContext<'_>, item: Item<'_>, at: Rect) -> bool {
         let of = (cx.stage, cx.resources);
         let mut pictures = self.pictures.lock().unwrap_or_else(PoisonError::into_inner);
-        let Some(picture) = pictures.of(ui.ctx(), of, item.path, Time::ZERO) else {
+        let first = || Some(query::source(cx.stage, item.path)?.part?.0);
+        let first = match *item.kind {
+            Kind::Subclip => first().unwrap_or_default(),
+            _ => Time::ZERO,
+        };
+        let Some(picture) = pictures.of(ui.ctx(), of, item.path, first) else {
             return false;
         };
         let size = picture.size_vec2();

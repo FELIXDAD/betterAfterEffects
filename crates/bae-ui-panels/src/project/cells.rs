@@ -3,7 +3,7 @@
 use bae_model::{AssetFile, PrimPath, Stage, Time, Value, asset};
 use bae_ui::{tr, widgets};
 
-use super::side::{Facts, Kind, Kinds};
+use super::side::{Facts, Kind, Kinds, kind_of};
 
 /// A footage file's size, read once per path (the list redraws every frame).
 fn file_size(path: &str) -> Option<u64> {
@@ -64,6 +64,20 @@ pub(super) fn facts(stage: &Stage, path: &PrimPath, kind: &Kind, kinds: &Kinds) 
         Some(Value::Time(t)) => Some(t),
         _ => None,
     };
+    // A part is like all of it, only not as long.
+    if *kind == Kind::Subclip
+        && let Some(whole) = value("subclip:of").and_then(|v| v.as_prim_ref().cloned())
+        && let Some(of) = kind_of(stage, &whole, &|t| kinds.has(t)).filter(|k| k != kind)
+    {
+        let all = facts(stage, &whole, &of, kinds);
+        let from = time("subclip:in").unwrap_or_default();
+        let to = time("subclip:out").or(all.duration).unwrap_or(from);
+        return Facts {
+            start: Some(all.start.unwrap_or_default() + from),
+            duration: Some(to - from),
+            ..all
+        };
+    }
     let number = |key: &str| value(key).and_then(|v| v.as_f64());
     let rate = match value("frame_rate") {
         Some(Value::FrameRate(rate)) => Some(rate),

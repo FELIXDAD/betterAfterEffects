@@ -26,6 +26,7 @@ mod properties;
 mod session;
 mod steps;
 mod still;
+mod subclips;
 #[cfg(test)]
 mod tests;
 mod text;
@@ -137,6 +138,9 @@ impl AppModule for EditUiModule {
                 // Covers in part: `pr:PR-TL-025`: what follows does not move along
                 // Covers in part: `pr:PR-TL-030`: no attributes alone
                 // Covers in part: `pr:PR-TL-031`: several of which only some are on were not measured
+                // Covers in part: `pr:PR-TL-032`: from the source monitor and the clipboard, not from a bin
+                // Covers in part: `pr:PR-TL-037`, `pr:PR-TL-040`, `pr:PR-TL-045`: not tried beside Premiere yet
+                // Covers in part: `pr:PR-PRJ-026`, `pr:PR-FX-012`: not tried beside Premiere yet
                 // Covers in part: `pr:PR-TL-035`: a group in a group is not one of its own
                 // Covers in part: `pr:PR-KF-003`: opacity and level only, no curves
                 // Covers in part: `pr:PR-AUD-004`: no keys for louder and softer

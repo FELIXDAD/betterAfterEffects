@@ -180,6 +180,19 @@ pub struct Source {
     pub frame_rate: Option<FrameRate>,
     pub picture: bool,
     pub sound: bool,
+    /// Of a part of footage (a subclip): from where to where it is. Its times are those of all of
+    /// the footage.
+    pub part: Option<(Time, Time)>,
+    /// Its clips show nothing beyond that.
+    pub bound: bool,
+}
+
+impl Source {
+    /// From where to where there is something to show. `None`: as long as one likes.
+    pub fn reach(&self) -> Option<(Time, Time)> {
+        let all = self.duration.map(|long| (Time::ZERO, long));
+        self.part.filter(|_| self.bound).or(all)
+    }
 }
 
 /// The label of a clip. A new one takes its source's along and keeps it (PR-PROJECT-124); one
@@ -267,7 +280,7 @@ pub fn sequence(stage: &Stage, path: &PrimPath) -> Option<SequenceInfo> {
 
 /// How large the picture of a source is, and how wide its pixels are. `None`: it has no size.
 pub fn size(stage: &Stage, source: &PrimPath) -> Option<([u32; 2], f64)> {
-    let view = stage.prim(source)?;
+    let view = stage.prim(&whole(stage, source))?;
     let [w, h] = ["width", "height"].map(|side| number(&view, side));
     let aspect = number(&view, "pixel_aspect");
     let there = w >= 1.0 && h >= 1.0;
@@ -296,7 +309,8 @@ pub(crate) fn item(
     path: &PrimPath,
 ) -> Option<(SequenceInfo, Vec<(TrackInfo, Clip)>)> {
     let source = source(stage, path)?;
-    let view = stage.prim(path)?;
+    let own = stage.prim(path)?;
+    let view = stage.prim(&whole(stage, path))?;
     let size = |attr, usual| match number(&view, attr) {
         n if n >= 1.0 => n.min(30_000.0) as u32,
         _ => usual,
@@ -308,13 +322,14 @@ pub(crate) fn item(
     let long = source.duration.unwrap_or(crate::edits::STILL);
     let info = SequenceInfo {
         path: path.clone(),
-        name: text(&view, "name").unwrap_or_else(|| path.name().to_owned()),
+        name: text(&own, "name").unwrap_or_else(|| path.name().to_owned()),
         frame_rate,
         size: [size("width", 1920), size("height", 1080)],
         pixel_aspect: if aspect > 0.0 { aspect } else { 1.0 },
         start_timecode: frame_rate.frame_to_time(first.unwrap_or(0.0) as i64),
-        mark_in: None,
-        mark_out: None,
+        // (What it is a part of is there to be looked at, too.)
+        mark_in: source.part.map(|p| p.0),
+        mark_out: source.part.map(|p| p.1),
         work_in: None,
         work_out: None,
         audio_sample_rate: 48_000,
@@ -444,6 +459,8 @@ pub fn source(stage: &Stage, path: &PrimPath) -> Option<Source> {
             frame_rate: Some(rate(&view)),
             picture: true,
             sound: true,
+            part: None,
+            bound: false,
         });
     }
     if is(&PrimType::SEQUENCE) {
@@ -461,6 +478,8 @@ pub fn source(stage: &Stage, path: &PrimPath) -> Option<Source> {
             frame_rate: Some(rate(&view)),
             picture: has(TrackKind::Video),
             sound: has(TrackKind::Audio),
+            part: None,
+            bound: false,
         });
     }
     // What lasts as long as it is asked to, without a sound.
@@ -477,18 +496,26 @@ pub fn source(stage: &Stage, path: &PrimPath) -> Option<Source> {
             frame_rate: None,
             picture: true,
             sound: false,
+            part: None,
+            bound: false,
         });
     }
     if !is(&PrimType::ASSET) {
         return None;
     }
-    if text(&view, "kind").as_deref() == Some("subclip")
-        && let Some(whole) = view.value("subclip:of").and_then(Value::as_prim_ref)
-        // (One of one of itself ends here.)
-        && whole != path
-        && stage.prim(whole).and_then(|v| text(&v, "kind")).as_deref() != Some("subclip")
-    {
-        return source(stage, whole);
+    let whole = whole(stage, path);
+    if whole != *path {
+        let all = source(stage, &whole)?;
+        let end = all.duration.unwrap_or(Time::MAX);
+        let within =
+            |attr: &str, usual: Time| time(&view, attr).unwrap_or(usual).clamp(Time::ZERO, end);
+        let part = (within("subclip:in", Time::ZERO), within("subclip:out", end));
+        let part = (part.0 < part.1 && part.1 < Time::MAX).then_some(part);
+        return Some(Source {
+            part,
+            bound: part.is_some() && flag(&view, "subclip:restrict"),
+            ..all
+        });
     }
     // A still has no length, and then no frames either.
     let duration = long("duration");
@@ -498,6 +525,8 @@ pub fn source(stage: &Stage, path: &PrimPath) -> Option<Source> {
         frame_rate: duration.map(|_| rate(&view)),
         picture: flag(&view, "has_video"),
         sound: flag(&view, "has_audio"),
+        part: None,
+        bound: false,
     })
 }
 
@@ -514,12 +543,25 @@ pub struct Marker {
     pub label: usize,
 }
 
+/// What `item` is a part of (a subclip); itself, if it is none.
+pub fn whole(stage: &Stage, item: &PrimPath) -> PrimPath {
+    let is_part = |p: &PrimPath| {
+        let view = stage.prim(p);
+        view.is_some_and(|v| v.value("kind").and_then(Value::as_str) == Some("subclip"))
+    };
+    if !is_part(item) {
+        return item.clone();
+    }
+    let view = stage.prim(item);
+    let whole = view.and_then(|v| v.value("subclip:of")?.as_prim_ref().cloned());
+    // (A part of a part, or of itself, is none.)
+    let whole = whole.filter(|w| !is_part(w));
+    whole.unwrap_or_else(|| item.clone())
+}
+
 /// Whose markers `item` shows: a part of footage has those of all of it.
 pub fn marked(stage: &Stage, item: &PrimPath) -> PrimPath {
-    let view = stage.prim(item);
-    let part = view.filter(|v| text(v, "kind").as_deref() == Some("subclip"));
-    let whole = part.and_then(|v| v.value("subclip:of")?.as_prim_ref().cloned());
-    whole.unwrap_or_else(|| item.clone())
+    whole(stage, item)
 }
 
 /// The markers of a sequence or of a source, in the order of their times.

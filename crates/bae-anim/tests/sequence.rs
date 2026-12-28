@@ -450,3 +450,26 @@ fn captions_are_over_the_picture() {
     });
     assert_eq!(names(&at(&stage, "/cut", 1.5)), ["a"]);
 }
+
+/// A subclip shows the frames of its footage, at the footage's times.
+#[test]
+fn a_part_of_footage_shows_its_pictures() {
+    let mut stage = project();
+    edit(&mut stage, |tx| {
+        let part = [
+            ("kind", Value::Enum("subclip".into())),
+            ("subclip:of", Value::PrimRef(p("/film"))),
+            ("subclip:in", Value::Time(s(4.0))),
+            ("subclip:out", Value::Time(s(6.0))),
+        ];
+        create(tx, "/part", PrimType::ASSET, &part);
+        clip(tx, "/cut/v1/a", "/part", [0.0, 2.0, 4.0], &[]);
+        clip(tx, "/cut/v2/b", "/film", [0.0, 2.0, 4.0], &[]);
+    });
+    let now = at(&stage, "/cut", 1.0);
+    let [part, all] = &now.layers[..] else {
+        panic!("{}", now.layers.len());
+    };
+    assert_eq!((frame(part), part.kind), (24 * 5, LayerKind::Footage));
+    assert_eq!(part.source, all.source);
+}

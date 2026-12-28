@@ -77,13 +77,8 @@ impl Pictures {
 
 /// The file of `source`, when it has pictures.
 fn shot(stage: &Stage, source: &PrimPath) -> Option<Shot> {
-    let mut view = stage.prim(source)?;
     // A part of another item shows what that one does.
-    if view.value("kind").and_then(|k| k.as_str()) == Some("subclip")
-        && let Some(whole) = view.value("subclip:of").and_then(|v| v.as_prim_ref())
-    {
-        view = stage.prim(whole)?;
-    }
+    let view = stage.prim(&bae_edit::query::whole(stage, source))?;
     let seen = view.value("has_video").and_then(|v| v.as_bool());
     (seen != Some(false)).then_some(())?;
     let rate = bae_edit::query::source(stage, source)?.frame_rate;

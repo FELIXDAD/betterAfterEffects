@@ -3,6 +3,7 @@
 
 pub(crate) mod attributes;
 mod hold;
+mod subclip;
 
 use std::sync::{Mutex, PoisonError};
 
@@ -20,6 +21,7 @@ use crate::captions;
 use crate::markers;
 use crate::session::SharedEdit;
 use crate::still;
+use crate::subclips;
 use crate::timecode::{timecode, typed};
 
 pub(crate) const NEW_SEQUENCE: &str = "pr.new_sequence";
@@ -124,6 +126,7 @@ struct About {
     no_time: bool,
     /// What of clips is pasted or removed.
     attributes: attributes::About,
+    subclip: subclip::About,
 }
 
 impl Default for About {
@@ -137,6 +140,7 @@ impl Default for About {
             end: None,
             no_time: false,
             attributes: attributes::About::default(),
+            subclip: subclip::About::default(),
         }
     }
 }
@@ -376,6 +380,12 @@ impl DialogSide for Dialogs {
             self.about().marker = marker;
             return self.show_marker(cx, values);
         }
+        if subclip::is(window) {
+            let asked = subclips::asked(&mut self.program.lock());
+            let mut about = self.about();
+            about.mixed.clear();
+            return about.subclip.opens(cx.stage, asked, window.id, values);
+        }
         let session = self.program.lock();
         let mut about = self.about();
         about.mixed.clear();
@@ -484,6 +494,9 @@ impl DialogSide for Dialogs {
         if is_of_attributes(window) {
             return about.attributes.changed(control.id, values);
         }
+        if subclip::is(window) {
+            return about.subclip.changed(control.id, values);
+        }
         let long = about.long.map(|l| l.0 as f64);
         let number = |values: &Values, id| values.get(id).and_then(Value::number);
         match (window.id, control.id) {
@@ -556,6 +569,9 @@ impl DialogSide for Dialogs {
                 .attributes
                 .runs(cx.stage, &session, window.id, &values);
             return own.map(|(id, params)| Invocation::with_params(id, params));
+        }
+        if subclip::is(window) {
+            return does(about.subclip.runs(window.id, &said)?);
         }
         let time = |id: &str| typed(about.rate, said.text(id), Time::ZERO, Time::ZERO);
         let chosen = session.chosen();

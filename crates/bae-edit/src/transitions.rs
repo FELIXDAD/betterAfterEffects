@@ -69,11 +69,11 @@ pub struct Laid {
 fn spare(stage: &Stage, clip: &Clip) -> (Time, Time) {
     let source = clip.source.as_ref().and_then(|s| query::source(stage, s));
     let runs = !clip.remapped && clip.hold.is_none();
-    let Some(long) = source.and_then(|s| s.duration).filter(|_| runs) else {
+    let Some((first, last)) = source.and_then(|s| s.reach()).filter(|_| runs) else {
         return (Time::MAX, Time::MAX);
     };
     let place: &Place = &clip.place;
-    let ends = [place.time_of(Time::ZERO), place.time_of(long)];
+    let ends = [place.time_of(first), place.time_of(last)];
     let (from, to) = (ends[0].min(ends[1]), ends[0].max(ends[1]));
     let some = |t: Time| t.max(Time::ZERO);
     (some(place.start() - from), some(to - place.end()))

@@ -110,3 +110,80 @@ fn items_of_the_menu_bar() {
     b.action("edit.duplicate", Value::Null);
     assert_eq!(b.stage.prims_of(&PrimType::SEQUENCE).len(), 3);
 }
+
+/// Make Subclip of what a clip shows, of an item, and of what the source monitor has marked;
+/// Edit Subclip.
+#[test]
+fn subclips_from_the_key_to_the_item() {
+    let mut b = Bench::new();
+    let (program, source) = SharedEdit::both();
+    b.session = program.clone();
+    b.film(0.0, 4.0);
+    program.lock().sync(&b.stage);
+    let film = PrimPath::new("/film").unwrap();
+    let parts = |b: &Bench| -> Vec<(PrimPath, String)> {
+        let all = b.stage.prims_of(&PrimType::ASSET).iter();
+        let own = all.filter(|p| bae_edit::query::whole(&b.stage, p) != **p);
+        own.map(|p| (p.clone(), crate::name_of(&b.stage, p)))
+            .collect()
+    };
+    let part = |b: &Bench, p: &PrimPath| bae_edit::query::source(&b.stage, p).unwrap().part;
+    let ends = |from: f64, to: f64| Some((s(from), s(to)));
+
+    // Nothing is selected.
+    b.action("edit.make_subclip", Value::Null);
+    assert!(b.said.is_empty(), "{:?}", b.said);
+
+    // Of a clip: the part it shows.
+    let clip = b.timeline().tracks[0].clips()[0].path.clone();
+    program.lock().selected = [clip].into();
+    b.action("edit.make_subclip", Value::Null);
+    assert_eq!(b.said, ["pr.subclip"]);
+    let made = b.dialog("pr.subclip", &[]);
+    assert_eq!(made.as_deref(), Some("subclip.create"));
+    let first = parts(&b).remove(0);
+    assert!(first.1.ends_with("001"), "{}", first.1);
+    assert_eq!(part(&b, &first.0), ends(4.0, 8.0));
+
+    // Of an item, of which the source monitor has marked something.
+    program.lock().selected.clear();
+    program.lock().items = vec![film.clone()];
+    source.lock().show(&film);
+    source.lock().sync(&b.stage);
+    source.lock().mark((Some(s(1.0)), Some(s(3.0))));
+    b.action("edit.make_subclip", Value::Null);
+    b.dialog("pr.subclip", &[("restrict", Said::On(false))])
+        .unwrap();
+    let all = parts(&b);
+    let second = all.iter().find(|(_, name)| name.ends_with("002"));
+    let second = second.unwrap().0.clone();
+    assert_eq!(part(&b, &second), ends(1.0, 3.0));
+
+    // Its start is typed, and then moved.
+    program.lock().items = vec![film.clone(), second.clone()];
+    b.said.clear();
+    b.action("edit.edit_subclip", Value::Null);
+    assert_eq!(b.said, ["pr.edit_subclip"]);
+    let typed = [("start", Said::Text("00:00:02:00".into()))];
+    assert_eq!(
+        b.dialog("pr.edit_subclip", &typed).as_deref(),
+        Some("subclip.edit")
+    );
+    assert_eq!(part(&b, &second), ends(2.0, 3.0));
+    b.action("edit.edit_subclip", Value::Null);
+    let moved = [("end_by", Said::Text("00:00:02:00".into()))];
+    b.dialog("pr.edit_subclip", &moved).unwrap();
+    assert_eq!(part(&b, &second), ends(2.0, 5.0));
+
+    // In the source monitor it is marked by itself, and what goes into the sequence is that.
+    let shown = {
+        let mut source = source.lock();
+        source.show(&second);
+        source.sync(&b.stage);
+        source.marks()
+    };
+    assert_eq!(shown, (Some(s(2.0)), Some(s(5.0))));
+    program.lock().go_to(s(10.0));
+    b.action("edit.overwrite", Value::Null);
+    assert_eq!(b.picture()[0], "V1 0-4@4 10-13@2");
+}

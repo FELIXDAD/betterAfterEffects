@@ -21,6 +21,7 @@ pub mod graphics;
 mod groups;
 pub mod level;
 mod nest;
+mod parts;
 mod paste;
 pub mod place;
 pub mod query;
@@ -33,9 +34,10 @@ mod write;
 pub use commands::{EditModule, register_commands};
 pub use draft::{Draft, Edge, Plan, Refused, Step};
 pub use edits::{
-    Fit, Guest, Move, Points, Put, Retime, Trim, Way, part_of, three_points, wants_fit,
+    Fit, Guest, Move, Points, Put, Retime, Trim, Way, part_of, points_of, three_points, wants_fit,
 };
 pub use nest::{Nested, Subsequence, SubsequenceParams};
+pub use parts::{EditPart, MakePart};
 pub use paste::{Copied, copied};
 pub use place::{Place, nearest_frame, source_frame};
 pub use timeline::{Between, Frame, Item, Mix, Stretch, Timeline, Track};

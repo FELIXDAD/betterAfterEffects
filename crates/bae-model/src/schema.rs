@@ -1336,6 +1336,8 @@ pub static SCHEMAS: &[PrimSchema] = &[
             prim_ref("subclip:of").doc("subclip: the asset it is a part of."),
             time_none("subclip:in"),
             time_none("subclip:out").doc("Exclusive."),
+            boolean("subclip:restrict", false)
+                .doc("subclip: clips of it cannot be made longer than it is."),
             string("file:relative"),
             string("file:original"),
             int("file:size", 0),
