@@ -19,6 +19,7 @@ bae-interop-edit.workspace = true
 bae-media.workspace = true
 bae-model.workspace = true
 bae-motion.workspace = true
+bae-package.workspace = true
 bae-prefs.workspace = true
 bae-render = { workspace = true, features = ["media"] }
 bae-text = { workspace = true, features = ["render"] }

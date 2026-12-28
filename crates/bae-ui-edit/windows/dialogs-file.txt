@@ -223,7 +223,7 @@ dialog pr.create_proxies "Create Proxies" "创建代理" wide=440
     - browse "Choose Location..." "选择位置..."
   check watermark "Add Watermark" "添加水印"
 
-dialog pr.make_offline "Make Offline" "设为脱机" wide=260
+dialog pr.make_offline "Make Offline" "设为脱机" runs=item.make_offline wide=260
   radio how down
     - keep "Media Files Remain on Disk" "在磁盘上保留媒体文件"
     - delete "Media Files Are Deleted" "媒体文件已删除"

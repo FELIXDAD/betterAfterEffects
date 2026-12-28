@@ -18,6 +18,7 @@ use crate::effects;
 use crate::export;
 use crate::habits::Habits;
 use crate::markers;
+use crate::media;
 use crate::monitor::cut_of;
 use crate::project;
 use crate::session::{Deck, EditSession, Points, SharedEdit, Tool};
@@ -193,6 +194,16 @@ pub(crate) fn run(shared: &SharedEdit, action: &Invocation, cx: &mut PanelContex
     if let subclips::MAKE | subclips::EDIT = action.id.as_str() {
         session.sync(cx.stage);
         subclips::run(&mut session, cx, &action.id);
+        return true;
+    }
+    if let media::LINK | media::REPLACE = action.id.as_str() {
+        drop(session);
+        media::run(shared, cx, &action.id);
+        return true;
+    }
+    if action.id == media::FIND {
+        session.sync(cx.stage);
+        media::find(&mut session, cx, &action.params);
         return true;
     }
     if action.id == export::EXCHANGE {

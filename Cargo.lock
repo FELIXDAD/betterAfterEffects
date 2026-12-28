@@ -1489,6 +1489,7 @@ dependencies = [
  "bae-media",
  "bae-model",
  "bae-motion",
+ "bae-package",
  "bae-prefs",
  "bae-render",
  "bae-text",

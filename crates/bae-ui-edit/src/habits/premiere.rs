@@ -138,6 +138,9 @@ pub static PREMIERE: Habits = Habits {
         ("edit.to_comp", "Replace With BAE Composition"),
         ("edit.open_original", "Edit Original"),
         ("edit.duplicate", "Duplicate"),
+        ("edit.link_media", "Link Media..."),
+        ("edit.replace_footage", "Replace Footage..."),
+        ("edit.find", "Find Next"),
         ("edit.exchange", "Final Cut Pro XML..."),
         ("edit.make_subclip", "Make Subclip..."),
         ("edit.edit_subclip", "Edit Subclip..."),
@@ -187,6 +190,11 @@ pub static PREMIERE: Habits = Habits {
     // Covers in part: `pr:menu/file.export.final-cut-pro-xml`, `pr:menu/file.export.opentimelineio`, `pr:menu/file.export.edl`, `pr:PR-XCH-001`, `pr:PR-XCH-002`, `pr:PR-XCH-004`: no effects and masks; not read by Premiere yet
     // Covers in part: `pr:menu/file.export.selection-as-premiere-project`: the first sequence only, no transitions and effects; not read by Premiere yet
     // Covers in part: `pr:menu/file.export.avid-log-exchange`, `pr:menu/file.export.markers`, `pr:PR-MRK-010`: not compared with a file of Premiere's
+    // Covers in part: `pr:menu/file.link-media`, `pr:menu/clip.replace-footage`, `pr:PR-PRJ-017`: the system's window asks for the file at once, others that are missing are found beside it; no media start and tape names
+    // Covers in part: `pr:menu/file.make-offline`: the files are never deleted
+    // Covers in part: `pr:menu/file.new.offline-file`: its size, rate and length only
+    // Covers in part: `pr:menu/edit.find`, `pr:menu/edit.find-next`, `pr:PR-PRJ-010`: by name, label and rate; no search bins
+    // Covers in part: `pr:menu/file.get-properties-for.selection`: what the project knows of a file, no codecs
     // Covers in part: `pr:menu/edit.duplicate`: items of the project only, with the names After Effects gives copies
     // Covers in part: `pr:menu/edit.remove-unused`, `pr:menu/edit.consolidate-duplicates`, `pr:menu/file.new.sequence-from-clip`: not tried beside Premiere yet
     // Covers in part: `pr:menu/sequence.trim-edit`: no playing around the cut, no trimming on the pictures
@@ -226,6 +234,9 @@ pub static PREMIERE: Habits = Habits {
         ("edit_select_all", ("edit.select_all", "")),
         ("edit_edit_original", ("edit.open_original", "")),
         ("edit_duplicate", ("edit.duplicate", "")),
+        ("file_link_media", ("edit.link_media", "")),
+        ("clip_replace_footage", ("edit.replace_footage", "")),
+        ("edit_find_next", ("edit.find", "")),
         (
             "file_export_final_cut_pro_xml",
             ("edit.exchange", r#"{"as":"xml"}"#),
@@ -1703,6 +1714,12 @@ const ZH: &[(&str, &str)] = &[
     ("Remove Unused", "移除未使用资源"),
     ("Consolidate Duplicates", "合并重复项"),
     ("Make Subclip...", "制作子剪辑..."),
+    ("Link Media...", "链接媒体..."),
+    ("Replace Footage...", "替换素材..."),
+    ("Link Media", "链接媒体"),
+    ("Replace Footage", "替换素材"),
+    ("Find Next", "查找下一个"),
+    ("Offline File", "脱机文件"),
     ("Final Cut Pro XML...", "Final Cut Pro XML..."),
     ("OpenTimelineIO...", "OpenTimelineIO..."),
     ("Avid Log Exchange...", "Avid Log Exchange..."),

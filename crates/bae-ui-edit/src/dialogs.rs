@@ -20,6 +20,7 @@ use crate::actions;
 use crate::captions;
 use crate::export;
 use crate::markers;
+use crate::media;
 use crate::session::SharedEdit;
 use crate::still;
 use crate::subclips;
@@ -63,6 +64,7 @@ fn missing(window: &str) -> &'static [&'static str] {
         _ if is_new_item(window) => &["rate", "pixels"],
         captions::EXPORT => &["format", "rate", "styling"],
         export::EDL_WINDOW => &["*", "+title", "+start", "+video"],
+        media::NEW_OFFLINE => &["pixels", "sample_rate"],
         // (The system's own window asks where.)
         export::MARKERS_WINDOW => &["browse"],
         "pr.start_time" => &["default", "from_clip"],
@@ -441,7 +443,7 @@ impl DialogSide for Dialogs {
                     .or_insert_with(|| Value::Text("HD 1080p".into()));
             }
             // As large as the sequence in front.
-            id if is_new_item(id) => {
+            id if is_new_item(id) || id == media::NEW_OFFLINE => {
                 let size = t.map_or([1920, 1080], |t| t.sequence.size);
                 let rate = t.map_or(FrameRate::FPS_25, |t| t.sequence.frame_rate);
                 values.extend([
@@ -678,6 +680,22 @@ impl DialogSide for Dialogs {
                     "pixel_aspect": aspect,
                 }))
             }
+            media::NEW_OFFLINE => {
+                let folder = crate::project::folder_of(&session, cx.stage);
+                let folder = folder.map_or("/assets".to_owned(), |f| f.to_string());
+                does(json!({
+                    "kind": "placeholder", "name": tr("Offline File"), "parent": folder,
+                    "width": values.get("width"), "height": values.get("height"),
+                    "frame_rate": rate_of(said.text("rate"))?.as_f64(),
+                    "duration": Time::from_seconds(10.0),
+                }))
+            }
+            // (The files are not ours to delete.)
+            media::OFFLINE_WINDOW if said.text("how") != "delete" => {
+                let items = media::meant(&session, cx.stage, false);
+                (!items.is_empty()).then(|| does(json!({ "items": items })))?
+            }
+            media::FIND_WINDOW => does(json!(values)),
             "pr.caption_track" => {
                 let sequence = &session.timeline()?.sequence.path;
                 does(json!({"sequence": sequence, "kind": "caption"}))

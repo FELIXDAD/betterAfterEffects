@@ -24,6 +24,7 @@ use crate::actions;
 use crate::captions;
 use crate::dialogs;
 use crate::habits::Habits;
+use crate::media;
 use crate::pictures::Pictures;
 use crate::session::{EditSession, SharedEdit};
 use crate::subclips;
@@ -91,7 +92,7 @@ fn timelines(
     files
 }
 
-fn defaults(cx: &PanelContext<'_>, habits: &Habits) -> ImportDefaults {
+pub(crate) fn defaults(cx: &PanelContext<'_>, habits: &Habits) -> ImportDefaults {
     let prefs = cx.resources.get::<Arc<PrefsStore>>();
     let prefs = prefs.map(|p| p.current()).unwrap_or_default();
     let mut defaults = ImportDefaults::of(&prefs);
@@ -289,6 +290,10 @@ impl EditSide {
                 "open_timeline" => sequence,
                 "clip_edit_subclip" => item.is_some_and(|i| *i.kind == Kind::Subclip),
                 "open_source" => item.is_some() && !folder_is,
+                "file_link_media" | "clip_replace_footage" | "file_make_offline" => {
+                    item.is_some_and(|i| matches!(i.kind, Kind::Footage | Kind::Subclip))
+                }
+                "file_get_properties_for_selection" => item.is_some() && !folder_is,
                 "file_new_sequence_from_clip" | "clip_make_subclip" => item.is_some() && !folder_is,
                 _ => return None,
             };
@@ -310,6 +315,10 @@ impl EditSide {
             ("clip_rename", _) => return Some(Chosen::Rename),
             ("edit_duplicate", _) => cx.invoke(actions::DUPLICATE),
             ("clip_make_subclip", _) => cx.invoke(subclips::MAKE),
+            ("file_link_media", _) => cx.invoke(media::LINK),
+            ("clip_replace_footage", _) => cx.invoke(media::REPLACE),
+            ("file_make_offline", _) => cx.invoke(media::OFFLINE_WINDOW),
+            ("file_get_properties_for_selection", _) => cx.open_panel(media::FACTS),
             ("clip_edit_subclip", _) => cx.invoke(subclips::EDIT),
             ("open_timeline", Some(item)) => _ = self.open(cx, item),
             ("open_source", Some(item)) => self.look_at(cx, item.path),

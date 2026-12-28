@@ -22,6 +22,7 @@ use crate::dialogs::Dialogs;
 use crate::effects;
 use crate::export::{self, Exports};
 use crate::habits::{Habits, params};
+use crate::media;
 use crate::mixer;
 use crate::session::SharedEdit;
 use crate::still;
@@ -242,6 +243,9 @@ pub(crate) fn register(
                     Box::new(TablePanel::new(window, mixer(mixer::Kind::Tracks))) as Box<dyn Panel>
                 }
                 "pr.clip_mixer" => Box::new(TablePanel::new(window, mixer(mixer::Kind::Clips))),
+                media::FACTS => {
+                    Box::new(TablePanel::new(window, media::Facts::new(session.clone())))
+                }
                 export::PAGE => Box::new(TablePanel::new(
                     window,
                     export::Page::new(exports.clone(), window),

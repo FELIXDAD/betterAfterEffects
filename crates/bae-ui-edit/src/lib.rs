@@ -16,6 +16,7 @@ mod face;
 pub mod habits;
 mod lumetri;
 mod markers;
+mod media;
 mod meters;
 mod mixer;
 mod monitor;
@@ -74,6 +75,7 @@ impl AppModule for EditUiModule {
         let _ = app.register_arc::<dyn bae_ui::Craft>(WORKSPACE, craft);
         bae_ui_panels::import::register_text();
         bae_ui_panels::thumbnails::register(app);
+        media::register(app);
         app.insert_resource(session.clone());
         actions::register(app, habits);
         let everywhere = std::sync::Arc::new(actions::Everywhere(session.clone()));

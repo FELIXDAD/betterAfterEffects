@@ -27,7 +27,7 @@ dialog pr.search_bin "Create Search Bin" "创建搜索素材箱" wide=414
       space
       text find_2 "Find" "查找" bare wide=201
 
-dialog pr.offline_media "New Offline File" "新建脱机文件" wide=294
+dialog pr.offline_media "New Offline File" "新建脱机文件" runs=item.new wide=294
   group "Video Settings" "视频设置"
     number width "Width:" "宽度:" 1..30000 is=960 wide=72
     number height "Height:" "高度:" 1..30000 is=540 wide=72

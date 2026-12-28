@@ -320,6 +320,8 @@ pub struct EditSession {
     pub items: Vec<PrimPath>,
     /// An item the Project panel is to bring into view.
     pub(crate) reveal: Option<PrimPath>,
+    /// What was looked for in the project last (Find).
+    pub(crate) asked: serde_json::Value,
     /// Edit points that are selected, instead of clips.
     pub points: Option<Points>,
     /// A gap that is selected, while nothing else is ([`EditSession::gap`]): its track, and a
@@ -404,6 +406,7 @@ impl Default for EditSession {
             markers: Markers::default(),
             items: Vec::new(),
             reveal: None,
+            asked: serde_json::Value::Null,
             points: None,
             gap: None,
             fade: None,

@@ -259,7 +259,7 @@ fn themes(p: &Painter, at: Rect) {
     }
 }
 
-const LABELS: [&str; 16] = [
+pub(crate) const LABELS: [&str; 16] = [
     "Violet",
     "Iris",
     "Caribbean",

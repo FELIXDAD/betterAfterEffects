@@ -40,7 +40,7 @@ menubar pr.menus "Menu Bar" "菜单栏"
     item file_save_all "Save All" "全部保存"
     item file_revert "Revert" "还原" runs=file.revert
     line
-    item file_link_media "Link Media..." "链接媒体..." opens=pr.link_media
+    item file_link_media "Link Media..." "链接媒体..."
     item file_make_offline "Make Offline..." "设为脱机..." opens=pr.make_offline
     line
     menu file_link "Dynamic Link" "动态链接"

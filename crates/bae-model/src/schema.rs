@@ -1338,6 +1338,7 @@ pub static SCHEMAS: &[PrimSchema] = &[
             time_none("subclip:out").doc("Exclusive."),
             boolean("subclip:restrict", false)
                 .doc("subclip: clips of it cannot be made longer than it is."),
+            string("offline:original").doc("Its file was taken from it (Make Offline): where that was."),
             string("file:relative"),
             string("file:original"),
             int("file:size", 0),

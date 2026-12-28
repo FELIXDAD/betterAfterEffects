@@ -342,7 +342,7 @@ dialog pr.remove_attributes "Remove Attributes" "删除属性" runs=clip.clear_a
       - on "Remove" "删除" wide=28 bare
       - name "Name" "名称" bare
 
-dialog pr.find "Find" "查找" wide=690
+dialog pr.find "Find" "查找" runs=edit.find wide=690
   row
     column wide=200
       choice column_1 "Column" "列" is=label wide=200

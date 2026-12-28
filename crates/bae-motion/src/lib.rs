@@ -108,6 +108,7 @@ pub mod light_background;
 pub mod markers;
 pub mod matte;
 pub mod names;
+pub mod offline;
 pub mod orient;
 pub mod paint;
 pub mod path;
@@ -248,6 +249,7 @@ pub fn register_commands(r: &mut CommandRegistry) {
         r.register(SetCompSwitch),
         r.register(CropComp),
         r.register(cleanup::RemoveUnusedFootage),
+        r.register(offline::MakeOffline),
         r.register(cleanup::ConsolidateFootage),
         r.register(cleanup::ReduceProject),
         r.register(proxy::SetProxy),

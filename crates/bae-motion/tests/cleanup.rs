@@ -129,3 +129,22 @@ fn a_sequence_is_duplicated() {
     let name = cut.stage.prim(&copy).unwrap().value("name").cloned();
     assert_eq!(name.unwrap().as_str(), Some("cut 2"));
 }
+
+/// Without its file an item is what it was, and it is known where that was.
+#[test]
+fn offline_and_what_it_was_called() {
+    let mut cut = Cut::new();
+    let film = p(&json!("/film"));
+    cut.run("prim.create", json!({"path": film, "prim_type": "Asset"}));
+    let file = json!({"type": "string", "value": "/footage/take 1.mov"});
+    let set = json!({"path": film, "attr": "file:original", "value": file});
+    cut.run("attr.set", set);
+    let name = |cut: &Cut| bae_motion::offline::file_name(&cut.stage, &film);
+    assert_eq!(name(&cut).as_deref(), Some("take 1.mov"));
+    let solid = cut.solid("red");
+    let gone = cut.run("item.make_offline", json!({"items": [film, solid]}));
+    assert_eq!(gone["removed"], 1);
+    let view = cut.stage.prim(&film).unwrap();
+    assert!(bae_model::AssetFile::from_prim(&view).is_none());
+    assert_eq!(name(&cut).as_deref(), Some("take 1.mov"));
+}
