@@ -65,11 +65,12 @@ pub(super) fn all(stage: &Stage, drawing: &PrimPath, was: &Was<'_>) -> Vec<Now> 
         let is_same = old.is_some_and(|(called, was_at)| {
             let views = stage.prim(&path).zip(was.stage.prim(was_at));
             let same = views.is_some_and(|(a, b)| same_self(&a, &b, &["name", STYLE_CALLED]));
-            let effects = |stage: &Stage, of: &PrimPath| -> Vec<(Option<Set>, bool)> {
+            type One = (Option<Set>, bool, Option<String>);
+            let effects = |stage: &Stage, of: &PrimPath| -> Vec<One> {
                 let all = effects::of(stage, of).into_iter();
                 all.map(|e| {
                     let on = stage.prim(&e).is_some_and(|v| flag(&v, "enabled", true));
-                    (Set::read_any(stage, &e), on)
+                    (Set::read_any(stage, &e), on, effects::item(stage, &e))
                 })
                 .collect()
             };
@@ -126,11 +127,17 @@ impl Save<'_, '_> {
             lines.push((item, want.of_look(item.stroke, self.cmyk, &coat)));
         }
         let done = effects::of(self.stage, path).into_iter().filter_map(|e| {
+            if effects::item(self.stage, &e).is_some() {
+                return None;
+            }
             let on = self
                 .stage
                 .prim(&e)
                 .is_some_and(|v| flag(&v, "enabled", true));
-            Some((Set::read_any(self.stage, &e)?, !on))
+            Some((
+                Set::read_any(self.stage, &e).filter(appearance::is_said)?,
+                !on,
+            ))
         });
         let done: Vec<(Set, bool)> = done.collect();
         appearance::look_of(&lines, &done, whole(&view), "0 0", self.cmyk)

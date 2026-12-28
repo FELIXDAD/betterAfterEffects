@@ -30,6 +30,8 @@ pub(super) struct Item {
     pub arrows: [Option<String>; 2],
     /// Its dashes are fitted to corners and ends.
     pub fitted: bool,
+    /// What is done to it alone; and whether each is off.
+    pub effects: Vec<(Set, bool)>,
 }
 
 /// A fill, a stroke, and the opacity and blending of all of it.
@@ -88,6 +90,7 @@ impl Item {
                 brush: None,
                 arrows: [None, None],
                 fitted: of("dash_align") == Some(&Value::Bool(true)),
+                effects: Vec::new(),
                 name,
             })
         };
@@ -99,6 +102,7 @@ impl Item {
     pub fn plain(all: &[Self], whole: (f64, usize)) -> Option<Plain<'_>> {
         let is_line =
             |i: &Self| i.brush.is_none() && !i.fitted && i.arrows.iter().all(Option::is_none);
+        let is_line = |i: &Self| is_line(i) && i.effects.is_empty();
         let is = |i: &Self| i.visible && i.side.is_none() && is_line(i);
         let seen = |i: &Self| i.opacity >= 1.0 && i.blend == 0;
         if !all.iter().all(is) {
@@ -299,9 +303,19 @@ pub(super) fn look_of(
             }
         };
         let own = (item.opacity, item.blend);
-        if item.side.is_some() || own != (1.0, 0) {
+        if item.side.is_some() || own != (1.0, 0) || !item.effects.is_empty() {
+            // (What is done to the outline is before what paints it.)
+            let is_first = |(set, _): &&(Set, bool)| effects::is_first(set.name);
+            let first = item.effects.iter().take_while(is_first).count();
+            let (first, then) = item.effects.split_at(first);
+            let said = |all: &[(Set, bool)]| -> String {
+                let one = |(set, off): &(Set, bool)| effect_of(set, *off, cmyk);
+                all.iter().map(one).collect()
+            };
             one = format!(
-                "/CompoundFilter :\r(Chain Style Filter) 0 0 /Filter ,\r1 /Visible ,\r{one}{};\r /Part ,\r",
+                "/CompoundFilter :\r(Chain Style Filter) 0 0 /Filter ,\r1 /Visible ,\r{}{one}{}{};\r /Part ,\r",
+                said(first),
+                said(then),
                 seen(own, "0 0")
             );
         }

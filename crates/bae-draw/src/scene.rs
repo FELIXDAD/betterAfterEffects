@@ -18,7 +18,7 @@ use bae_vector::{
 
 use crate::arrow::{self, Arrow};
 use crate::blend::{self, Blend};
-use crate::effects::Soft;
+use crate::effects::{Done, Soft};
 use crate::envelope::{self, Envelope};
 use crate::made::Made;
 use crate::place::{self, Placed};
@@ -407,11 +407,14 @@ impl<'s> Painter<'s> {
         deep: usize,
     ) -> Vec<DrawItem> {
         let is = |t: &PrimType| view.is_a(t);
-        let effects = effects::sets(self.stage, art);
+        let Done {
+            whole: effects,
+            items: on,
+        } = Done::of(self.stage, art);
         // How many of them it was drawn with already.
         let mut done = 0;
         let mut items = if is(&PrimType::ART_GROUP) || is(&PrimType::ART_LAYER) {
-            let items = self.group(art, view, own, deep);
+            let items = self.group(art, view, own, &on, deep);
             match is_live_paint(view) {
                 true => side_by_side(items),
                 false => items,
@@ -427,7 +430,7 @@ impl<'s> Painter<'s> {
             let path = path.map(|path| effects::outlined(path, &effects, around));
             path.map_or(Vec::new(), |(path, count)| {
                 done = count;
-                self.looks(view, &path, own, None)
+                self.looks(view, &path, own, &on, None)
             })
         } else if is(&PrimType::ART_TEXT) {
             self.text(art, view, own)
@@ -459,12 +462,15 @@ impl<'s> Painter<'s> {
     pub fn style_sample(&self, path: &PrimPath) -> Option<(VectorScene, [f64; 2])> {
         const PAGE: f64 = 140.0;
         let view = self.stage.prim(path)?;
-        let effects = effects::sets(self.stage, path);
+        let Done {
+            whole: effects,
+            items: on,
+        } = Done::of(self.stage, path);
         let square = Rect::new(-50.0, -50.0, 50.0, 50.0).to_path(0.1);
         let around = around(&view);
         let (square, count) = effects::outlined(square, &effects, around);
         let own = Affine::translate((PAGE / 2.0, PAGE / 2.0));
-        let mut items = self.looks(&view, &square, own, None);
+        let mut items = self.looks(&view, &square, own, &on, None);
         if count < effects.len() {
             items = self.with_effects(items, &effects[count..]);
         }
@@ -576,6 +582,7 @@ impl<'s> Painter<'s> {
         art: &PrimPath,
         view: &PrimView<'_>,
         own: Affine,
+        on: &[(String, effects::Set)],
         deep: usize,
     ) -> Vec<DrawItem> {
         let inside = query::artwork(self.stage, art);
@@ -626,7 +633,7 @@ impl<'s> Painter<'s> {
         for object in &inside {
             self.outlines(object, linear(place(object)), &mut path);
         }
-        self.looks(view, &path, own, Some(items))
+        self.looks(view, &path, own, on, Some(items))
     }
 
     /// The objects of a blend and all that is between them.
@@ -802,7 +809,7 @@ impl<'s> Painter<'s> {
                 .filter(|v| v.is_a(&PrimType::ART_PATH))?;
             let own = place(object) * Placed::of(&view).matrix();
             let path = linear(own) * place::bez_path(&shape::outline(&view)?);
-            Some(self.looks(&view, &path, own, None))
+            Some(self.looks(&view, &path, own, &[], None))
         };
         let (mut below, mut above) = (Vec::new(), Vec::new());
         for item in drawn().unwrap_or_default() {
@@ -863,16 +870,15 @@ impl<'s> Painter<'s> {
     }
 
     /// The fills and strokes of `view` on `path`, which has its size and direction and not its
-    /// place; with `contents` where these go among them.
+    /// place; with `contents` where these go among them. `on`: what is done to one of them alone.
     fn looks(
         &self,
         view: &PrimView<'_>,
         path: &BezPath,
         own: Affine,
+        on: &[(String, effects::Set)],
         mut contents: Option<Vec<DrawItem>>,
     ) -> Vec<DrawItem> {
-        let [.., x, y] = own.as_coeffs();
-        let transform = Affine::translate((x, y));
         let mut out = Vec::new();
         for item in look::items(view).iter().rev() {
             if item == look::CONTENTS {
@@ -883,42 +889,87 @@ impl<'s> Painter<'s> {
             if of("visible") == Some(&Value::Bool(false)) {
                 continue;
             }
-            let Some(brush) = self.brush(view, item, own) else {
-                continue;
-            };
-            let opacity = percent(view, &look::attr(item, "opacity")) as f32;
+            let opacity = percent(view, &look::attr(item, "opacity"));
             let blend = blend(of("blend_mode"));
-            let stroked = item.starts_with("stroke");
-            let outline = match stroked {
-                true => stroke_outline(view, item, path),
-                false => path.clone(),
-            };
-            if let Some(mut all) = self.pattern(view, item, &outline, own, transform) {
-                if let DrawItem::Layer(l) = &mut all {
-                    (l.opacity, l.blend) = (opacity, blend);
-                }
-                out.push(all);
+            let effects = on.iter().filter(|(name, _)| name == item);
+            let effects: Vec<effects::Set> = effects.map(|(_, set)| set.clone()).collect();
+            if effects.is_empty() {
+                out.extend(self.one_look(view, item, path, own, (opacity as f32, blend)));
                 continue;
             }
-            let drawn = match stroked {
-                false => vec![DrawItem::Fill(FillDraw {
-                    path: path.clone(),
-                    transform,
-                    rule: fill_rule(view, item),
-                    brush,
-                    opacity,
-                })],
-                true => match self.more_than_a_line(view, item, path, transform, &brush) {
-                    Some(all) => whole(all, f64::from(opacity), BlendMode::Normal, false),
-                    None => stroke(view, item, path, transform, brush, opacity),
-                },
-            };
-            match blend {
-                BlendMode::Normal => out.extend(drawn),
-                _ => out.push(DrawItem::Layer(LayerDraw::new(1.0, blend, drawn))),
+            // As of the whole: first the outline, then what is painted on it.
+            let around = around_item(view, item);
+            let (path, count) = effects::outlined(path.clone(), &effects, around);
+            let plain = (1.0, BlendMode::Normal);
+            let mut drawn = self.one_look(view, item, &path, own, plain);
+            if count < effects.len() {
+                drawn = self.with_effects(drawn, &effects[count..]);
             }
+            out.extend(whole(drawn, opacity, blend, false));
         }
         out
+    }
+
+    /// The fill or stroke `item` of `view` on `path`, as [`Self::looks`] has it.
+    fn one_look(
+        &self,
+        view: &PrimView<'_>,
+        item: &str,
+        path: &BezPath,
+        own: Affine,
+        (opacity, blend): (f32, BlendMode),
+    ) -> Vec<DrawItem> {
+        let [.., x, y] = own.as_coeffs();
+        let transform = Affine::translate((x, y));
+        let Some(brush) = self.brush(view, item, own) else {
+            return Vec::new();
+        };
+        let stroked = item.starts_with("stroke");
+        let outline = match stroked {
+            true => stroke_outline(view, item, path),
+            false => path.clone(),
+        };
+        if let Some(mut all) = self.pattern(view, item, &outline, own, transform) {
+            if let DrawItem::Layer(l) = &mut all {
+                (l.opacity, l.blend) = (opacity, blend);
+            }
+            return vec![all];
+        }
+        let drawn = match stroked {
+            false => vec![DrawItem::Fill(FillDraw {
+                path: path.clone(),
+                transform,
+                rule: fill_rule(view, item),
+                brush,
+                opacity,
+            })],
+            true => match self.more_than_a_line(view, item, path, transform, &brush) {
+                Some(all) => whole(all, f64::from(opacity), BlendMode::Normal, false),
+                None => stroke(view, item, path, transform, brush, opacity),
+            },
+        };
+        match blend {
+            BlendMode::Normal => drawn,
+            _ => vec![DrawItem::Layer(LayerDraw::new(1.0, blend, drawn))],
+        }
+    }
+
+    /// The fill or stroke `item` of the path `art` as it is drawn with what is done to it alone, but
+    /// not seen through. `to`: from the coordinates of what it is in.
+    pub fn item(&self, art: &PrimPath, item: &str, to: Affine) -> Vec<DrawItem> {
+        let drawn = || {
+            let view = self.stage.prim(art)?;
+            let own = to * Placed::of(&view).matrix();
+            let path = linear(own) * place::bez_path(&shape::outline(&view)?);
+            let done = Done::of(self.stage, art);
+            let effects = done.on(item);
+            let (path, _) = effects::outlined(path, &done.whole, around(&view));
+            let (path, count) = effects::outlined(path, &effects, around_item(&view, item));
+            let plain = (1.0, BlendMode::Normal);
+            let drawn = self.one_look(&view, item, &path, own, plain);
+            Some(self.with_effects(drawn, &effects[count..]))
+        };
+        drawn().unwrap_or_default()
     }
 
     /// A picture of the brush at `path`: an ellipse as large as it is at a stroke width of 1, or
@@ -1177,22 +1228,25 @@ fn stroke(
 
 /// How far the widest stroke of a path goes beyond its outline.
 pub fn around(view: &PrimView<'_>) -> f64 {
-    let one = |item: &String| {
-        let of = |what: &str| view.value(&look::attr(item, what));
-        let kind = of("kind").and_then(Value::as_str);
-        let off = of("visible") == Some(&Value::Bool(false));
-        if !item.starts_with("stroke") || off || kind.is_none_or(|kind| kind == "none") {
-            return 0.0;
-        }
-        let wide = of("width").and_then(Value::as_f64).unwrap_or(1.0);
-        let wide = wide * Widths::of(of("profile")).map_or(1.0, |w| w.most());
-        match of("align").and_then(Value::as_str) {
-            Some("inside") => 0.0,
-            Some("outside") => wide,
-            _ => wide / 2.0,
-        }
-    };
-    look::items(view).iter().map(one).fold(0.0, f64::max)
+    let all = look::items(view).into_iter();
+    all.map(|item| around_item(view, &item)).fold(0.0, f64::max)
+}
+
+/// How far the fill or stroke `item` of a path goes beyond its outline.
+pub fn around_item(view: &PrimView<'_>, item: &str) -> f64 {
+    let of = |what: &str| view.value(&look::attr(item, what));
+    let kind = of("kind").and_then(Value::as_str);
+    let off = of("visible") == Some(&Value::Bool(false));
+    if !item.starts_with("stroke") || off || kind.is_none_or(|kind| kind == "none") {
+        return 0.0;
+    }
+    let wide = of("width").and_then(Value::as_f64).unwrap_or(1.0);
+    let wide = wide * Widths::of(of("profile")).map_or(1.0, |w| w.most());
+    match of("align").and_then(Value::as_str) {
+        Some("inside") => 0.0,
+        Some("outside") => wide,
+        _ => wide / 2.0,
+    }
 }
 
 /// Its faces lie side by side.

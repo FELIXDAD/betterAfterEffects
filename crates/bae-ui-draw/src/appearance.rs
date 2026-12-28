@@ -1,6 +1,6 @@
 //! The Appearance panel: all fills and strokes of what is selected, the topmost first, and how
 //! it is seen as a whole.
-// Covers in part: `ai:panel/Style Palette`, `ai:menu/Style Palette`: effects of one object only, not of an item, no thumbnail, no styles, opacity of an item without its blending, not compared with Illustrator in a window yet
+// Covers in part: `ai:panel/Style Palette`, `ai:menu/Style Palette`: effects of one object only, no thumbnail, no styles, opacity of an item without its blending, not compared with Illustrator in a window yet
 
 use std::collections::{BTreeMap, HashSet};
 
@@ -43,8 +43,29 @@ struct Appearance {
     open: HashSet<String>,
     /// The command that is being shown.
     shown: Option<Json>,
-    /// An item that is dragged.
+    /// An item or an effect that is dragged.
     dragged: Option<String>,
+}
+
+/// A row that an effect can be let go of below.
+enum Spot {
+    /// The object itself, a fill, a stroke: its effects follow.
+    Of(Option<String>),
+    Effect(PrimPath, Option<String>),
+}
+
+/// Where an effect goes that is let go of below the row `at` of `rows`: what it is done to, and
+/// before which one.
+fn spot(rows: &[Spot], at: usize) -> (Option<String>, Option<PrimPath>) {
+    let of = match rows.get(at) {
+        Some(Spot::Of(item) | Spot::Effect(_, item)) => item.clone(),
+        None => None,
+    };
+    let next = rows.iter().skip(at + 1).find_map(|row| match row {
+        Spot::Effect(path, item) if *item == of => Some(path.clone()),
+        _ => None,
+    });
+    (of, next)
 }
 
 /// An item of the list.
@@ -248,7 +269,16 @@ impl Appearance {
             "fill"
         };
         let set: Map<String, Json> = own.collect();
-        Some(json!({"add": [{"item": kind, "set": set, "above": chosen}]}))
+        let mut effects = effects::rows(stage, self.of.first()?);
+        effects.retain(|e| e.item.as_deref() == Some(chosen));
+        let effects = effects.iter().filter_map(|e| {
+            let mut again = self.again(stage, &e.path)?;
+            again.as_object_mut()?.remove("objects");
+            again["off"] = json!(!e.on);
+            Some(again)
+        });
+        let effects: Vec<Json> = effects.collect();
+        Some(json!({"add": [{"item": kind, "set": set, "above": chosen, "effects": effects}]}))
     }
 
     fn row(&self, ui: &mut Ui, chosen: bool) -> (Rect, egui::Response) {
@@ -368,8 +398,8 @@ impl Appearance {
         rect
     }
 
-    /// An effect of all of it: eye and name; two clicks open its dialog.
-    fn effect(&mut self, ui: &mut Ui, cx: &mut PanelContext<'_>, effect: &effects::Row) {
+    /// An effect of all of it or of the item above: eye and name; two clicks open its dialog.
+    fn effect(&mut self, ui: &mut Ui, cx: &mut PanelContext<'_>, effect: &effects::Row) -> Rect {
         let id = effect.path.as_str();
         let chosen = self.chosen.as_deref() == Some(id);
         let (rect, response) = self.row(ui, chosen);
@@ -378,6 +408,9 @@ impl Appearance {
         if response.clicked() {
             self.chosen = Some(id.to_owned());
         }
+        if response.drag_started() {
+            self.dragged = Some(id.to_owned());
+        }
         if bae_ui::clicks::double_clicked(&response) && effect.opens {
             effects::edit(cx, &effect.path);
         }
@@ -385,7 +418,8 @@ impl Appearance {
             true => color::TEXT,
             false => color::TEXT_DIM,
         };
-        let at = pos2(rect.left() + NAME, rect.center().y);
+        let left = if effect.item.is_some() { 14.0 } else { 0.0 };
+        let at = pos2(rect.left() + NAME + left, rect.center().y);
         let font = bae_ui::theme::body();
         let p = ui.painter();
         p.text(at, egui::Align2::LEFT_CENTER, &effect.title, font, ink);
@@ -396,6 +430,7 @@ impl Appearance {
             let params = json!({"effects": [effect.path], "enabled": !effect.on});
             cx.invoke_with("art.set_effect", params);
         }
+        rect
     }
 
     /// `effect` once more.
@@ -405,7 +440,19 @@ impl Appearance {
             .params()
             .map(|(k, v)| (k.to_owned(), json!(v)))
             .collect();
-        Some(json!({"objects": self.of, "effect": set.name, "params": params}))
+        let on = bae_draw::effects::item(stage, effect);
+        Some(json!({"objects": self.of, "effect": set.name, "params": params, "on": on}))
+    }
+
+    /// What the Effect menu does its effects to: the chosen fill or stroke, if one is.
+    fn tell(&self) {
+        let is = |chosen: &&String| {
+            let items = self.items.as_deref().unwrap_or_default();
+            let mut items = items.iter().filter(|i| !i.is_contents());
+            items.any(|i| i.name == **chosen)
+        };
+        let chosen = self.chosen.as_ref().filter(is);
+        self.state.lock().item = chosen.map(|item| (self.of.clone(), item.clone()));
     }
 
     /// The effect that is chosen in the list.
@@ -469,14 +516,63 @@ impl Appearance {
             ui.label(tr("Mixed Appearances"));
             return;
         };
-        let rows: Vec<Rect> = items.iter().map(|i| self.item(ui, cx, i)).collect();
-        if let [one] = self.of.as_slice() {
-            for effect in effects::rows(cx.stage, one) {
-                self.effect(ui, cx, &effect);
+        let effects = match self.of.as_slice() {
+            [one] => effects::rows(cx.stage, one),
+            _ => Vec::new(),
+        };
+        // Each row with what an effect that is let go of below it is done to.
+        let mut spots = vec![(rect, Spot::Of(None))];
+        let mut rows = Vec::with_capacity(items.len());
+        for item in &items {
+            let row = self.item(ui, cx, item);
+            rows.push(row);
+            // (Nothing is done to what is in a group from here.)
+            let own = (!item.is_contents()).then(|| item.name.clone());
+            spots.push((row, Spot::Of(own)));
+            for effect in effects
+                .iter()
+                .filter(|e| e.item.as_ref() == Some(&item.name))
+            {
+                let row = self.effect(ui, cx, effect);
+                spots.push((row, Spot::Effect(effect.path.clone(), effect.item.clone())));
             }
         }
+        for effect in effects.iter().filter(|e| e.item.is_none()) {
+            let row = self.effect(ui, cx, effect);
+            spots.push((row, Spot::Effect(effect.path.clone(), None)));
+        }
         self.opacity(ui, cx, None);
-        self.drop(ui, cx, &items, &rows);
+        let is_effect = |id: &String| effects.iter().any(|e| e.path.as_str() == id);
+        match self.dragged.as_ref().is_some_and(is_effect) {
+            true => self.drop_effect(ui, cx, spots),
+            false => self.drop(ui, cx, &items, &rows),
+        }
+    }
+
+    /// Where an effect that is dragged goes: below the row it is let go of.
+    fn drop_effect(&mut self, ui: &Ui, cx: &mut PanelContext<'_>, spots: Vec<(Rect, Spot)>) {
+        let (at, down) = ui.input(|i| (i.pointer.latest_pos(), i.pointer.primary_down()));
+        let Some(at) = at else { return };
+        let over = spots.iter().filter(|(row, _)| row.top() < at.y).count();
+        let over = over.saturating_sub(1);
+        if down {
+            let row = spots[over].0;
+            let line = Stroke::new(2.0, color::ACCENT);
+            ui.painter().hline(row.x_range(), row.bottom(), line);
+            return;
+        }
+        let dragged = self.dragged.take().and_then(|id| PrimPath::new(&id).ok());
+        let rows: Vec<Spot> = spots.into_iter().map(|(_, spot)| spot).collect();
+        let (on, before) = spot(&rows, over);
+        let is_itself =
+            matches!(&rows[over], Spot::Effect(path, _) if Some(path) == dragged.as_ref());
+        if let Some(dragged) = dragged.filter(|d| !is_itself && before.as_ref() != Some(d)) {
+            let mut params = json!({"effects": [dragged], "on": on});
+            if let Some(before) = before {
+                params["before"] = json!(before);
+            }
+            cx.invoke_with("art.place_effects", params);
+        }
     }
 
     /// Where an item that is dragged goes.
@@ -619,7 +715,11 @@ impl Side for Appearance {
         let gone: Vec<PrimPath> = match control.id {
             "clear" | "reduce" => {
                 let all = self.of.iter().flat_map(|o| effects::rows(cx.stage, o));
-                all.map(|effect| effect.path).collect()
+                // (Those of an item go with it.)
+                let items = does.as_ref().and_then(|d| d["remove"].as_array().cloned());
+                let items = items.unwrap_or_default();
+                let left = all.filter(|effect| !items.contains(&json!(effect.item)));
+                left.map(|effect| effect.path).collect()
             }
             _ => Vec::new(),
         };
@@ -669,6 +769,7 @@ impl Panel for AppearancePanel {
     fn ui(&mut self, ui: &mut Ui, cx: &mut PanelContext<'_>) {
         self.side.look(cx);
         table::show(ui, cx, self.window, &mut self.side);
+        self.side.tell();
     }
 
     fn menu(&mut self, ui: &mut Ui, cx: &mut PanelContext<'_>) {
@@ -713,6 +814,58 @@ mod tests {
         assert!(rows(&desk).is_empty());
         desk.undo();
         assert_eq!(rows(&desk).len(), 1);
+    }
+
+    /// An effect of the chosen stroke alone, once more with it, moved to all of it, gone with it.
+    #[test]
+    fn effects_are_done_to_the_chosen_item() {
+        let mut desk = Desk::new(vec![rectangle([0.0, 0.0, 9.0, 9.0], &[])]);
+        let objects = desk.objects.clone();
+        desk.state.lock().select(objects.clone());
+        let mut panel = Appearance::new(desk.state.clone());
+        desk.go(|cx| panel.look(cx));
+        panel.chosen = Some("stroke".into());
+        panel.tell();
+        desk.go(|cx| effects::act("draw.fx_outline_stroke", cx));
+        let of = |desk: &Desk| -> Vec<Option<String>> {
+            let rows = effects::rows(&desk.stage, &objects[0]);
+            rows.into_iter().map(|e| e.item).collect()
+        };
+        assert_eq!(of(&desk), [Some("stroke".to_owned())]);
+        press(&mut desk, &mut panel, "duplicate");
+        let both = of(&desk);
+        assert_eq!(both.len(), 2);
+        assert!(both[1].as_ref().is_some_and(|i| i.starts_with("stroke_")));
+        panel.chosen = both[1].clone();
+        press(&mut desk, &mut panel, "remove");
+        assert_eq!(of(&desk), [Some("stroke".to_owned())]);
+        let path = effects::rows(&desk.stage, &objects[0])[0].path.clone();
+        desk.go(|cx| cx.invoke_with("art.place_effects", json!({"effects": [path]})));
+        assert_eq!(of(&desk), [None]);
+        // Something else is selected: nothing of it is chosen.
+        desk.state.lock().item = Some((Vec::new(), "stroke".into()));
+        desk.go(|cx| effects::act("draw.fx_outline_stroke", cx));
+        assert_eq!(of(&desk), [None, None]);
+    }
+
+    #[test]
+    fn an_effect_goes_below_the_row_it_is_let_go_of() {
+        let p = |name: &str| PrimPath::new(&format!("/{name}")).unwrap();
+        let stroke = || Some("stroke".to_owned());
+        let rows = [
+            Spot::Of(None),
+            Spot::Of(stroke()),
+            Spot::Effect(p("a"), stroke()),
+            Spot::Effect(p("b"), stroke()),
+            Spot::Of(Some("fill".into())),
+            Spot::Effect(p("c"), None),
+        ];
+        assert_eq!(spot(&rows, 0), (None, Some(p("c"))));
+        assert_eq!(spot(&rows, 1), (stroke(), Some(p("a"))));
+        assert_eq!(spot(&rows, 2), (stroke(), Some(p("b"))));
+        assert_eq!(spot(&rows, 3), (stroke(), None));
+        assert_eq!(spot(&rows, 4), (Some("fill".into()), None));
+        assert_eq!(spot(&rows, 5), (None, None));
     }
 
     fn names(desk: &Desk) -> Vec<String> {

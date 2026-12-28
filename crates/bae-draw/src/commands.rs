@@ -113,6 +113,7 @@ pub fn register_commands(to: &mut CommandRegistry) -> Result<(), CommandError> {
     to.register(effect::AddEffect)?;
     to.register(effect::SetEffect)?;
     to.register(effect::RemoveEffects)?;
+    to.register(effect::PlaceEffects)?;
     to.register(live::SetShape)?;
     to.register(path::SetPath)?;
     to.register(corners::RoundCorners)?;

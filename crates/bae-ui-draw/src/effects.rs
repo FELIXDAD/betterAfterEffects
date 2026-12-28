@@ -529,6 +529,14 @@ pub fn opens(cx: &PanelContext<'_>, window: &Window, values: &mut Values) {
     }
 }
 
+/// Has the effect that `params` add be done to the fill or stroke that is chosen in the Appearance
+/// panel, if one is.
+fn on_item(state: &state::DrawState, objects: &[PrimPath], params: &mut Json) {
+    if let Some((_, item)) = state.item.as_ref().filter(|(of, _)| of == objects) {
+        params["on"] = json!(item);
+    }
+}
+
 /// What OK of a dialog runs. `None`: it is no effect's.
 pub fn runs(
     cx: &PanelContext<'_>,
@@ -544,7 +552,8 @@ pub fn runs(
         let params = json!({"effects": [path], "params": params});
         return Some(Invocation::with_params("art.set_effect", params));
     }
-    let params = json!({"objects": objects, "effect": effect, "params": params});
+    let mut params = json!({"objects": objects, "effect": effect, "params": params});
+    on_item(&state, objects, &mut params);
     (!objects.is_empty()).then(|| Invocation::with_params(COMMAND, params))
 }
 
@@ -583,7 +592,8 @@ pub fn act(id: &str, cx: &mut PanelContext<'_>) -> bool {
                 Some(which) => (effects::PATHFINDER, json!({"Command": *which as f64})),
                 None => (effects::OUTLINE_STROKE, json!({})),
             };
-            let params = json!({"objects": selection, "effect": effect, "params": params});
+            let mut params = json!({"objects": selection, "effect": effect, "params": params});
+            on_item(&state::of(cx.resources).lock(), &selection, &mut params);
             let does = Invocation::with_params(COMMAND, params);
             ran(cx, &does);
             cx.invoke_with(COMMAND, does.params);
@@ -616,7 +626,8 @@ pub fn act(id: &str, cx: &mut PanelContext<'_>) -> bool {
     for (_, key) in sizes(last.name, !relative) {
         params.remove(*key);
     }
-    let params = json!({"objects": selection, "effect": last.name, "params": params});
+    let mut params = json!({"objects": selection, "effect": last.name, "params": params});
+    on_item(&state::of(cx.resources).lock(), &selection, &mut params);
     cx.invoke_with(COMMAND, params);
     true
 }
@@ -719,6 +730,8 @@ pub struct Row {
     pub on: bool,
     /// It has a dialog.
     pub opens: bool,
+    /// The fill or stroke it is done to; `None`: all of it.
+    pub item: Option<String>,
 }
 
 pub fn rows(stage: &Stage, object: &PrimPath) -> Vec<Row> {
@@ -730,6 +743,7 @@ pub fn rows(stage: &Stage, object: &PrimPath) -> Vec<Row> {
             title: def.map_or(name, |def| crate::i18n::tr(def.title).to_owned()),
             on: view.value("enabled") != Some(&Value::Bool(false)),
             opens: def.is_some_and(|def| window_of(def.name).is_some()),
+            item: effects::item(stage, &path),
             path,
         })
     };

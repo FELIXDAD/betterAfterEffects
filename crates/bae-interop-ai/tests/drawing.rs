@@ -661,7 +661,8 @@ impl Shown {
             for effect in bae_draw::effects::of(&all.0, art) {
                 let set = bae_draw::effects::Set::read_any(&all.0, &effect).unwrap();
                 let on = all.value(&effect, "enabled") != Some(Value::Bool(false));
-                text += &format!(" [{} {on} {:?}]", set.name, set.values);
+                let of = bae_draw::effects::item(&all.0, &effect).unwrap_or_default();
+                text += &format!(" [{} {on} {of} {:?}]", set.name, set.values);
             }
             if let Some(outline) = shape::outline(&view) {
                 let to = place::in_drawing(&all.0, art);
@@ -1989,6 +1990,66 @@ fn effects_are_read_and_saved() {
     assert_eq!(kind, enumerated("unknown"));
     let saved = save_drawing(&shown.0, &shown.1, &NoSources, Some(other.as_bytes())).unwrap();
     assert!(saved.data == other.as_bytes());
+}
+
+/// What is done to a fill or a stroke alone is in its part of the look: before what paints it where
+/// it changes the outline, after that where it does something else.
+#[test]
+fn effects_of_one_fill_or_stroke_are_read_and_saved() {
+    let names = ["inner", "moved", "area", "hand", "all"];
+    let square = |i: usize| rectangle([i as f64 * 160.0, 0.0, 100.0, 60.0], "f", names[i]);
+    let art: String = (0..names.len()).map(square).collect();
+    let file = file(&[layer("Art", USUAL, &art)]);
+    let mut shown = Shown::new(open_drawing(file.as_bytes()).unwrap());
+    let all: Vec<PrimPath> = names.iter().map(|name| shown.named(name)).collect();
+    let stroke = json!({"objects": all, "set": {
+        "stroke:kind": {"type": "enum", "value": "color"},
+        "stroke:color": {"type": "color", "value": [0.0, 0.0, 1.0, 1.0]},
+        "stroke:width": {"type": "float", "value": 4.0},
+    }});
+    shown.run("art.set_look", stroke);
+    let mut add = |name: &str, on: Option<&str>, effect: &str, params: Json| {
+        let params = json!({"objects": [shown.named(name)], "effect": effect, "params": params,
+            "on": on});
+        shown.run("art.add_effect", params);
+    };
+    let offset = |by: f64| json!({"ofst": by, "jntp": 2.0, "mlim": 4.0});
+    add("inner", Some("stroke"), "Adobe Offset Path", offset(-8.0));
+    add(
+        "inner",
+        Some("fill"),
+        "Adobe Round Corners",
+        json!({"radius": 12.0}),
+    );
+    let by = json!({"moveH_Pts": 5.0, "moveV_Pts": -5.0});
+    add("moved", Some("stroke"), "Adobe Transform", by);
+    add("area", Some("stroke"), "Adobe Outline Stroke", json!({}));
+    let hand = json!({"Angle": 45.0, "EdgeOverlap": 0.0, "EdgeOverlapVariation": 0.0,
+        "SpacingVariation": 0.0});
+    add("hand", Some("fill"), "Adobe Scribble Fill", hand);
+    // To one of them first, then to all.
+    add("all", Some("fill"), "Adobe Offset Path", offset(5.0));
+    add("all", None, "Adobe Round Corners", json!({"radius": 6.0}));
+    for_illustrator(&shown, "item-effects.ai");
+
+    let (again, lost) = shown.again(&file);
+    assert!(lost.is_empty(), "{lost:?}");
+    assert_eq!(again.told(), shown.told());
+    let saved = save_drawing(&shown.0, &shown.1, &NoSources, Some(file.as_bytes())).unwrap();
+    let text = String::from_utf8_lossy(&saved.data).into_owned();
+    // The look of the second one: painted, then moved; of the first: rounded, then painted.
+    let at = |what: &str| text.find(what).unwrap_or_else(|| panic!("{what}"));
+    let styles = at("(Adobe Transform) 1 0 /Filter");
+    let painted = text[..styles].rfind("(Stroke Style Filter)");
+    let chain = text[..styles].rfind("(Chain Style Filter)");
+    assert!(painted > chain, "{painted:?} {chain:?}");
+    let round = at("(Adobe Round Corners) 1 0 /Filter");
+    let next = text[round..].find("Style Filter)").unwrap();
+    assert!(text[round..][..next].ends_with("(Fill "));
+    // Without a change it is the same to the byte.
+    let opened = Shown::new(open_drawing(&saved.data).unwrap());
+    let same = save_drawing(&opened.0, &opened.1, &NoSources, Some(&saved.data)).unwrap();
+    assert!(same.data == saved.data);
 }
 
 /// The pictures of effects, and nothing else.

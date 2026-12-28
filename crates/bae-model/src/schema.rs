@@ -1004,6 +1004,9 @@ pub static SCHEMAS: &[PrimSchema] = &[
             prim_ref(crate::effect::MASK_ATTR).doc(
                 "Compositing Options > Masks: a mask of the layer the effect is limited to (AE's Mask Reference 1). The effect's result shows inside it and the layer as it was outside; the mask no longer masks the layer, even with the effect switched off.",
             ),
+            string("on").doc(
+                "Of artwork: the fill or stroke it is done to (`fill`, `stroke_k3`); without it, to all of the object.",
+            ),
             string("plugin:id").doc("Plugin that provides the effect (none = built-in)."),
             string("plugin:version"),
             AttrDef::new(crate::effect::STATE_ATTR, ValueType::Bytes, DefaultValue::None, false)

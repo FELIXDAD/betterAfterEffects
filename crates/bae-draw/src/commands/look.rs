@@ -3,6 +3,7 @@
 use std::collections::BTreeMap;
 
 use super::*;
+use crate::effects;
 use crate::look::{attr, items};
 use bae_model::schema::draw::item;
 use serde::Deserialize;
@@ -17,6 +18,9 @@ pub struct NewItem {
     /// Directly above this item (default on top).
     #[serde(default)]
     pub above: Option<String>,
+    /// What is done to it alone.
+    #[serde(default)]
+    pub effects: Vec<NewEffect>,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Deserialize, Serialize, JsonSchema)]
@@ -124,6 +128,11 @@ fn change(
         for name in attrs {
             tx.clear_attr(art, &name)?;
         }
+        for effect in effects::of(tx.stage(), art) {
+            if effects::item(tx.stage(), &effect).as_ref() == Some(gone) {
+                super::art::delete(tx, &effect)?;
+            }
+        }
     }
     for (new, name) in p.add.iter().zip(added) {
         let at = match &new.above {
@@ -154,6 +163,15 @@ fn change(
     }
     if now != was {
         set(tx, art, "look", Value::String(now.join(" ")))?;
+    }
+    for (new, name) in p.add.iter().zip(added) {
+        for effect in &new.effects {
+            let effect = NewEffect {
+                on: Some(name.clone()),
+                ..effect.clone()
+            };
+            super::effect::add(tx, art, &effect)?;
+        }
     }
     Ok(())
 }

@@ -1294,6 +1294,7 @@ impl<'d> Reader<'d> {
                 };
                 art.set = set;
                 art.set.extend(order_of(&order));
+                art.effects = of_items(&look.items, &order);
             }
             let mut whole = Look::default();
             (whole.opacity, whole.blend) = look.whole;
@@ -1305,7 +1306,7 @@ impl<'d> Reader<'d> {
             if knockout {
                 art.set.insert("knockout".into(), Value::Enum("on".into()));
             }
-            art.effects = look.effects;
+            art.effects.extend(look.effects);
             self.graphic_styles.push((name, art));
         }
     }
@@ -1473,7 +1474,7 @@ impl<'d> Reader<'d> {
         let turns = |e: &NewEffect| e.effect == bae_draw::effects::TRANSFORM;
         let known = look.effects.iter().all(is_soft)
             || match own.kind {
-                NewKind::Group { .. } => covers_as(own, &look.effects, &[], drawn),
+                NewKind::Group { .. } => covers_as(own, &[(&look.effects, 0.0)], drawn),
                 NewKind::Text { .. } => !look.effects.iter().any(turns),
                 _ => false,
             };
@@ -1509,27 +1510,42 @@ impl<'d> Reader<'d> {
         let (styles, named) = self.look_name(part)?;
         let look = styles.painted(&named, &self.setup)?;
         let (items, (opacity, blend), effects) = (look.items, look.whole, look.effects);
-        let strokes = items.iter().filter(|i| i.stroke && !i.hidden);
-        let strokes = strokes.map(|i| match i.side {
-            None => i.look.style.width / 2.0,
-            Some(inside) => i.look.style.width * f64::from(u8::from(!inside)),
-        });
-        let strokes: Vec<f64> = strokes.collect();
+        // How far each goes beyond the outline.
+        let around = |i: &super::style::Painted<'_>| match (i.stroke, i.side) {
+            (false, _) => 0.0,
+            (_, None) => i.look.style.width / 2.0,
+            (_, Some(inside)) => i.look.style.width * f64::from(u8::from(!inside)),
+        };
         // (With effects nothing here says how far a brush goes.)
-        let has_brush = items
-            .iter()
-            .any(|i| i.brush.is_some() || i.arrows.iter().any(Option::is_some));
+        let has_brush = |i: &super::style::Painted<'_>| {
+            i.brush.is_some() || i.arrows.iter().any(Option::is_some)
+        };
         let is_soft = |e: &NewEffect| bae_draw::effects::is_soft_name(&e.effect);
-        if has_brush && !effects.iter().all(is_soft) {
+        let all_soft =
+            |i: &super::style::Painted<'_>| i.effects.iter().chain(&effects).all(is_soft);
+        if items.iter().any(|i| has_brush(i) && !all_soft(i)) {
             return None;
         }
-        if !effects.is_empty() && !covers_as(own, &effects, &strokes, drawn) {
+        // What is done to each of them: that alone, and what is done to all.
+        let is_seen = |i: &&super::style::Painted<'_>| !i.hidden;
+        let done = items.iter().filter(is_seen).map(|i| {
+            let all: Vec<NewEffect> = i.effects.iter().chain(&effects).cloned().collect();
+            (all, around(i))
+        });
+        let mut done: Vec<(Vec<NewEffect>, f64)> = done.collect();
+        if items.iter().all(|i| i.effects.is_empty()) {
+            let most = done.iter().fold(0.0, |a: f64, (_, b)| a.max(*b));
+            done = vec![(effects.clone(), most)];
+        }
+        let done: Vec<(&[NewEffect], f64)> = done.iter().map(|(e, a)| (e.as_slice(), *a)).collect();
+        if done.iter().any(|(all, _)| !all.is_empty()) && !covers_as(own, &done, drawn) {
             return None;
         }
         let middle = place::bez_path(outline).bounding_box().center();
         let mut art = own.clone();
-        art.effects = effects;
         let (set, order) = self.look_set(&items, middle, Some(drawn))?;
+        art.effects = of_items(&items, &order);
+        art.effects.extend(effects);
         art.set.extend(set);
         art.set.remove("transform:opacity");
         art.set.remove("blend_mode");
@@ -1797,10 +1813,23 @@ struct MadeOf {
     notes: Vec<Kept>,
 }
 
+/// What is done to one of `items` alone; `names`: what these are called now.
+fn of_items(items: &[super::style::Painted<'_>], names: &[String]) -> Vec<NewEffect> {
+    let all = items.iter().zip(names);
+    let own = all.flat_map(|(item, name)| {
+        let on = |effect: &NewEffect| NewEffect {
+            on: Some(name.clone()),
+            ..effect.clone()
+        };
+        item.effects.iter().map(on).collect::<Vec<_>>()
+    });
+    own.collect()
+}
+
 /// Whether `own` with these effects covers what Illustrator drew for it: else they do something
-/// else there than here (by chance, or with settings of another version). `strokes`: how far each
-/// goes beyond it.
-fn covers_as(own: &NewArt, effects: &[NewEffect], strokes: &[f64], drawn: &[NewArt]) -> bool {
+/// else there than here (by chance, or with settings of another version). `done`: what is done to
+/// each of its fills and strokes, and how far that goes beyond it (a group has none).
+fn covers_as(own: &NewArt, done: &[(&[NewEffect], f64)], drawn: &[NewArt]) -> bool {
     fn outlines(art: &NewArt, out: &mut Vec<BezPath>) {
         match &art.kind {
             NewKind::Path { outline } => out.push(place::bez_path(outline)),
@@ -1816,8 +1845,9 @@ fn covers_as(own: &NewArt, effects: &[NewEffect], strokes: &[f64], drawn: &[NewA
         };
         art.iter().filter_map(one).reduce(|a, b| a.union(b))
     }
-    if effects
+    if done
         .iter()
+        .flat_map(|(effects, _)| *effects)
         .all(|e| bae_draw::effects::is_soft_name(&e.effect))
     {
         // (The outline is as it was.)
@@ -1825,9 +1855,12 @@ fn covers_as(own: &NewArt, effects: &[NewEffect], strokes: &[f64], drawn: &[NewA
     }
     let mut paths = Vec::new();
     outlines(own, &mut paths);
-    // (Where its strokes are seen the area is larger; a group has none.)
-    let around = strokes.iter().fold(0.0, |a: f64, b| a.max(*b));
-    let now = bae_draw::effects::covered(&paths, effects, around);
+    let areas = done.iter();
+    let areas = areas.filter_map(|(all, around)| {
+        // (Where its strokes are seen the area is larger.)
+        bae_draw::effects::covered(&paths, all, *around)
+    });
+    let now = areas.reduce(|a, b| a.union(b));
     let Some((now, was)) = now.zip(all(drawn)) else {
         return false;
     };

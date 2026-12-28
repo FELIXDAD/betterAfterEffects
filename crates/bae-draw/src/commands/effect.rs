@@ -67,6 +67,9 @@ pub struct NewEffect {
     /// Nothing is seen of it.
     #[serde(default)]
     pub off: bool,
+    /// The fill or stroke it is done to alone: `fill`, `stroke_k3`. Without it, all of the object.
+    #[serde(default)]
+    pub on: Option<String>,
 }
 
 /// After those `object` has.
@@ -77,6 +80,9 @@ pub(super) fn add(
 ) -> Result<PrimPath, CommandError> {
     let def = effects::def(&new.effect);
     let def = def.ok_or_else(|| fail(format!("there is no effect {}", new.effect)))?;
+    if let Some(on) = &new.on {
+        has_item(tx.stage(), object, on)?;
+    }
     let folder = child(object, FOLDER)?;
     ensure_folder(tx, &folder)?;
     let path = child(&folder, &new_name("effect"))?;
@@ -86,7 +92,18 @@ pub(super) fn add(
     if new.off {
         set(tx, &path, "enabled", Value::Bool(false))?;
     }
+    if let Some(on) = &new.on {
+        set(tx, &path, "on", Value::String(on.clone()))?;
+    }
     Ok(path)
+}
+
+/// Whether `on` is a fill or stroke of `object`.
+fn has_item(stage: &Stage, object: &PrimPath, on: &str) -> Result<(), CommandError> {
+    let items = crate::look::items(&stage.require_prim(object)?);
+    let is = on != crate::look::CONTENTS && items.iter().any(|i| i == on);
+    is.then_some(())
+        .ok_or_else(|| fail(format!("{object} has no {on} to do it to")))
 }
 
 pub struct AddEffect;
@@ -119,6 +136,61 @@ impl Command for AddEffect {
             paths.push(add(tx, object, &p.effect)?);
         }
         Ok(EffectOutput { paths })
+    }
+}
+
+pub struct PlaceEffects;
+
+#[derive(Deserialize, JsonSchema)]
+pub struct PlaceEffectsParams {
+    /// Effects of one object, the first of them is done first then.
+    pub effects: Vec<PrimPath>,
+    /// The fill or stroke they are done to from now on; without it, all of the object.
+    #[serde(default)]
+    pub on: Option<String>,
+    /// The effect they are done before; without it, they are the last.
+    #[serde(default)]
+    pub before: Option<PrimPath>,
+}
+
+impl Command for PlaceEffects {
+    type Params = PlaceEffectsParams;
+    type Output = ();
+    const ID: &'static str = "art.place_effects";
+    const TITLE: &'static str = "Move Effects";
+    const DESCRIPTION: &'static str = "Change the order in which effects of an object of a drawing are done, and to which of its fills and strokes, or to all of it.";
+
+    fn run(&self, tx: &mut Transaction<'_>, p: Self::Params) -> Result<(), CommandError> {
+        let mut last = None;
+        for path in &p.effects {
+            let object = object_of(tx.stage(), path)?;
+            if last.is_none() {
+                super::style::leave(tx, &object)?;
+                if let Some(on) = &p.on {
+                    has_item(tx.stage(), &object, on)?;
+                }
+            }
+            if *last.get_or_insert_with(|| object.clone()) != object {
+                return Err(fail("they are effects of several objects"));
+            }
+            match &p.on {
+                Some(on) => set(tx, path, "on", Value::String(on.clone()))?,
+                None => tx.clear_attr(path, "on")?,
+            }
+            let all = effects::of(tx.stage(), &object);
+            let place = match &p.before {
+                Some(before) if p.effects.contains(before) => continue,
+                Some(before) => {
+                    if !all.contains(before) {
+                        return Err(fail(format!("{before} is no effect of {object}")));
+                    }
+                    Place::Above(before)
+                }
+                None => Place::Last,
+            };
+            tx.place_child(path, place);
+        }
+        Ok(())
     }
 }
 

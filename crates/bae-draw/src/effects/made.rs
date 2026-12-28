@@ -16,7 +16,11 @@ use crate::scene::filled;
 
 /// Whether what is drawn after `effect` is other artwork, and not the same outlines changed.
 pub fn is_made(effect: &Set) -> bool {
-    [SCRIBBLE, OUTLINE_STROKE, PATHFINDER].contains(&effect.name)
+    is_made_name(effect.name)
+}
+
+pub(super) fn is_made_name(effect: &str) -> bool {
+    [SCRIBBLE, OUTLINE_STROKE, PATHFINDER].contains(&effect)
 }
 
 /// What the Pathfinder effect does, by its number.

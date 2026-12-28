@@ -131,6 +131,9 @@ pub struct DrawState {
     pub prefs: crate::prefs::Prefs,
     /// The page of its dialog a line of the menu asked for, and how often it was opened.
     pub page: (usize, usize),
+    /// The fill or stroke that is chosen in the Appearance panel, and of what: a new effect is done
+    /// to that alone.
+    pub item: Option<(Vec<PrimPath>, String)>,
     /// What a line of the menu asked its dialog for: a choice of it, and which.
     pub asked_effect: Option<(&'static str, &'static str)>,
     /// The effect a dialog is asked for, and whether it is open with it.
@@ -252,6 +255,7 @@ impl Default for DrawState {
             go_to: None,
             edited: None,
             asked_effect: None,
+            item: None,
             prefs: Default::default(),
             width_at: None,
             page: (0, 0),

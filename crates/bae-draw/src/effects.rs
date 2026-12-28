@@ -1,7 +1,7 @@
 //! Effects of artwork: what is seen of an object is another than its outline, and that stays as it
 //! is. An effect is an `Effect` prim in the object's folder `effects`, the first one is done first.
 //! Its `match_name` is the name Illustrator has for it in its files, its parameters are
-//! `param:0001` … as [`Def`] counts them.
+//! `param:0001` … as [`Def`] counts them. One with `on` is done to that fill or stroke alone.
 //!
 //! Here are those that change outlines. Lengths are points of the drawing, whatever was done to the
 //! object: Illustrator scales an effect only when it is asked to.
@@ -430,19 +430,7 @@ pub fn shown(path: &BezPath, effects: &[Set], around: f64) -> Vec<(BezPath, Affi
 
 /// The same of several outlines of one object.
 pub(crate) fn reshaped(paths: &[BezPath], effects: &[Set], around: f64) -> Vec<(BezPath, Affine)> {
-    let item = |path: &BezPath| {
-        DrawItem::Stroke(StrokeDraw {
-            path: path.clone(),
-            transform: Affine::IDENTITY,
-            style: StrokeStyle {
-                width: around * 2.0,
-                ..StrokeStyle::default()
-            },
-            brush: Brush::Solid([0.0, 0.0, 0.0, 1.0]),
-            opacity: 1.0,
-            outline: None,
-        })
-    };
+    let item = |path: &BezPath| stroked(path, around);
     let of = |item| match item {
         DrawItem::Stroke(s) => Some((s.transform * s.path, s.transform)),
         _ => None,
@@ -455,19 +443,35 @@ pub(crate) fn reshaped(paths: &[BezPath], effects: &[Set], around: f64) -> Vec<(
     all.filter_map(of).collect()
 }
 
+/// `path` with a stroke that goes so far beyond it.
+fn stroked(path: &BezPath, around: f64) -> DrawItem {
+    DrawItem::Stroke(StrokeDraw {
+        path: path.clone(),
+        transform: Affine::IDENTITY,
+        style: StrokeStyle {
+            width: around * 2.0,
+            ..StrokeStyle::default()
+        },
+        brush: Brush::Solid([0.0, 0.0, 0.0, 1.0]),
+        opacity: 1.0,
+        outline: None,
+    })
+}
+
 /// What the outlines of one object cover after `effects`. `around`: how far its strokes go beyond
 /// them.
 pub fn covered(paths: &[BezPath], effects: &[NewEffect], around: f64) -> Option<Rect> {
     let all: Vec<Set> = effects.iter().filter_map(Set::wanted).collect();
     if all.iter().any(is_made) {
-        let item = |path: &BezPath| {
-            DrawItem::Fill(FillDraw {
+        let item = |path: &BezPath| match around > 0.0 {
+            true => stroked(path, around),
+            false => DrawItem::Fill(FillDraw {
                 path: path.clone(),
                 transform: Affine::IDENTITY,
                 rule: FillRule::NonZero,
                 brush: Brush::Solid([0.0, 0.0, 0.0, 1.0]),
                 opacity: 1.0,
-            })
+            }),
         };
         let none: Make<'_> = &|_, _| None;
         let items = done(paths.iter().map(item).collect(), &all, 72.0, none);
@@ -478,19 +482,58 @@ pub fn covered(paths: &[BezPath], effects: &[NewEffect], around: f64) -> Option<
     areas.reduce(|a, b| a.union(b))
 }
 
-/// All that are done to `art`, one after the other.
+/// The fill or stroke that the effect at `path` is done to; `None`: to all of its object.
+pub fn item(stage: &Stage, path: &PrimPath) -> Option<String> {
+    let on = stage.prim(path)?.value("on")?.as_str()?.to_owned();
+    (!on.is_empty()).then_some(on)
+}
+
+/// The effects of an object that are not off.
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct Done {
+    /// What is done to all of it, one after the other.
+    pub whole: Vec<Set>,
+    /// What is done to one of its fills and strokes, before that.
+    pub items: Vec<(String, Set)>,
+}
+
+impl Done {
+    pub fn of(stage: &Stage, art: &PrimPath) -> Self {
+        let mut out = Done::default();
+        for effect in of(stage, art) {
+            let Some(set) = Set::read(stage, &effect) else {
+                continue;
+            };
+            match item(stage, &effect) {
+                Some(on) => out.items.push((on, set)),
+                None => out.whole.push(set),
+            }
+        }
+        out
+    }
+
+    /// Those of the fill or stroke `item`.
+    pub fn on(&self, item: &str) -> Vec<Set> {
+        let own = self.items.iter().filter(|(on, _)| on == item);
+        own.map(|(_, set)| set.clone()).collect()
+    }
+}
+
+/// All that are done to the whole of `art`, one after the other.
 pub fn sets(stage: &Stage, art: &PrimPath) -> Vec<Set> {
-    let all = of(stage, art).into_iter();
-    all.filter_map(|effect| Set::read(stage, &effect)).collect()
+    Done::of(stage, art).whole
+}
+
+/// Whether it changes outlines before they are painted, where nothing else was done before it.
+pub fn is_first(effect: &str) -> bool {
+    effect != TRANSFORM && !is_soft_name(effect) && !made::is_made_name(effect)
 }
 
 /// The outline of a path after those of `effects` that come before any other kind; how many these
 /// are. (Then it is painted: an outline on one side of it goes by the new one, a pattern stays.)
 /// `around`: how far its strokes go beyond it.
 pub fn outlined(mut path: BezPath, effects: &[Set], around: f64) -> (BezPath, usize) {
-    let count = effects
-        .iter()
-        .take_while(|e| e.name != TRANSFORM && !is_soft(e) && !is_made(e));
+    let count = effects.iter().take_while(|e| is_first(e.name));
     let count = count.count();
     for effect in &effects[..count] {
         if path.is_empty() {

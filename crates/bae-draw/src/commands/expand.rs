@@ -144,6 +144,7 @@ pub(super) fn as_new(set: &Set, off: bool) -> NewEffect {
         effect: set.name.to_owned(),
         params: set.params().map(|(key, v)| (key.to_owned(), v)).collect(),
         off,
+        on: None,
     }
 }
 
@@ -152,6 +153,9 @@ pub(super) fn as_new(set: &Set, off: bool) -> NewEffect {
 fn split(stage: &Stage, art: &PrimPath) -> (Vec<Set>, Vec<PrimPath>, Vec<NewEffect>) {
     let (mut sets, mut prims, mut rest) = (Vec::new(), Vec::new(), Vec::new());
     for prim in effects::of(stage, art) {
+        if effects::item(stage, &prim).is_some() {
+            continue;
+        }
         let any = Set::read_any(stage, &prim);
         let stays = |set: &&Set| is_soft(set) || is_made(set) || !rest.is_empty();
         if let Some(set) = any.as_ref().filter(stays) {
@@ -242,7 +246,11 @@ fn path(tx: &mut Transaction<'_>, art: &PrimPath) -> Result<Vec<PrimPath>, Comma
         .map(|item| painter.brush_outlines(&view, item, &none).is_some())
         .collect();
     let has_arrow = |item: &String| painter.arrow_items(&view, item, &none).is_some();
-    let has_brush = brushed.contains(&true) || paints.iter().any(has_arrow);
+    // (What is done to one of them alone is done to an object of its own then.)
+    let on = effects::Done::of(tx.stage(), art);
+    let has_own = |item: &String| on.items.iter().any(|(of, _)| of == item);
+    let has_brush =
+        brushed.contains(&true) || paints.iter().any(has_arrow) || paints.iter().any(has_own);
     // (A fill and a stroke alone are what every path has.)
     if sets.is_empty() && kinds("fill") < 2 && kinds("stroke") < 2 && !has_brush {
         return Ok(Vec::new());
@@ -271,7 +279,7 @@ fn path(tx: &mut Transaction<'_>, art: &PrimPath) -> Result<Vec<PrimPath>, Comma
             let outlines = brushed.then(|| painter.brush_outlines(&view, item, now));
             let look = look.moved(*by);
             let piece = |path: &BezPath| piece(path, within, &look, item, rule.as_ref());
-            objects.push(match outlines.flatten() {
+            let mut new = match outlines.flatten() {
                 Some(all) => strokes(all, within, &view, item),
                 None => match painter.arrow_items(&view, item, now) {
                     // (The line, and each arrowhead above it.)
@@ -284,7 +292,9 @@ fn path(tx: &mut Transaction<'_>, art: &PrimPath) -> Result<Vec<PrimPath>, Comma
                     }
                     None => piece(now),
                 },
-            });
+            };
+            new.effects = on.on(item).iter().map(|set| as_new(set, false)).collect();
+            objects.push(new);
         }
     }
     let name = view.value("name").and_then(Value::as_str);
@@ -295,7 +305,13 @@ fn path(tx: &mut Transaction<'_>, art: &PrimPath) -> Result<Vec<PrimPath>, Comma
         mask: None,
         effects: rest,
     };
-    replace(tx, art, vec![new])
+    let new = replace(tx, art, vec![new])?;
+    for group in new.iter().filter(|_| !on.items.is_empty()) {
+        for piece in query::artwork(tx.stage(), group) {
+            expand(tx, &piece)?;
+        }
+    }
+    Ok(new)
 }
 
 pub(super) fn grouped(objects: Vec<NewArt>, set: BTreeMap<String, Value>) -> NewArt {

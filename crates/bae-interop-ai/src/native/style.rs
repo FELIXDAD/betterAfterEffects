@@ -116,7 +116,7 @@ impl Styles {
             match part.name.as_str() {
                 "Stack Style Filter" if out.items.is_empty() && !part.hidden => {
                     for one in &part.within {
-                        out.items.extend(painted(one)?);
+                        out.items.extend(painted(one, setup)?);
                     }
                 }
                 "Blend Style Filter" if !part.hidden => {
@@ -253,6 +253,7 @@ fn known_effect(part: &Filter, setup: &Setup) -> Option<NewEffect> {
         effect: part.name.clone(),
         params,
         off: part.hidden,
+        on: None,
     })
 }
 
@@ -272,7 +273,18 @@ pub(super) struct Painted<'s> {
     pub arrows: [Option<&'s str>; 2],
     /// Its dashes are fitted to corners and ends.
     pub fitted: bool,
+    /// What is done to it alone.
+    pub effects: Vec<NewEffect>,
 }
+
+/// The filters that paint.
+const PAINTS: [&str; 5] = [
+    "Stroke Style Filter",
+    "Adobe Stroke Offset",
+    "Fill Style Filter",
+    brushes::CALLIGRAPHIC,
+    brushes::ART,
+];
 
 /// What a stroke says beside how it is painted: how new that is, and that its dashes are fitted.
 const FITTED: &str = "BSDashAdj";
@@ -282,15 +294,25 @@ pub(super) const ARROWS: [&str; 2] = ["BSArrowStartSymbol", "BSArrowEndSymbol"];
 
 /// What `part` of a stack is; `Some(None)`: nothing is painted with it.
 #[allow(clippy::option_option)]
-fn painted(part: &Filter) -> Option<Option<Painted<'_>>> {
-    let (one, seen) = match (part.name.as_str(), part.within.as_slice()) {
-        ("Chain Style Filter", [one]) => (one, None),
-        ("Chain Style Filter", [one, seen]) if seen.name == "Blend Style Filter" => {
-            (one, seen.paint.as_ref().filter(|_| !seen.hidden))
+fn painted<'f>(part: &'f Filter, setup: &Setup) -> Option<Option<Painted<'f>>> {
+    let (mut one, mut seen, mut effects) = (part, None, Vec::new());
+    if part.name == "Chain Style Filter" {
+        let mut all = part.within.as_slice();
+        if let [rest @ .., last] = all
+            && last.name == "Blend Style Filter"
+        {
+            (all, seen) = (rest, last.paint.as_ref().filter(|_| !last.hidden));
         }
-        ("Chain Style Filter", _) => return None,
-        _ => (part, None),
-    };
+        // What is done to the outline comes before what paints it, anything else after that.
+        let at = all.iter().position(|f| PAINTS.contains(&f.name.as_str()))?;
+        one = &all[at];
+        for (i, effect) in all.iter().enumerate().filter(|(i, _)| *i != at) {
+            if i < at && !effects::is_first(&effect.name) {
+                return None;
+            }
+            effects.push(known_effect(effect, setup)?);
+        }
+    }
     let on = |key: &str| one.settings.get(key).is_some_and(|v| *v != 0.0);
     let (stroke, side) = match one.name.as_str() {
         "Conduit Filter" => return Some(None),
@@ -334,6 +356,7 @@ fn painted(part: &Filter) -> Option<Option<Painted<'_>>> {
         brush,
         arrows: ARROWS.map(|key| one.arrows.get(key).map(String::as_str)),
         fitted: on(FITTED),
+        effects,
     }))
 }
 

@@ -328,3 +328,71 @@ fn what_they_draw_becomes_artwork() {
     // (The topmost is the first.)
     assert_eq!(kinds.collect::<Vec<_>>(), [[None, red], [blue, None]]);
 }
+
+/// A rounded fill under a stroke that is as it was; copied, moved to the whole, gone with the fill.
+#[test]
+fn an_effect_of_one_fill_leaves_the_others_alone() {
+    let mut me = Me::new();
+    let mut set = paint("fill", RED);
+    let line = paint("stroke", BLUE);
+    set.as_object_mut()
+        .unwrap()
+        .extend(line.as_object().unwrap().clone());
+    let art = me.make(square(0.0, 0.0, 100.0, &set));
+    let add = json!({"objects": [art], "effect": effects::OFFSET_PATH, "on": "fill",
+        "params": {"ofst": 10.0}});
+    me.run("art.add_effect", add);
+    let large = Rect::new(-10.0, -10.0, 110.0, 110.0);
+    let own = Rect::new(0.0, 0.0, 100.0, 100.0);
+    let areas = |me: &Me| -> Vec<Rect> {
+        me.drawn(&art)
+            .iter()
+            .map(|d| d.path.bounding_box())
+            .collect()
+    };
+    assert_eq!(areas(&me), [large, own]);
+    // Half seen through, with a shadow of its own: one layer.
+    let half = json!({"type": "float", "value": 50.0});
+    me.run(
+        "art.set_look",
+        json!({"objects": [art], "set": {"fill:opacity": half}}),
+    );
+    assert_eq!(areas(&me), [large, own]);
+    let effect = effects::of(&me.stage, &art)[0].clone();
+    assert_eq!(effects::item(&me.stage, &effect).as_deref(), Some("fill"));
+    assert!(effects::sets(&me.stage, &art).is_empty());
+    // One more fill with it on top, as Duplicate Item makes one.
+    let copy = json!({"item": "fill", "set": {}, "effects": [{"effect": effects::OFFSET_PATH,
+        "params": {"ofst": -10.0}}]});
+    let out = me.run("art.set_look", json!({"objects": [art], "add": [copy]}));
+    let small = Rect::new(10.0, 10.0, 90.0, 90.0);
+    assert_eq!(areas(&me), [large, own, small]);
+    let name = out["added"][0].clone();
+    me.run("art.set_look", json!({"objects": [art], "remove": [name]}));
+    assert_eq!(effects::of(&me.stage, &art), [effect.clone()]);
+    // To all of it.
+    me.run("art.place_effects", json!({"effects": [effect]}));
+    assert_eq!(areas(&me), [large, large]);
+    me.stage.undo(&AuthorId::new("user:me").unwrap()).unwrap();
+    assert_eq!(areas(&me), [large, own]);
+    // Two paths of a group, the fill as large as it was seen.
+    let was = me.drawn(&art);
+    let out = me.run("art.expand_appearance", json!({"objects": [art]}));
+    let group = p(&out["paths"][0]);
+    assert_eq!(query::artwork(&me.stage, &group).len(), 2);
+    let now = me.drawn(&group);
+    let same = |(a, b): (&Drawn, &Drawn)| {
+        a.path.bounding_box() == b.path.bounding_box() && a.color == b.color
+    };
+    assert!(
+        was.len() == now.len() && was.iter().zip(&now).all(same),
+        "{now:?}"
+    );
+    // Nothing that is not there can have one.
+    let me_too = AuthorId::new("user:me").unwrap();
+    let wrong = json!({"objects": [group], "effect": effects::TWIST, "on": "fill_9"});
+    let done = me
+        .commands
+        .execute(&mut me.stage, &me_too, "art.add_effect", wrong);
+    assert!(done.is_err());
+}

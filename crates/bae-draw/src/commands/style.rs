@@ -51,7 +51,8 @@ fn names(stage: &Stage, drawing: &PrimPath) -> HashSet<String> {
 struct Look {
     /// Gradients as in a square of [`SIDE`].
     set: Vec<(String, Value)>,
-    effects: Vec<PrimTree>,
+    /// And whether each is of a fill or stroke alone.
+    effects: Vec<(PrimTree, bool)>,
 }
 
 /// How large what a gradient lies on is: of a path its outline, of a style the square.
@@ -86,7 +87,10 @@ impl Look {
             set: set.collect(),
             effects: effects::of(stage, art)
                 .iter()
-                .map(|effect| PrimTree::of(stage, effect))
+                .map(|effect| {
+                    let on = effects::item(stage, effect).is_some();
+                    (PrimTree::of(stage, effect), on)
+                })
                 .collect(),
         })
     }
@@ -108,12 +112,14 @@ impl Look {
                 set(tx, art, attr, sized(attr, value.clone(), by))?;
             }
         }
-        if self.effects.is_empty() {
+        let own = self.effects.iter().filter(|(_, on)| has_paint || !on);
+        let own: Vec<&PrimTree> = own.map(|(tree, _)| tree).collect();
+        if own.is_empty() {
             return Ok(());
         }
         let folder = child(art, FOLDER)?;
         ensure_folder(tx, &folder)?;
-        for effect in &self.effects {
+        for effect in own {
             let mut tree = effect.clone();
             tree.name = new_name("effect");
             let path = child(&folder, &tree.name)?;

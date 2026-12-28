@@ -1469,6 +1469,9 @@ impl<'p> Save<'_, 'p> {
     fn path(&mut self, art: &PrimPath, view: &PrimView<'_>, own: Option<&Own<'p>>, to: Affine) {
         let mut done = Vec::new();
         for effect in effects::of(self.stage, art) {
+            if effects::item(self.stage, &effect).is_some() {
+                continue;
+            }
             let off = self.stage.prim(&effect);
             let off = off.and_then(|v| v.static_value("enabled")) == Some(Value::Bool(false));
             match Set::read_any(self.stage, &effect).filter(appearance::is_said) {
@@ -1516,6 +1519,14 @@ impl<'p> Save<'_, 'p> {
         let drawn = to * place::bez_path(&outline);
         let kept = own.and_then(|own| self.kept(own, before.stage.prim(&own.path)?));
         let items = self.items_of(view);
+        // (An effect of one of them that nobody knows, or that is of none.)
+        let on = effects::of(self.stage, art).into_iter();
+        let on = on
+            .filter(|e| effects::item(self.stage, e).is_some())
+            .count();
+        if items.iter().map(|i| i.effects.len()).sum::<usize>() < on {
+            self.lose(LostKind::Effect, name(view));
+        }
         // (A graphic style is said of an object with a look of its own.)
         let styled = view.value("style").is_some();
         let plain = match guide || clips {
@@ -1543,7 +1554,16 @@ impl<'p> Save<'_, 'p> {
     /// The fills and strokes of `view`, with the brushes of these.
     fn items_of(&self, view: &PrimView<'_>) -> Vec<Item> {
         let mut items = Item::all(view);
+        let on = effects::of(self.stage, view.path()).into_iter();
+        let on = on.filter_map(|effect| {
+            let set = Set::read_any(self.stage, &effect).filter(appearance::is_said)?;
+            let off = !flag(&self.stage.prim(&effect)?, "enabled", true);
+            Some((effects::item(self.stage, &effect)?, (set, off)))
+        });
+        let on: Vec<(String, (Set, bool))> = on.collect();
         for item in &mut items {
+            let own = on.iter().filter(|(of, _)| *of == item.name);
+            item.effects = own.map(|(_, effect)| effect.clone()).collect();
             let brush = view.value(&look::attr(&item.name, "brush"));
             let brush = brush.and_then(Value::as_prim_ref).filter(|_| item.stroke);
             item.brush = brush.and_then(|path| self.brush(path)).cloned();
@@ -1641,7 +1661,11 @@ impl<'p> Save<'_, 'p> {
             }
         }
         // What a scribble or the Pathfinder makes of it is written as it is drawn.
-        let made = seen.iter().any(bae_draw::effects::is_made);
+        // (And what is done to one of its fills or strokes before something is done to all.)
+        let has_own = |i: &Item| i.visible && i.effects.iter().any(|(_, off)| !off);
+        let is_first = |e: &Set| bae_draw::effects::is_first(e.name);
+        let made = seen.iter().any(bae_draw::effects::is_made)
+            || items.iter().any(has_own) && !seen.iter().all(is_first);
         if made {
             let drawn = self.undimmed(art);
             if !self.items(&drawn) {
@@ -1668,7 +1692,28 @@ impl<'p> Save<'_, 'p> {
                 if !item.visible || pictures.alone || made {
                     continue;
                 }
-                if let Some(all) = self.more_than_a_line(view, item, outline) {
+                // What is done to it alone.
+                let own: Vec<Set> = item
+                    .effects
+                    .iter()
+                    .filter(|(_, off)| !off)
+                    .map(|(set, _)| set.clone())
+                    .collect();
+                let around = bae_draw::scene::around_item(view, &item.name);
+                let (own_outline, count) =
+                    bae_draw::effects::outlined(outline.clone(), &own, around);
+                let changed = (count > 0).then(|| drawing::outline_of(&own_outline));
+                let own_contours: Vec<&Contour> =
+                    changed.iter().flat_map(|o| &o.contours).collect();
+                let (outline, contours, at) = match count {
+                    0 => (outline, contours, at),
+                    _ => (&own_outline, own_contours.as_slice(), Affine::IDENTITY),
+                };
+                let more = match count < own.len() {
+                    true => Some(self.item_drawn(art, &item.name)),
+                    false => self.more_than_a_line(view, item, outline),
+                };
+                if let Some(all) = more {
                     // (What it covers, as one.)
                     self.line("0 Ae");
                     self.line("u");
@@ -1796,6 +1841,16 @@ impl<'p> Save<'_, 'p> {
         let within = art.parent().map(|p| place::in_drawing(self.stage, &p));
         let painter = Painter::new(self.stage, &drawing, self.sources);
         painter.undimmed(art, within.unwrap_or(Affine::IDENTITY))
+    }
+
+    /// The fill or stroke `item` of `art` as it is drawn with what is done to it alone.
+    fn item_drawn(&self, art: &PrimPath, item: &str) -> Vec<DrawItem> {
+        let Some(drawing) = query::drawing_of(self.stage, art) else {
+            return Vec::new();
+        };
+        let within = art.parent().map(|p| place::in_drawing(self.stage, &p));
+        let painter = Painter::new(self.stage, &drawing, self.sources);
+        painter.item(art, item, within.unwrap_or(Affine::IDENTITY))
     }
 
     /// Something that is no path, with its effects: what these draw, the thing itself in comments,

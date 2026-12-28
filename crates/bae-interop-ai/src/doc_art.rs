@@ -435,7 +435,7 @@ fn effect(effect: &AiEffect) -> NewEffect {
     NewEffect {
         effect: name.to_owned(),
         params,
-        off: false,
+        ..NewEffect::default()
     }
 }
 
