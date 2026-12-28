@@ -28,6 +28,7 @@ const ALL: &[Words] = &[
     crate::styles::ZH,
     crate::symbols::ZH,
     crate::tool_options::ZH,
+    crate::trace::ZH,
     crate::live::ZH,
     crate::names::ZH,
     crate::open::ZH,

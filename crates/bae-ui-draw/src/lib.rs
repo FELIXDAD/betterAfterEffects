@@ -46,6 +46,7 @@ mod testing;
 mod tidy;
 mod tool_options;
 mod tools;
+mod trace;
 mod type_panels;
 mod windows;
 
@@ -172,6 +173,9 @@ fn register_opening(app: &mut AppBuilder) {
     }
     let relink = own.register(bae_interop_ai::place::RelinkArt);
     if relink.is_err() || own.register(bae_interop_ai::place::PlaceArt).is_err() {
+        return;
+    }
+    if own.register(bae_interop_ai::trace::TraceArt).is_err() {
         return;
     }
     let owner = app.current_owner();

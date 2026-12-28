@@ -124,7 +124,7 @@ fn blur(v: &mut [f32], w: usize, h: usize, r: f64) {
 
 /// Closed threshold contours of the field `v` (marching squares on pixel
 /// centres; outside the image counts as outside).
-fn contours(v: &[f32], w: usize, h: usize, iso: f32) -> Vec<Vec<[f64; 2]>> {
+pub fn contours(v: &[f32], w: usize, h: usize, iso: f32) -> Vec<Vec<[f64; 2]>> {
     // Padded grid: one outside sample around the image.
     let (gw, gh) = (w + 2, h + 2);
     let at = |gx: usize, gy: usize| -> f32 {

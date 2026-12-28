@@ -36,6 +36,7 @@ mod swatch;
 mod symbol;
 mod text;
 mod tidy;
+mod trace;
 
 use std::collections::BTreeMap;
 use std::sync::Arc;
@@ -76,6 +77,7 @@ pub use style::{StyleOutput, StylesOutput};
 pub use swatch::{NewSwatch, NewSwatches, name_of as swatch_name};
 pub use symbol::{LastInstances, SymbolOutput, SymbolsOutput};
 pub use text::{LineForText, along, line_for_text};
+pub use trace::put_traced;
 
 pub fn register_commands(to: &mut CommandRegistry) -> Result<(), CommandError> {
     // Covers in part: `ai:menu/new`: the command only, no dialog and no presets

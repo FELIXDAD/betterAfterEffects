@@ -450,6 +450,10 @@ pub fn register(app: &mut AppBuilder) {
             crate::symbols::SYMBOLS => Box::new(crate::symbols::SymbolPanel::new(spawn, window)),
             gradient::GRADIENT => Box::new(gradient::GradientPanel::new(spawn, window)),
             wand::PANEL => Box::new(TablePanel::new(window, wand::WandPanel::new(spawn))),
+            crate::trace::TRACE => Box::new(TablePanel::new(
+                window,
+                crate::trace::TracePanel::new(spawn, window),
+            )),
             _ => Box::new(TablePanel::new(window, NotYet)),
         });
         // (The menus say where it is in the Window menu.)

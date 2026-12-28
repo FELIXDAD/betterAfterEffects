@@ -170,7 +170,7 @@ impl Drawn {
 }
 
 /// `None`: it cannot be read.
-fn read(file: &Path) -> Option<Arc<Picture>> {
+pub(crate) fn read(file: &Path) -> Option<Arc<Picture>> {
     let bytes = std::fs::read(file).ok()?;
     let png = || {
         let mut decoder = png::Decoder::new(std::io::Cursor::new(&bytes));

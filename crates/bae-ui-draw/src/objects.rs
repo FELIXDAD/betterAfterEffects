@@ -96,6 +96,8 @@ pub const ITEMS: &[Item] = &[
     item("draw.reset_box", true),
     // Covers in part: `ai:menu/TrimMark v25`: how long and thick the marks are is not measured yet
     item("draw.trim_marks", true),
+    // Covers in part: `ai:menu/Make and Expand Image Tracing`: as the panel begins
+    item("draw.trace_make_expand", true),
     // Covers in part: `ai:menu/compoundPath`: not compared in a window yet
     item("draw.compound_make", true),
     // Covers in part: `ai:menu/noCompoundPath`: not compared in a window yet
@@ -361,6 +363,7 @@ pub fn act(id: &str, cx: &mut PanelContext<'_>) -> bool {
             state.select_new_after(stage);
             run("art.expand_appearance", json!({"objects": selection}));
         }
+        "draw.trace_make_expand" => crate::trace::act(cx, &mut state),
         "draw.to_shape" => run("art.to_shape", json!({"objects": selection})),
         "draw.expand_shape" => run("art.expand_shape", json!({"objects": selection})),
         "draw.reset_box" => run("art.reset_box", json!({"objects": selection})),

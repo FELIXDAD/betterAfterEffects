@@ -31,6 +31,7 @@ pub mod shape;
 pub mod stretch;
 pub mod swatches;
 pub mod tones;
+pub mod trace;
 pub mod units;
 
 pub use commands::{

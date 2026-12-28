@@ -51,6 +51,8 @@ pub mod render;
 #[cfg(feature = "render")]
 mod soft;
 mod svg;
+#[cfg(feature = "render")]
+pub mod trace;
 mod unlike;
 
 use std::path::Path;

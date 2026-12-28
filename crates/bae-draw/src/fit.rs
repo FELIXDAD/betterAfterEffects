@@ -9,6 +9,12 @@ const CORNER: f64 = 0.3;
 
 /// Curves along `points`, nowhere farther from them than `error`. `closed`: its ends are one place.
 pub fn along(points: &[Point], error: f64, closed: bool) -> Contour {
+    along_with(points, error, closed, CORNER)
+}
+
+/// [`along`] with corners where it goes on less straight than `corner`: 1 is straight on, -1 back
+/// where it came from.
+pub fn along_with(points: &[Point], error: f64, closed: bool, corner: f64) -> Contour {
     let mut line: Vec<Point> = Vec::with_capacity(points.len() + 1);
     for p in points.iter().filter(|p| p.is_finite()) {
         // (A pointer that rests says nothing of a direction.)
@@ -29,7 +35,7 @@ pub fn along(points: &[Point], error: f64, closed: bool) -> Contour {
         line.push(first);
     }
     let mut pieces: Vec<(CubicBez, bool)> = Vec::new();
-    let corners = corners(&line, error * 3.0);
+    let corners = corners(&line, error * 3.0, corner);
     for ends in corners.windows(2) {
         let part = &line[ends[0]..=ends[1]];
         let from = pieces.len();
@@ -64,7 +70,7 @@ pub(crate) fn run(points: &[Point], begin: Vec2, end: Vec2, error: f64) -> Vec<C
 }
 
 /// The numbers of the points where it turns sharply, with both ends.
-fn corners(line: &[Point], reach: f64) -> Vec<usize> {
+fn corners(line: &[Point], reach: f64, corner: f64) -> Vec<usize> {
     let count = line.len();
     if count == 0 {
         return Vec::new();
@@ -88,7 +94,7 @@ fn corners(line: &[Point], reach: f64) -> Vec<usize> {
     let all: Vec<f64> = (0..count).map(straight).collect();
     let mut out = vec![0];
     for i in 1..count.saturating_sub(1) {
-        if all[i] >= CORNER {
+        if all[i] >= corner {
             continue;
         }
         // The sharpest of those beside it.

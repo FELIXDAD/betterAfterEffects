@@ -21,6 +21,8 @@ pub fn register_commands(r: &mut CommandRegistry) -> Result<(), CommandError> {
     r.register(ImportAi)?;
     r.register(OpenDrawing::default())?;
     r.register(crate::place::RelinkArt)?;
+    #[cfg(feature = "render")]
+    r.register(crate::trace::TraceArt)?;
     r.register(crate::place::PlaceArt)
 }
 
