@@ -12,6 +12,7 @@ use bae_ui::action::ids;
 use bae_ui::{ActionHandler, ActionInfo, CommandVariant, Invocation, PanelContext};
 use serde_json::{Value, json};
 
+use crate::arrange;
 use crate::captions;
 use crate::dialogs;
 use crate::dialogs::modify;
