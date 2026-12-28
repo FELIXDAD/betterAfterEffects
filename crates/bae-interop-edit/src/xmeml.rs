@@ -17,7 +17,7 @@ use crate::timeline::{
     SourceKind, Timeline, Track, Transition, TransitionKind, Value,
 };
 
-pub(crate) use write::url_of;
+pub(crate) use write::{transitions, url_of};
 pub use write::{MODES, write};
 
 pub fn is_xmeml(bytes: &[u8]) -> bool {
