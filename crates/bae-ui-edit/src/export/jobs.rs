@@ -293,7 +293,8 @@ fn toggle(_: &SharedEdit, cx: &mut PanelContext<'_>) {
 }
 
 fn with_proxies(stage: &Stage) -> Vec<PrimPath> {
-    let all = stage.prims_of(&PrimType::ASSET).iter();
+    let all = stage.prims_of(&PrimType::ASSET);
+    let all = all.iter();
     all.filter(|i| bae_model::asset::proxy_of(stage, i).is_some())
         .cloned()
         .collect()
@@ -301,7 +302,8 @@ fn with_proxies(stage: &Stage) -> Vec<PrimPath> {
 
 /// Whether any proxy is shown in the place of its film.
 fn are_used(stage: &Stage) -> bool {
-    let all = stage.prims_of(&PrimType::ASSET).iter();
+    let all = stage.prims_of(&PrimType::ASSET);
+    let all = all.iter();
     { all }.any(|i| bae_model::asset::proxy_in_use(stage, i).is_some())
 }
 

@@ -180,7 +180,8 @@ fn a_clip_at_its_shots() {
     let marked = bae_edit::query::markers(&cut.stage, &film);
     let marked: Vec<f64> = marked.iter().map(|m| m.time.as_seconds()).collect();
     assert_eq!(marked, [3.0, 6.0]);
-    let parts = cut.stage.prims_of(&PrimType::ASSET).iter();
+    let parts = cut.stage.prims_of(&PrimType::ASSET);
+    let parts = parts.iter();
     let parts = parts.filter_map(|p| bae_edit::query::source(&cut.stage, p)?.part);
     let mut parts: Vec<_> = parts.collect();
     parts.sort_unstable();
