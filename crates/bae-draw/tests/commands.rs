@@ -3586,7 +3586,7 @@ fn what_is_in_a_box_goes_with_its_corners() {
     me.run("art.distort", params);
     let seen = me.seen(&drawing);
     assert_eq!(seen["b"], [18000, 7000, 22000, 13000]);
-    let up = 9000.0 - 2000.0 * 20.0 / 130.0;
+    let up: f64 = 9000.0 - 2000.0 * 20.0 / 130.0;
     assert_eq!(seen["a"][1], up.round() as i64);
     let flat = json!({"objects": [a], "from": [[0, 0], [1, 0], [2, 0], [3, 0]], "to": to});
     assert!(me.tries("art.distort", flat).is_err());
