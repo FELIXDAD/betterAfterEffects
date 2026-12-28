@@ -27,7 +27,7 @@ pub const EXTENSION: &str = "baepreset";
 pub const AE_EXTENSION: &str = "ffx";
 
 /// A preset file of BAE's own, as it wrote them before it saved `.ffx`.
-#[cfg(test)]
+#[cfg(any(test, feature = "testing"))]
 #[derive(Debug, Serialize, Deserialize)]
 pub struct Preset {
     /// `bae-animation-preset`.
@@ -37,7 +37,7 @@ pub struct Preset {
     pub content: PresetContent,
 }
 
-#[cfg(test)]
+#[cfg(any(test, feature = "testing"))]
 impl From<PresetContent> for Preset {
     fn from(content: PresetContent) -> Self {
         Self {

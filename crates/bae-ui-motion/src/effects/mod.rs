@@ -18,15 +18,15 @@ pub(crate) use bae_ui_panels::effect_controls::plugin_ui;
 pub use bae_ui_panels::effects::{
     APPLY, AeEffect, EffectRegistries, param_label_of, same_in_chinese,
 };
+#[cfg(test)]
+pub(crate) use bae_ui_panels::effects::{
+    BoxText, ae_params, below_project_depth, box_text, effect_name, global, gpu_accelerated,
+    layer_masks, option_labels,
+};
 pub(crate) use bae_ui_panels::effects::{
     EffectDrag, chinese, definition, instance_controls, instance_name, is_layer_stage, is_missing,
     layer_choices, layer_of, layer_stage, param_label, param_of, param_position, popup_of,
     registries, reorder_index, shown_name, slider_range, stage_number,
-};
-#[cfg(test)]
-pub(crate) use bae_ui_panels::effects::{
-    ae_params, below_project_depth, effect_name, global, gpu_accelerated, layer_masks,
-    option_labels,
 };
 pub(crate) use bae_ui_panels::effects::{listed_category, manager};
 pub use bae_ui_panels::presets::LAST as LAST_PRESET;
