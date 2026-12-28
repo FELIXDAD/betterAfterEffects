@@ -21,6 +21,7 @@ bae-media.workspace = true
 bae-model.workspace = true
 bae-motion.workspace = true
 bae-package.workspace = true
+bae-platform.workspace = true
 bae-prefs.workspace = true
 bae-render = { workspace = true, features = ["media"] }
 bae-text = { workspace = true, features = ["render"] }
@@ -30,9 +31,6 @@ egui.workspace = true
 serde.workspace = true
 serde_json.workspace = true
 tracing.workspace = true
-
-[dev-dependencies]
-bae-platform.workspace = true
 
 [build-dependencies]
 # build.rs packs the tables of the windows into $OUT_DIR/windows.bin.

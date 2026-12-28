@@ -175,6 +175,7 @@ pub static PREMIERE: Habits = Habits {
         ("edit.use_template", "Install Motion Graphics Template..."),
         ("edit.save_preset", "Save Preset..."),
         ("edit.clip_line", "Show Clip Keyframes"),
+        ("edit.help", "Provide Feedback..."),
         ("edit.set_preferences", "Preferences"),
         ("edit.modified", "Modify Clip"),
         ("edit.extract_audio", "Extract Audio"),
@@ -243,6 +244,8 @@ pub static PREMIERE: Habits = Habits {
     // Covers in part: `pr:menu/edit.find`, `pr:menu/edit.find-next`, `pr:PR-PRJ-010`: by name, label and rate; no search bins
     // Covers in part: `pr:menu/file.get-properties-for.selection`: what the project knows of a file, no codecs
     // Covers in part: `pr:PR-EXP-007`, `pr:PR-EXP-008`: files only, no field order, profiles and two passes; captions always show in its preview
+    // Covers in part: `pr:menu/file.open-recent`, `pr:menu/file.save-all`, `pr:menu/file.close-all-projects`: one project is open at a time
+    // Covers in part: `pr:menu/help.keyboard`, `pr:menu/help.reveal-log-files`, `pr:menu/help.provide-feedback`: feedback goes to our own page
     // Covers in part: `pr:PR-EXP-013`: its bar shows the part, the ends are not dragged on it
     // Covers in part: `pr:menu/clip.scene-edit-detection`, `pr:PR-TL-044`, `pr:PR-EXP-012`: not tried beside Premiere yet
     // Covers in part: `pr:PR-EXP-002`, `pr:PR-EXP-003`: two sizes, no watermark, one after the other in the program itself
@@ -880,6 +883,15 @@ pub static PREMIERE: Habits = Habits {
         ("keys_time", ("edit.clip_line", r#"{"of":"speed"}"#)),
         ("keys_opacity", ("edit.clip_line", r#"{"of":"opacity"}"#)),
         ("show_waves", ("timeline.show", r#"{"what":"waves"}"#)),
+        // (One project is open at a time.)
+        ("file_save_all", (ids::SAVE, "")),
+        ("file_close_all_projects", (ids::CLOSE_PROJECT, "")),
+        ("help_keyboard", (ids::KEYBOARD_SHORTCUTS, "")),
+        ("help_reveal_log_files", ("edit.help", r#"{"what":"logs"}"#)),
+        (
+            "help_provide_feedback",
+            ("edit.help", r#"{"what":"feedback"}"#),
+        ),
         (
             "show_video_keys",
             ("timeline.show", r#"{"what":"video_keys"}"#),

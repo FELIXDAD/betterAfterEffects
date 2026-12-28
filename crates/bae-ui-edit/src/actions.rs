@@ -73,6 +73,10 @@ const TRIM: &str = "edit.trim";
 const TRIM_BY: &str = "edit.trim_by";
 const TRIM_TYPE: &str = "edit.trim_type";
 const SHOW: &str = "timeline.show";
+/// Where problems are told.
+const ISSUES: &str = "https://github.com/FELIXDAD/betterAfterEffects/issues/new";
+/// `{"what": "logs" | "feedback"}`: what helps when something goes wrong.
+const HELP: &str = "edit.help";
 /// Which line a clip shows: `{"of": "speed" | "opacity"}`.
 pub(crate) const CLIP_LINE: &str = "edit.clip_line";
 const JOIN: &str = "edit.join";
@@ -255,6 +259,17 @@ pub(crate) fn run(shared: &SharedEdit, action: &Invocation, cx: &mut PanelContex
         match action.id == modify::MODIFY {
             true => modify::open(&mut session, cx, &action.params),
             false => modify::apply(cx, &action.params),
+        }
+        return true;
+    }
+    if action.id == HELP {
+        drop(session);
+        match action.params.get("what").and_then(Value::as_str) {
+            Some("logs") => match cx.resources.get::<bae_platform::AppDirs>() {
+                Some(dirs) => bae_platform::open(&dirs.logs),
+                None => cx.notice("There are no log files."),
+            },
+            _ => bae_platform::open(std::path::Path::new(ISSUES)),
         }
         return true;
     }

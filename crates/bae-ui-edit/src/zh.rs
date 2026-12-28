@@ -21,6 +21,7 @@ pub(crate) const ZH: &[(&str, &str)] = &[
         "The speed of this clip is set with Speed/Duration only.",
         "这段的速度只能用“速度/持续时间”设置。",
     ),
+    ("There are no log files.", "没有日志文件。"),
     ("No sound is selected.", "没有选中声音片段。"),
     ("No effect is selected.", "没有选中效果。"),
     (
