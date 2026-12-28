@@ -1,0 +1,49 @@
+name: shell linux
+on:
+  push:
+    branches: ['tmp/linux-*']
+concurrency:
+  group: linux-${{ github.ref }}
+  cancel-in-progress: true
+permissions:
+  contents: read
+env:
+  CARGO_TERM_COLOR: never
+  CARGO_INCREMENTAL: 0
+  CARGO_PROFILE_DEV_DEBUG: '0'
+  BAE_GPU_VALIDATION: '0'
+jobs:
+  four:
+    runs-on: ubuntu-latest
+    timeout-minutes: 120
+    steps:
+      - uses: actions/checkout@v4
+        with: { ref: tmp/src-four }
+      - run: rustup toolchain install || rustup show
+      - run: sudo apt-get update -q && sudo apt-get install -y -q libasound2-dev libfontconfig1-dev pkg-config
+      - uses: Swatinem/rust-cache@v2.9.3
+        with: { shared-key: shell-linux, cache-all-crates: true }
+      - run: |
+          cargo clippy --locked -p bae-model -p bae-plugin -p bae-plugin-pixels -p bae-prefs -p xtask --all-targets -- -D warnings
+      - if: ${{ !cancelled() }}
+        run: |
+          cargo test --locked --no-fail-fast -p bae-model -p bae-plugin -p bae-plugin-pixels -p bae-prefs -p bae-package -p xtask
+  check:
+    runs-on: ubuntu-latest
+    timeout-minutes: 120
+    steps:
+      - uses: actions/checkout@v4
+      - run: rustup toolchain install || rustup show
+      - run: sudo apt-get update -q && sudo apt-get install -y -q libasound2-dev libfontconfig1-dev pkg-config
+      - uses: Swatinem/rust-cache@v2.9.3
+        with: { shared-key: shell-linux, cache-all-crates: true }
+      - id: schemas
+        run: |
+          cargo run -q -p xtask -- schemas; cp crates/bae-model/command-schemas.txt "$RUNNER_TEMP/"
+      - uses: actions/upload-artifact@v4
+        with: { name: schemas, path: "${{ runner.temp }}/command-schemas.txt" }
+      - run: |
+          cargo check --locked --tests --keep-going -p bae-model -p bae-motion -p bae-effects -p bae-render -p bae-media -p bae-interop-ae -p bae-interop-ai -p bae-interop-edit -p bae-interop-photo -p bae-vector -p bae-text -p bae-draw -p bae-edit -p bae-photo -p bae-host -p bae-agent -p bae-package -p bae-aex -p xtask
+      - if: ${{ !cancelled() }}
+        run: |
+          cargo test --locked --no-fail-fast -p bae-model -p bae-interop-ai -p bae-interop-edit -p bae-media -p bae-host -p bae-agent -p xtask
