@@ -124,7 +124,8 @@ fn subclips_from_the_key_to_the_item() {
     program.lock().sync(&b.stage);
     let film = PrimPath::new("/film").unwrap();
     let parts = |b: &Bench| -> Vec<(PrimPath, String)> {
-        let all = b.stage.prims_of(&PrimType::ASSET).iter();
+        let all = b.stage.prims_of(&PrimType::ASSET);
+        let all = all.iter();
         let own = all.filter(|p| bae_edit::query::whole(&b.stage, p) != **p);
         own.map(|p| (p.clone(), crate::name_of(&b.stage, p)))
             .collect()
