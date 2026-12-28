@@ -12,6 +12,7 @@ mod controls;
 mod craft;
 mod dialogs;
 mod effects;
+mod essential;
 mod export;
 mod face;
 pub mod habits;
@@ -268,6 +269,14 @@ impl AppModule for EditUiModule {
                 properties::PANEL => PanelKind::new(*title, move |_| {
                     let side = properties::Properties::new(session.clone());
                     let window = windows::table(properties::PANEL);
+                    Box::new(bae_ui_panels::table::TablePanel::new(window, side))
+                })
+                .edits_project(),
+                // Covers in part: `pr:PR-AUD-012`, `pr:PR-AUD-013`, `pr:PR-AUD-014`, `pr:PR-AUD-015`, `pr:PR-AUD-016`: what the switches do is our own; no presets, no tags by themselves, nothing against noise, hissing and echo
+                // Covers in part: `pr:panel/essential-sound`, `pr:menu/window.essential-sound`: no presets, no library of sounds, three of its switches do nothing yet
+                essential::PANEL => PanelKind::new(*title, move |_| {
+                    let side = essential::Essential::new(session.clone());
+                    let window = windows::table(essential::PANEL);
                     Box::new(bae_ui_panels::table::TablePanel::new(window, side))
                 })
                 .edits_project(),

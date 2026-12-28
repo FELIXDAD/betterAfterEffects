@@ -1033,6 +1033,10 @@ pub static SCHEMAS: &[PrimSchema] = &[
             string(crate::effect::DEFINITION_ATTR)
                 .fixed()
                 .doc("A pseudo effect's own definition (EffectDef as JSON), from the project or preset that brought it."),
+            string("sound:part")
+                .doc("On a clip's sound: which switch of Essential Sound it belongs to; it goes with that."),
+            float("sound:amount", 5.0).fixed().doc("How much of it, 0 to 10."),
+            string("sound:preset"),
         ],
     },
     PrimSchema {
@@ -1568,6 +1572,12 @@ pub static SCHEMAS: &[PrimSchema] = &[
             choice("blend_mode", "normal", BLEND_MODES),
             choice("fit", "none", &["none", "scale_to_frame"]),
             float("audio:gain", 0.0).fixed().doc("dB, before the level."),
+            choice(
+                "audio:kind",
+                "none",
+                &["none", "dialogue", "music", "sfx", "ambience"],
+            )
+            .doc("What a sound is, for Essential Sound."),
             float("audio:level", 0.0)
                 .within(f64::NEG_INFINITY, CLIP_DB)
                 .doc("dB."),

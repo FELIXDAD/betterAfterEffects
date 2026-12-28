@@ -19,6 +19,17 @@ pub(crate) const ZH: &[(&str, &str)] = &[
     ("No clip is selected.", "没有选中片段。"),
     ("No caption is selected.", "没有选中字幕。"),
     ("Reference", "参考"),
+    ("No clip is selected", "未选择剪辑"),
+    ("Clip", "剪辑"),
+    (
+        "No sound of a file is selected.",
+        "没有选中来自文件的声音。",
+    ),
+    ("There is nothing to be heard in them.", "里面没有声音。"),
+    (
+        "There is no clip of the kind that is to be heard over it.",
+        "没有需要让位的那种声音。先给对话的片段指定“对话”。",
+    ),
     ("Add to color", "添加颜色"),
     ("Remove from color", "移除颜色"),
     ("Current", "当前"),

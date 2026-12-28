@@ -16,7 +16,7 @@ use crate::write::{clear, create, delete};
 /// The folder of the effects of a clip.
 const EFFECTS: &str = "effects";
 
-fn unlocked(track: &TrackInfo) -> Result<(), CommandError> {
+pub(crate) fn unlocked(track: &TrackInfo) -> Result<(), CommandError> {
     match track.locked {
         true => Err(CommandError::Failed("the track is locked".into())),
         false => Ok(()),

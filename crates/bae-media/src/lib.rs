@@ -60,6 +60,7 @@ mod item_sound;
 mod library;
 #[cfg(windows)]
 pub mod media_foundation;
+pub mod lufs;
 pub mod memory;
 mod meta;
 pub mod mix;

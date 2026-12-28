@@ -29,6 +29,7 @@ pub static PREMIERE: Habits = Habits {
         ("pr.properties", "Properties"),
         ("pr.lumetri_color", "Lumetri Color"),
         ("pr.lumetri_scopes", "Lumetri Scopes"),
+        ("pr.essential_sound", "Essential Sound"),
     ],
     layout: Layout::Column(&[
         (

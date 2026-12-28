@@ -129,6 +129,7 @@ pub mod shape;
 pub mod shape_dash;
 pub mod shape_paint;
 pub mod shots;
+pub mod sound_parts;
 pub mod solid;
 mod source_size;
 pub mod stereo_rig;

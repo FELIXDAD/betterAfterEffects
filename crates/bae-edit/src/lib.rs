@@ -17,6 +17,7 @@ mod automate;
 pub mod captions;
 pub mod commands;
 mod draft;
+mod duck;
 mod edits;
 pub mod graphics;
 mod groups;

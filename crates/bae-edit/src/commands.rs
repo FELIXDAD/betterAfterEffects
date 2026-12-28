@@ -11,6 +11,7 @@ use serde::{Deserialize, Serialize};
 
 use crate::attributes::{ClearAttributes, PasteAttributes};
 use crate::automate::Automate;
+use crate::duck::DuckClips;
 use crate::captions::{
     AddCaption, ImportCaptions, MergeCaptions, SplitCaption, StyleCaptions, WriteCaptions,
 };
@@ -71,6 +72,7 @@ pub fn register_commands(r: &mut CommandRegistry) -> Result<(), CommandError> {
     r.register(Flatten)?;
     // Covers in part: `pr:menu/clip.automate-to-sequence`, `pr:PR-MRK-011`: not tried beside Premiere yet
     r.register(Automate)?;
+    r.register(DuckClips)?;
     r.register(EditPart)?;
     // Covers in part: `pr:PR-TL-026`: the command only, no tool yet
     r.register(Razor)?;

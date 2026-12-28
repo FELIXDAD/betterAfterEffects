@@ -11,21 +11,25 @@ panel pr.essential_sound "Essential Sound" "基本声音"
         - name "Name" "名称"
         - long "Duration" "持续时间" wide=80
     tab "Edit" "编辑"
-      note "No clip is selected" "未选择剪辑"
+      # What is selected, and what kind of sound it is: `kind` says that (`none`, one of the
+      # four, `mixed`; `nothing`: no sound is selected), and the rest is there as it says.
+      own clip "Clip" "剪辑" high=20
       choice preset "Preset:" "预设:" wide=282
         - default "(Default)" "（默认）"
       # (In the middle of the panel; narrow the four kinds are not there.)
-      own guide "Assign an audio type to the selection to enable editing options" "为选择项指定一个音频类型以启用编辑选项" high=104
-      row
+      own guide "Assign an audio type to the selection to enable editing options" "为选择项指定一个音频类型以启用编辑选项" high=104 shown=kind:none|nothing|mixed
+      row shown=kind:none|nothing|mixed
         button auto_tag "Auto Tag" "自动标记" wide=87
         button dialogue "Dialogue" "对话" wide=70
         button music "Music" "音乐" wide=70
         button sfx "SFX" "SFX" wide=70
         button ambience "Ambience" "环境" wide=70
-      button clear_kind "Clear Audio Type" "清除音频类型"
-      fold "Loudness" "响度" closed
+      row shown=kind:dialogue|music|sfx|ambience
+        own kind "Audio Type" "音频类型" high=22
+        button clear_kind "Clear Audio Type" "清除音频类型"
+      fold "Loudness" "响度" shown=kind:dialogue|music|sfx|ambience
         button auto_match "Auto-Match" "自动匹配" wide=87
-      fold "Repair" "修复" closed
+      fold "Repair" "修复" closed shown=kind:dialogue
         check noise "Reduce Noise" "减少杂色"
         number noise_by "Reduce Noise" "减少杂色" 0..10 decimals=1 is=5 slider bare when=noise
         check rumble "Reduce Rumble" "降低隆隆声"
@@ -36,7 +40,7 @@ panel pr.essential_sound "Essential Sound" "基本声音"
         number ess_by "DeEss" "消除齿音" 0..10 decimals=1 is=5 slider bare when=ess
         check reverb "Reduce Reverb" "减少混响"
         number reverb_by "Reduce Reverb" "减少混响" 0..10 decimals=1 is=5 slider bare when=reverb
-      fold "Clarity" "透明度" closed
+      fold "Clarity" "透明度" closed shown=kind:dialogue
         check dynamics "Dynamics" "动态"
         number dynamics_by "Dynamics" "动态" 0..10 decimals=1 is=5 slider bare when=dynamics
         check eq "EQ" "EQ"
@@ -48,13 +52,13 @@ panel pr.essential_sound "Essential Sound" "基本声音"
         radio vocal_as down when=vocal
           - low "Low Tone" "低音"
           - high "High Tone" "高音"
-      fold "Creative" "创意" closed
+      fold "Creative" "创意" closed shown=kind:dialogue|sfx|ambience
         check creative_reverb "Reverb" "混响"
         choice reverb_preset "Preset" "预设" bare wide=200 when=creative_reverb
           - small "Small Dry Room" "小型干燥房间"
           - large "Large Room" "大型房间"
           - outside "Outside Club" "俱乐部外部"
-      fold "Ducking" "回避" closed
+      fold "Ducking" "回避" shown=kind:music|sfx|ambience
         check ducking "Ducking" "回避"
         icons duck_against "Duck against" "回避依据" when=ducking
           - dialogue "Dialogue" "对话"

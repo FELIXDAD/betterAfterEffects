@@ -136,3 +136,78 @@ fn several_clips_are_in_properties() {
     }
     assert_eq!(l.value(&second, "transform:rotation"), None);
 }
+
+/// Essential Sound: a kind, the switches of that kind, and what goes with them.
+#[test]
+fn a_sound_is_of_a_kind() {
+    use crate::essential::{Essential, PANEL};
+    use bae_motion::effect::effects_of;
+
+    let mut b = Bench::new();
+    b.film(0.0, 8.0);
+    b.plain();
+    let mut panel = Essential::new(b.session.clone());
+    let sound = {
+        let t = b.timeline();
+        let mut all = t.tracks.iter().filter(|t| t.info.kind == TrackKind::Audio);
+        all.next().unwrap().clips()[0].path.clone()
+    };
+    let mut tell = |b: &mut Bench, id: &str, value: Option<Said>, press: bool| -> Is {
+        let part = windows::table(PANEL).part(id);
+        let part = part.unwrap_or_else(|| panic!("{id}"));
+        let mut done = PanelRequests::default();
+        let mut cx = PanelContext::new(
+            &b.id,
+            "Essential Sound",
+            &b.stage,
+            &b.author,
+            &b.resources,
+            &mut done,
+        );
+        if let Some(value) = value {
+            panel.set(&mut cx, part, value, Step::Done);
+        }
+        if press {
+            panel.press(&mut cx, part);
+        }
+        b.apply(done);
+        b.session.lock().sync(&b.stage);
+        let mut nothing = PanelRequests::default();
+        let cx = PanelContext::new(
+            &b.id,
+            "Essential Sound",
+            &b.stage,
+            &b.author,
+            &b.resources,
+            &mut nothing,
+        );
+        panel.is(&cx, part)
+    };
+    let text = |v: &str| Is::Now(Said::Text(v.to_owned()));
+    assert_eq!(tell(&mut b, "kind", None, false), text("nothing"));
+    b.session.lock().select(&sound, false, false);
+    assert_eq!(tell(&mut b, "kind", None, false), text("none"));
+    tell(&mut b, "dialogue", None, true);
+    assert_eq!(tell(&mut b, "kind", None, false), text("dialogue"));
+
+    let on = Is::Now(Said::On(true));
+    assert_eq!(tell(&mut b, "rumble", Some(Said::On(true)), false), on);
+    assert_eq!(tell(&mut b, "rumble_by", None, false), number(5.0));
+    let more = tell(&mut b, "rumble_by", Some(Said::Number(8.0)), false);
+    assert_eq!(more, number(8.0));
+    assert_eq!(tell(&mut b, "eq", Some(Said::On(true)), false), on);
+    assert_eq!(tell(&mut b, "eq_preset", None, false), text("podcast"));
+    let radio = Some(Said::Text("radio".to_owned()));
+    assert_eq!(tell(&mut b, "eq_preset", radio, false), text("radio"));
+    assert_eq!(effects_of(&b.stage, &sound).len(), 2);
+    let off = tell(&mut b, "rumble", Some(Said::On(false)), false);
+    assert_eq!(off, Is::Now(Said::On(false)));
+    assert_eq!(effects_of(&b.stage, &sound).len(), 1);
+    assert_eq!(
+        tell(&mut b, "volume", Some(Said::Number(-12.0)), false),
+        number(-12.0)
+    );
+    assert_eq!(tell(&mut b, "mute", Some(Said::On(true)), false), on);
+    tell(&mut b, "clear_kind", None, true);
+    assert_eq!(tell(&mut b, "kind", None, false), text("none"));
+}
