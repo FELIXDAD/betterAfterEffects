@@ -146,6 +146,12 @@ fn seen((opacity, blend): (f64, usize), apart: &str) -> String {
     filter("Blend Style Filter", &inside)
 }
 
+/// Whether it is known how Illustrator has this effect in its files. (These were not seen in one
+/// yet: their names and settings are what its scripts call them.)
+pub(super) fn is_said(set: &Set) -> bool {
+    ![effects::PATHFINDER, effects::SHAPE].contains(&set.name)
+}
+
 /// An effect as a look has it.
 /// `cmyk`: of a document of inks.
 fn effect_of(set: &Set, off: bool, cmyk: bool) -> String {

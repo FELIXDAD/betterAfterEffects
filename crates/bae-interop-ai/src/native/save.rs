@@ -1471,7 +1471,7 @@ impl<'p> Save<'_, 'p> {
         for effect in effects::of(self.stage, art) {
             let off = self.stage.prim(&effect);
             let off = off.and_then(|v| v.static_value("enabled")) == Some(Value::Bool(false));
-            match Set::read_any(self.stage, &effect) {
+            match Set::read_any(self.stage, &effect).filter(appearance::is_said) {
                 Some(set) => done.push((set, off)),
                 None => self.lose(LostKind::Effect, name(view)),
             }
@@ -1640,6 +1640,15 @@ impl<'p> Save<'_, 'p> {
                 self.lose(LostKind::Effect, name(view));
             }
         }
+        // What a scribble or the Pathfinder makes of it is written as it is drawn.
+        let made = seen.iter().any(bae_draw::effects::is_made);
+        if made {
+            let drawn = self.undimmed(art);
+            if !self.items(&drawn) {
+                self.lose(LostKind::Effect, name(view));
+            }
+            pictures = Pictures::default();
+        }
         pictures.below.iter().for_each(|p| self.effect_picture(p));
         let last = shown.len() - 1;
         for (n, (changed, outline, by)) in shown.iter().enumerate() {
@@ -1656,7 +1665,7 @@ impl<'p> Save<'_, 'p> {
                 if n == last {
                     lines.push((item, want.of_look(item.stroke, self.cmyk, &coat)));
                 }
-                if !item.visible || pictures.alone {
+                if !item.visible || pictures.alone || made {
                     continue;
                 }
                 if let Some(all) = self.more_than_a_line(view, item, outline) {
@@ -1801,7 +1810,7 @@ impl<'p> Save<'_, 'p> {
     ) -> bool {
         let all = effects::of(self.stage, art).into_iter();
         let all = all.map(|effect| {
-            let set = Set::read_any(self.stage, &effect)?;
+            let set = Set::read_any(self.stage, &effect).filter(appearance::is_said)?;
             Some((set, !flag(&self.stage.prim(&effect)?, "enabled", true)))
         });
         let Some(all) = all.collect::<Option<Vec<(Set, bool)>>>() else {

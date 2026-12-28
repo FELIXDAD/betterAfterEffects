@@ -113,9 +113,9 @@ dialog ai.fx.roughen "Roughen" "粗糙化" runs=art.add_effect preview
       - smooth "Smooth" "平滑"
       - corner "Corner" "尖锐"
 
-dialog ai.fx.free_distort "Free Distort" "自由扭曲" runs=art.add_effect
+dialog ai.fx.free_distort "Free Distort" "自由扭曲" runs=art.add_effect preview
   own corners "Drag the corners" "拖动四角" high=200 wide=260
-  button reset "Reset" "重置"
+  button straight "Reset" "重置"
 
 dialog ai.fx.offset_path "Offset Path" "偏移路径" runs=art.add_effect preview
   number offset "Offset:" "位移：" -4000..4000 in=length decimals=4 is=10

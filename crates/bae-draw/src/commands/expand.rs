@@ -17,7 +17,7 @@ use super::pathfinder::{Look, look_of, new_outline, new_path};
 use super::paths::paths_of;
 use super::points::write;
 use super::*;
-use crate::effects::{self, Set, is_soft, reshaped};
+use crate::effects::{self, Set, is_made, is_soft, reshaped};
 use crate::made::Made;
 use crate::scene::{NoSources, Painter, around};
 use crate::{look, place, query, shape};
@@ -35,7 +35,7 @@ impl Command for ExpandAppearance {
     type Output = ArtOutput;
     const ID: &'static str = "art.expand_appearance";
     const TITLE: &'static str = "Expand Appearance";
-    const DESCRIPTION: &'static str = "Make paths of what effects make of artwork of a drawing, one for each fill and stroke where there are several. Shadows, glows, feathers and blurs stay effects. Returns what is there now instead of what was another.";
+    const DESCRIPTION: &'static str = "Make paths of what effects make of artwork of a drawing, one for each fill and stroke where there are several. What a scribble or a pathfinder makes is a group. Shadows, glows, feathers and blurs stay effects. Returns what is there now instead of what was another.";
 
     fn run(&self, tx: &mut Transaction<'_>, p: Self::Params) -> Result<ArtOutput, CommandError> {
         let objects = outermost(&p.objects);
@@ -139,18 +139,23 @@ fn all(
     Ok(OutlineStroke.run(tx, params)?.paths)
 }
 
+pub(super) fn as_new(set: &Set, off: bool) -> NewEffect {
+    NewEffect {
+        effect: set.name.to_owned(),
+        params: set.params().map(|(key, v)| (key.to_owned(), v)).collect(),
+        off,
+    }
+}
+
 /// The effects of `art` that change its outlines, up to the first that does not, and their prims;
 /// and the others.
 fn split(stage: &Stage, art: &PrimPath) -> (Vec<Set>, Vec<PrimPath>, Vec<NewEffect>) {
     let (mut sets, mut prims, mut rest) = (Vec::new(), Vec::new(), Vec::new());
     for prim in effects::of(stage, art) {
         let any = Set::read_any(stage, &prim);
-        if let Some(set) = any.as_ref().filter(|s| is_soft(s) || !rest.is_empty()) {
-            rest.push(NewEffect {
-                effect: set.name.to_owned(),
-                params: set.params().map(|(key, v)| (key.to_owned(), v)).collect(),
-                off: Set::read(stage, &prim).is_none(),
-            });
+        let stays = |set: &&Set| is_soft(set) || is_made(set) || !rest.is_empty();
+        if let Some(set) = any.as_ref().filter(stays) {
+            rest.push(as_new(set, Set::read(stage, &prim).is_none()));
             continue;
         }
         // (One that is off is gone then, as it is not seen.)
@@ -168,13 +173,26 @@ fn expand(tx: &mut Transaction<'_>, art: &PrimPath) -> Result<Vec<PrimPath>, Com
     if view.value("locked") == Some(&Value::Bool(true)) || live {
         return Ok(Vec::new());
     }
+    let is_text = is(&PrimType::ART_TEXT);
+    let is_group = is(&PrimType::ART_GROUP) || is(&PrimType::ART_LAYER);
+    // (A layer stays one.)
+    let whole = is(&PrimType::ART_PATH) || is(&PrimType::ART_GROUP);
+    if whole && expand_made::has(tx.stage(), art) {
+        if is_group {
+            texts(tx, art)?;
+        }
+        return match expand_made::artwork(tx.stage(), art)? {
+            Some(new) => replace(tx, art, vec![new]),
+            None => Ok(Vec::new()),
+        };
+    }
     if is(&PrimType::ART_PATH) {
         return path(tx, art);
     }
-    if is(&PrimType::ART_TEXT) {
+    if is_text {
         return text(tx, art);
     }
-    if !is(&PrimType::ART_GROUP) && !is(&PrimType::ART_LAYER) {
+    if !is_group {
         return Ok(Vec::new());
     }
     let mut changed = false;
@@ -205,7 +223,7 @@ fn paints(view: &PrimView<'_>) -> Vec<String> {
 /// What of a look is said of all of it, once.
 const WHOLE: [&str; 4] = ["transform:opacity", "blend_mode", "isolated", "knockout"];
 
-fn whole(view: &PrimView<'_>) -> BTreeMap<String, Value> {
+pub(super) fn whole(view: &PrimView<'_>) -> BTreeMap<String, Value> {
     let all = WHOLE.into_iter();
     all.filter_map(|a| Some((a.to_owned(), view.value(a)?.clone())))
         .collect()
@@ -280,7 +298,7 @@ fn path(tx: &mut Transaction<'_>, art: &PrimPath) -> Result<Vec<PrimPath>, Comma
     replace(tx, art, vec![new])
 }
 
-fn grouped(objects: Vec<NewArt>, set: BTreeMap<String, Value>) -> NewArt {
+pub(super) fn grouped(objects: Vec<NewArt>, set: BTreeMap<String, Value>) -> NewArt {
     NewArt {
         kind: NewKind::Group { objects },
         name: None,
@@ -291,7 +309,7 @@ fn grouped(objects: Vec<NewArt>, set: BTreeMap<String, Value>) -> NewArt {
 }
 
 /// Filled with what its stroke was painted with.
-fn as_fill(mut new: NewArt) -> NewArt {
+pub(super) fn as_fill(mut new: NewArt) -> NewArt {
     let set = std::mem::take(&mut new.set).into_iter();
     let set = set.filter_map(|(attr, value)| {
         let what = attr.strip_prefix("stroke:")?;
@@ -325,13 +343,16 @@ pub(super) fn strokes(
     grouped(all.into_iter().rev().map(one).collect(), set)
 }
 
-/// `path` of the drawing, painted with nothing but `item` of `look`.
-fn piece(path: &BezPath, within: Affine, look: &Look, item: &str, rule: Option<&Value>) -> NewArt {
-    let kind = if item.starts_with("stroke") {
-        "stroke"
-    } else {
-        "fill"
-    };
+fn kind_of(item: &str) -> &'static str {
+    match item.starts_with("stroke") {
+        true => "stroke",
+        false => "fill",
+    }
+}
+
+/// Nothing but `item` of `look`, as if it was the only one of its kind.
+pub(super) fn named(look: &Look, item: &str) -> Look {
+    let kind = kind_of(item);
     let mut only = look.clone();
     let prefix = format!("{item}:");
     let own = look.set.iter().filter_map(|(attr, value)| {
@@ -339,7 +360,13 @@ fn piece(path: &BezPath, within: Affine, look: &Look, item: &str, rule: Option<&
         Some((format!("{kind}:{what}"), value.clone()))
     });
     only.set = own.collect();
-    if let (Some(rule), "fill") = (rule, kind) {
+    only
+}
+
+/// `path` of the drawing, painted with nothing but `item` of `look`.
+fn piece(path: &BezPath, within: Affine, look: &Look, item: &str, rule: Option<&Value>) -> NewArt {
+    let mut only = named(look, item);
+    if let (Some(rule), "fill") = (rule, kind_of(item)) {
         only.set.insert("fill:fill_rule".into(), rule.clone());
     }
     new_path(path, within, Some(&only), false)
@@ -347,7 +374,13 @@ fn piece(path: &BezPath, within: Affine, look: &Look, item: &str, rule: Option<&
 
 /// A text with effects is a group of its letters.
 fn text(tx: &mut Transaction<'_>, art: &PrimPath) -> Result<Vec<PrimPath>, CommandError> {
-    let (sets, _, rest) = split(tx.stage(), art);
+    let made = expand_made::has(tx.stage(), art);
+    let (sets, _, mut rest) = split(tx.stage(), art);
+    if made {
+        // (All of them are done to the letters then.)
+        let own = effects::sets(tx.stage(), art).into_iter();
+        rest = own.map(|set| as_new(&set, false)).collect();
+    }
     if sets.is_empty() {
         return Ok(Vec::new());
     }
@@ -358,20 +391,19 @@ fn text(tx: &mut Transaction<'_>, art: &PrimPath) -> Result<Vec<PrimPath>, Comma
     letters.name = name.as_ref().and_then(Value::as_str).map(str::to_owned);
     letters.effects = rest;
     let new = replace(tx, art, vec![letters])?;
+    if made && let [group] = new.as_slice() {
+        let all = expand(tx, group)?;
+        return Ok(if all.is_empty() { new } else { all });
+    }
     for group in &new {
         reshape(tx, group, &sets)?;
     }
     Ok(new)
 }
 
-/// What a group has done to it is done to all paths in it. `false`: it cannot be.
-fn group(
-    tx: &mut Transaction<'_>,
-    art: &PrimPath,
-    sets: &[Set],
-    prims: &[PrimPath],
-) -> Result<bool, CommandError> {
-    let mut open = query::artwork(tx.stage(), art);
+/// The texts in a group become groups of their letters.
+fn texts(tx: &mut Transaction<'_>, group: &PrimPath) -> Result<(), CommandError> {
+    let mut open = query::artwork(tx.stage(), group);
     while let Some(inside) = open.pop() {
         if tx.stage().require_prim(&inside)?.is_a(&PrimType::ART_TEXT) {
             if let Some(letters) = as_letters(tx.stage(), &inside)? {
@@ -381,6 +413,17 @@ fn group(
             open.extend(query::artwork(tx.stage(), &inside));
         }
     }
+    Ok(())
+}
+
+/// What a group has done to it is done to all paths in it. `false`: it cannot be.
+fn group(
+    tx: &mut Transaction<'_>,
+    art: &PrimPath,
+    sets: &[Set],
+    prims: &[PrimPath],
+) -> Result<bool, CommandError> {
+    texts(tx, art)?;
     let done = reshape(tx, art, sets)?;
     if done {
         prims.iter().try_for_each(|prim| delete(tx, prim))?;

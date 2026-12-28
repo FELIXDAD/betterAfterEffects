@@ -235,7 +235,7 @@ fn handled(action: &str) -> bool {
         || canvas::ids::VIEWING.contains(&action)
         || files.contains(&action)
         || export::ACTIONS.contains(&action)
-        || effects::ACTIONS.contains(&action)
+        || effects::actions().any(|id| id == action)
         || action == find::NEXT
         || objects::all_items().any(|i| i.id == action)
 }
@@ -252,7 +252,7 @@ impl ActionHandler for Views {
             .chain(objects)
             .chain(clip::ACTIONS.iter().copied())
             .chain(export::ACTIONS.iter().copied())
-            .chain(effects::ACTIONS.iter().copied())
+            .chain(effects::actions())
             .chain([
                 canvas::REOPEN,
                 control::TOGGLE,

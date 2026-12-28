@@ -12,21 +12,22 @@ use crate::effects::{self, Def, FOLDER, Kind};
 pub type Params = BTreeMap<String, f64>;
 
 /// Adds what a dialog says in another way: Zig Zag has its size in points and says it in percent of
-/// the object, Roughen the other way round. `object`: what it is of.
+/// the object, Roughen and Tweak the other way round. `object`: what it is of.
 fn settled(stage: &Stage, object: &PrimPath, def: &Def, params: &Params) -> Params {
     let mut out = params.clone();
-    let (points, percent) = match def.name {
-        effects::ZIG_ZAG => ("amount", "relAmount"),
-        effects::ROUGHEN => ("asiz", "size"),
+    let both: &[(&str, &str)] = match def.name {
+        effects::ZIG_ZAG => &[("amount", "relAmount")],
+        effects::ROUGHEN => &[("asiz", "size")],
+        effects::TWEAK => &[("ahor", "horz"), ("aver", "vert")],
         _ => return out,
     };
     let area = crate::place::bounds(stage, object, bae_vector::kurbo::Affine::IDENTITY);
     let longest = area.map_or(0.0, |a| a.width().max(a.height()));
     let near = |v: f64| (v * 1e4).round() / 1e4;
-    if longest > 0.0 {
-        match (params.get(points), params.get(percent)) {
-            (Some(v), None) => out.insert(percent.into(), near(v / longest * 100.0)),
-            (None, Some(v)) => out.insert(points.into(), near(v / 100.0 * longest)),
+    for (points, percent) in both.iter().filter(|_| longest > 0.0) {
+        match (params.get(*points), params.get(*percent)) {
+            (Some(v), None) => out.insert((*percent).into(), near(v / longest * 100.0)),
+            (None, Some(v)) => out.insert((*points).into(), near(v / 100.0 * longest)),
             _ => None,
         };
     }
@@ -108,7 +109,7 @@ impl Command for AddEffect {
     type Output = EffectOutput;
     const ID: &'static str = "art.add_effect";
     const TITLE: &'static str = "Apply Effect";
-    const DESCRIPTION: &'static str = "Give objects of a drawing an effect that changes how they are seen and not what they are: round corners, pucker and bloat, zig zag, roughen, twist, offset path, transform with copies. It is done after those they have. Returns the effects.";
+    const DESCRIPTION: &'static str = "Give objects of a drawing an effect that changes how they are seen and not what they are: round corners, pucker and bloat, zig zag, roughen, tweak, twist, free distort, offset path, transform with copies, warp; a scribble, the areas of strokes, a pathfinder over a group, a rectangle or ellipse around it. It is done after those they have. Returns the effects.";
 
     fn run(&self, tx: &mut Transaction<'_>, p: Self::Params) -> Result<EffectOutput, CommandError> {
         let mut paths = Vec::with_capacity(p.objects.len());

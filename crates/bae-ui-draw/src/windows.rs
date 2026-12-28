@@ -214,6 +214,7 @@ impl DialogSide for Dialogs {
             && crate::adjust::has_choice(window.id, control.id, choice)
             && crate::texts::has_choice(window.id, control.id, choice)
             && crate::raster::has_choice(window.id, control.id, choice)
+            && crate::effects::has_choice(window.id, choice)
     }
 
     fn opens(&self, cx: &PanelContext<'_>, window: &Window, values: &mut Values) {
@@ -242,6 +243,7 @@ impl DialogSide for Dialogs {
             || crate::find::takes(button.id)
             || crate::recolor::takes(button.id)
             || crate::prefs::takes(button.id)
+            || button.id == crate::effects::STRAIGHT
     }
 
     fn press(&self, cx: &mut PanelContext<'_>, button: &Part, values: &mut Values) {
@@ -249,6 +251,7 @@ impl DialogSide for Dialogs {
         crate::find::press(cx, button.id, values);
         crate::recolor::press(cx, button.id);
         crate::prefs::press(button.id, values);
+        crate::effects::press(button.id, values);
     }
 
     fn closed(&self, cx: &mut PanelContext<'_>, window: &Window, values: &Values) {
@@ -280,12 +283,14 @@ impl DialogSide for Dialogs {
             || crate::screens::own(ui, cx, part, values)
             || crate::tool_options::own(ui, part, values)
             || crate::recolor::own(ui, cx, part, values)
+            || crate::effects::own(ui, part, values)
     }
 
     fn changed(&self, cx: &PanelContext<'_>, window: &Window, control: &Part, values: &mut Values) {
         crate::recolor::changed(cx, window, control, values);
         documents::changed(control, values);
         crate::tidy::changed(control.id, values);
+        crate::effects::changed(window.id, control.id, values);
     }
 
     fn runs(
@@ -435,7 +440,7 @@ impl bae_ui::ActionHandler for Opens {
         let shared = state::of(cx.resources);
         let mut state = shared.lock();
         state.about = about;
-        state.warp = line.and_then(crate::effects::warp_of);
+        state.asked_effect = line.and_then(crate::effects::asked_of);
         state.page.0 = line.and_then(crate::prefs::page_of).unwrap_or(0);
         drop(state);
         self.0.open(&action.id)
@@ -566,16 +571,16 @@ pub fn register(app: &mut AppBuilder) {
         if id == crate::export::EXPORT_SELECTION {
             return item.and_when(|cx| crate::objects::has_selection(cx.stage, cx.resources));
         }
-        if crate::effects::ACTIONS.contains(&id) {
+        if crate::effects::LASTS.contains(&id) {
             return item.and_when(|cx| {
                 let last = state::of(cx.resources).lock().last_effect.is_some();
                 last && crate::objects::has_selection(cx.stage, cx.resources)
             });
         }
         if effect {
-            // (All warps have one dialog, which begins with the line's.)
+            // (All warps have one dialog, which begins with the line's, and so have the shapes.)
             let mut item = item;
-            if crate::effects::warp_of(id).is_some() {
+            if crate::effects::asked_of(id).is_some() {
                 item.params = json!({ "line": id });
             }
             return item.and_when(|cx| crate::objects::has_selection(cx.stage, cx.resources));

@@ -131,8 +131,8 @@ pub struct DrawState {
     pub prefs: crate::prefs::Prefs,
     /// The page of its dialog a line of the menu asked for, and how often it was opened.
     pub page: (usize, usize),
-    /// The style of the warp a line of the menu asked for.
-    pub warp: Option<&'static str>,
+    /// What a line of the menu asked its dialog for: a choice of it, and which.
+    pub asked_effect: Option<(&'static str, &'static str)>,
     /// The effect a dialog is asked for, and whether it is open with it.
     pub edited: Option<(PrimPath, bool)>,
     /// What was selected when a dialog last asked: what it shows may be without them.
@@ -251,7 +251,7 @@ impl Default for DrawState {
             finding: Default::default(),
             go_to: None,
             edited: None,
-            warp: None,
+            asked_effect: None,
             prefs: Default::default(),
             width_at: None,
             page: (0, 0),

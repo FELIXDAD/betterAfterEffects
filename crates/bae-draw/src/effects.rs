@@ -6,6 +6,7 @@
 //! Here are those that change outlines. Lengths are points of the drawing, whatever was done to the
 //! object: Illustrator scales an effect only when it is asked to.
 
+mod made;
 mod soft;
 mod warp;
 
@@ -17,8 +18,9 @@ use bae_vector::kurbo::{
     Stroke, Vec2,
 };
 use bae_vector::operators;
-use bae_vector::scene::{DrawItem, StrokeDraw, VectorScene};
-use bae_vector::{Brush, StrokeStyle};
+use bae_vector::path::{from_bez_path, to_bez_path};
+use bae_vector::scene::{DrawItem, FillDraw, StrokeDraw, VectorScene};
+use bae_vector::{Brush, FillRule, StrokeStyle};
 
 /// The folder of an object's effects.
 pub const FOLDER: &str = "effects";
@@ -94,6 +96,13 @@ pub const ROUGHEN: &str = "Adobe Roughen";
 pub const TWIST: &str = "Adobe Twirl";
 pub const OFFSET_PATH: &str = "Adobe Offset Path";
 pub const TRANSFORM: &str = "Adobe Transform";
+pub const TWEAK: &str = "Adobe Scribble and Tweak";
+pub const FREE_DISTORT: &str = "Adobe Free Distort";
+pub const SCRIBBLE: &str = "Adobe Scribble Fill";
+pub const OUTLINE_STROKE: &str = "Adobe Outline Stroke";
+pub const PATHFINDER: &str = "Adobe Pathfinder";
+pub const SHAPE: &str = "Adobe Shape Effects";
+pub use made::is_made;
 pub const WARP: &str = "Adobe Deform";
 pub use warp::{STYLES as WARPS, Warp, bent, warped};
 pub const SHADOW: &str = "Adobe Drop Shadow";
@@ -176,6 +185,94 @@ pub const ALL: &[Def] = &[
             flag(10, "transformPatterns", true),
             flag(11, "reflectX", false),
             flag(12, "reflectY", false),
+        ],
+    },
+    Def {
+        name: TWEAK,
+        title: "Tweak",
+        params: &[
+            // Percent of the longer side.
+            real(1, "horz", 10.0),
+            real(2, "vert", 10.0),
+            // The same in points, for its dialog.
+            real(3, "ahor", 10.0),
+            real(4, "aver", 10.0),
+            real(5, "absoluteness", 0.0),
+            // What goes elsewhere: anchors, and the handles before and after them.
+            flag(6, "anch", true),
+            flag(7, "in", true),
+            flag(8, "out", true),
+        ],
+    },
+    Def {
+        name: FREE_DISTORT,
+        title: "Free Distort",
+        // Corners of a box and where they went: the two at the top, from the left, and the two at
+        // the bottom. (Up is above 0. Where the box is and how large makes no difference.)
+        params: &[
+            real(1, "src0h", 0.0),
+            real(2, "src0v", 100.0),
+            real(3, "src1h", 100.0),
+            real(4, "src1v", 100.0),
+            real(5, "src2h", 0.0),
+            real(6, "src2v", 0.0),
+            real(7, "src3h", 100.0),
+            real(8, "src3v", 0.0),
+            real(9, "dst0h", 0.0),
+            real(10, "dst0v", 100.0),
+            real(11, "dst1h", 100.0),
+            real(12, "dst1v", 100.0),
+            real(13, "dst2h", 0.0),
+            real(14, "dst2v", 0.0),
+            real(15, "dst3h", 100.0),
+            real(16, "dst3v", 0.0),
+        ],
+    },
+    Def {
+        name: SCRIBBLE,
+        title: "Scribble",
+        params: &[
+            real(1, "Angle", 30.0),
+            // Points beyond the edge.
+            real(2, "EdgeOverlap", 0.0),
+            real(3, "EdgeOverlapVariation", 5.0),
+            real(4, "StrokeWidth", 3.0),
+            // 0 to 1, as its variation.
+            real(5, "Scribbliness", 0.05),
+            real(6, "ScribbleVariation", 0.01),
+            real(7, "Spacing", 5.0),
+            real(8, "SpacingVariation", 0.5),
+        ],
+    },
+    Def {
+        name: OUTLINE_STROKE,
+        title: "Outline Stroke",
+        params: &[],
+    },
+    Def {
+        name: PATHFINDER,
+        title: "Pathfinder",
+        params: &[
+            // From 0 on as the menu has them: Add, Intersect, Exclude, Subtract, Minus Back,
+            // Divide, Trim, Merge, Crop, Outline, Hard Mix, Soft Mix.
+            int(1, "Command", 0.0),
+            // Of Soft Mix, 0 to 1.
+            real(2, "Mix", 0.5),
+        ],
+    },
+    Def {
+        name: SHAPE,
+        title: "Convert to Shape",
+        params: &[
+            // 0 a rectangle, 1 one with round corners, 2 an ellipse.
+            int(1, "Shape", 0.0),
+            flag(2, "Absolute", false),
+            real(3, "AbsWidth", 36.0),
+            real(4, "AbsHeight", 36.0),
+            // On each side.
+            real(5, "RelWidth", 18.0),
+            real(6, "RelHeight", 18.0),
+            real(7, "CornerRadius", 9.0),
         ],
     },
     Def {
@@ -351,7 +448,8 @@ pub(crate) fn reshaped(paths: &[BezPath], effects: &[Set], around: f64) -> Vec<(
         _ => None,
     };
     let none: Make<'_> = &|_, _| None;
-    let outlines: Vec<Set> = effects.iter().filter(|e| !is_soft(e)).cloned().collect();
+    let changes = |e: &&Set| !is_soft(e) && !is_made(e);
+    let outlines: Vec<Set> = effects.iter().filter(changes).cloned().collect();
     let items = paths.iter().map(item).collect();
     let all = done(items, &outlines, 72.0, none).into_iter();
     all.filter_map(of).collect()
@@ -361,6 +459,20 @@ pub(crate) fn reshaped(paths: &[BezPath], effects: &[Set], around: f64) -> Vec<(
 /// them.
 pub fn covered(paths: &[BezPath], effects: &[NewEffect], around: f64) -> Option<Rect> {
     let all: Vec<Set> = effects.iter().filter_map(Set::wanted).collect();
+    if all.iter().any(is_made) {
+        let item = |path: &BezPath| {
+            DrawItem::Fill(FillDraw {
+                path: path.clone(),
+                transform: Affine::IDENTITY,
+                rule: FillRule::NonZero,
+                brush: Brush::Solid([0.0, 0.0, 0.0, 1.0]),
+                opacity: 1.0,
+            })
+        };
+        let none: Make<'_> = &|_, _| None;
+        let items = done(paths.iter().map(item).collect(), &all, 72.0, none);
+        return VectorScene { items }.bounds(false);
+    }
     let areas = reshaped(paths, &all, around).into_iter();
     let areas = areas.map(|(path, _)| path.bounding_box());
     areas.reduce(|a, b| a.union(b))
@@ -378,7 +490,7 @@ pub fn sets(stage: &Stage, art: &PrimPath) -> Vec<Set> {
 pub fn outlined(mut path: BezPath, effects: &[Set], around: f64) -> (BezPath, usize) {
     let count = effects
         .iter()
-        .take_while(|e| e.name != TRANSFORM && !is_soft(e));
+        .take_while(|e| e.name != TRANSFORM && !is_soft(e) && !is_made(e));
     let count = count.count();
     for effect in &effects[..count] {
         if path.is_empty() {
@@ -421,8 +533,17 @@ pub fn done(
             items = transformed(&items, effect, area);
             continue;
         }
-        // (These two go by each object, the others by all of them.)
-        let each = [PUCKER_BLOAT, ROUGHEN].contains(&effect.name);
+        if is_made(effect) {
+            items = made::done(items, effect);
+            continue;
+        }
+        if effect.name == SHAPE {
+            // (One around all of them.)
+            items = made::around(&items, &made::shape(effect, area));
+            continue;
+        }
+        // (These go by each object, the others by all of them.)
+        let each = [PUCKER_BLOAT, ROUGHEN, TWEAK].contains(&effect.name);
         let change = |path: &BezPath| {
             let area = if each { path.bounding_box() } else { area };
             outline(path, effect, area)
@@ -451,6 +572,9 @@ fn outline(path: &BezPath, effect: &Set, area: Rect) -> BezPath {
         }
         TWIST => operators::twisted(path, effect.get("angle"), area),
         OFFSET_PATH => offset(path, effect),
+        TWEAK => tweaked(path, effect, area),
+        FREE_DISTORT => distorted(path, effect, area),
+        SHAPE => made::shape(effect, area),
         WARP => {
             let warp = warp::Warp {
                 style: effect.get("DeformStyle").max(1.0) as usize,
@@ -500,6 +624,69 @@ fn offset(path: &BezPath, effect: &Set) -> BezPath {
         let around = bae_vector::kurbo::stroke(open.iter(), &pen, &Default::default(), 0.01);
         let around = operators::uncrossed(&around, false).unwrap_or(around);
         out.extend(straightened(&around).iter());
+    }
+    out
+}
+
+/// Tweak: every anchor and every handle somewhere else, by chance.
+fn tweaked(path: &BezPath, effect: &Set, area: Rect) -> BezPath {
+    let most = Vec2::new(effect.get("horz"), effect.get("vert"));
+    let most = most / 100.0 * area.width().max(area.height());
+    let [anchors, before, after] = ["anch", "in", "out"].map(|key| effect.on(key));
+    let mut chance = 0;
+    let mut by = |goes: bool| {
+        chance += 2;
+        match goes {
+            true => [most.x * noise(chance), most.y * noise(chance + 1)],
+            false => [0.0; 2],
+        }
+    };
+    let mut out = BezPath::new();
+    for mut one in from_bez_path(path) {
+        let handles = one.in_tangents.iter_mut().zip(&mut one.out_tangents);
+        for (at, (into, away)) in one.vertices.iter_mut().zip(handles) {
+            for (what, goes) in [(at, anchors), (into, before), (away, after)] {
+                let [x, y] = by(goes);
+                *what = [what[0] + x, what[1] + y];
+            }
+        }
+        out.extend(to_bez_path(&one).iter());
+    }
+    out
+}
+
+/// Free Distort: what was a box has the four corners the effect says. Anchors and handles go where
+/// these are in it.
+fn distorted(path: &BezPath, effect: &Set, area: Rect) -> BezPath {
+    let of = |which: &str, i: usize| {
+        let [h, v] = ["h", "v"].map(|way| effect.get(&format!("{which}{i}{way}")));
+        Vec2::new(h, -v)
+    };
+    let (from, far) = (of("src", 0), of("src", 3) - of("src", 0));
+    if far.x == 0.0 || far.y == 0.0 || area.width() == 0.0 || area.height() == 0.0 {
+        return path.clone();
+    }
+    let corner = |i: usize| {
+        let at = of("dst", i) - from;
+        let part = Vec2::new(at.x / far.x, at.y / far.y);
+        area.origin().to_vec2() + Vec2::new(part.x * area.width(), part.y * area.height())
+    };
+    let to: [Vec2; 4] = std::array::from_fn(corner);
+    let place = |p: Point| {
+        let part = p - area.origin();
+        let (u, v) = (part.x / area.width(), part.y / area.height());
+        let (top, bottom) = (to[0].lerp(to[1], u), to[2].lerp(to[3], u));
+        top.lerp(bottom, v).to_point()
+    };
+    let mut out = BezPath::new();
+    for el in path.elements() {
+        out.push(match *el {
+            PathEl::MoveTo(p) => PathEl::MoveTo(place(p)),
+            PathEl::LineTo(p) => PathEl::LineTo(place(p)),
+            PathEl::QuadTo(a, p) => PathEl::QuadTo(place(a), place(p)),
+            PathEl::CurveTo(a, b, p) => PathEl::CurveTo(place(a), place(b), place(p)),
+            PathEl::ClosePath => PathEl::ClosePath,
+        });
     }
     out
 }

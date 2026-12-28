@@ -205,8 +205,10 @@ pub(super) struct LookOf<'s> {
     pub effects: Vec<NewEffect>,
 }
 
-/// Settings of effects that say again what others say, or what every one of them has.
+/// Settings of effects that say again what others say, or what every one of them has, or what only
+/// an older Illustrator needs to know.
 const SAID_AGAIN: &[&str] = &[
+    "Adobe Effect Expand Before Version",
     "pair",
     "usePSLBlur",
     "blurType",
