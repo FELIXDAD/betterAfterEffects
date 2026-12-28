@@ -48,6 +48,8 @@ pub struct Prefs {
     pub measurements: bool,
     /// Points of the screen from which on something is held.
     pub snapping: f64,
+    /// Window ▸ Control.
+    pub control: bool,
 }
 
 impl Default for Prefs {
@@ -68,6 +70,7 @@ impl Default for Prefs {
             anchor_labels: true,
             measurements: true,
             snapping: 4.0,
+            control: true,
         }
     }
 }
@@ -261,6 +264,7 @@ pub fn set(cx: &mut PanelContext<'_>, values: &Json) {
         anchor_labels: on("anchor_labels", was.anchor_labels),
         measurements: on("measurements", was.measurements),
         snapping: number("snapping").unwrap_or(was.snapping),
+        control: was.control,
     };
     state.guides.points = on("snap_point", state.guides.points);
     let recent = state.prefs.recent_fonts;
@@ -276,6 +280,16 @@ pub fn set(cx: &mut PanelContext<'_>, values: &Json) {
     {
         let params = json!({"drawing": drawing, "units": units});
         cx.invoke_with("drawing.update", params);
+    }
+}
+
+/// Window ▸ Control: the line is there, or not.
+pub fn turn_control(cx: &PanelContext<'_>) {
+    let shared = state::of(cx.resources);
+    let mut state = shared.lock();
+    state.prefs.control = !state.prefs.control;
+    if let Some(store) = cx.resources.get::<Arc<PrefsStore>>() {
+        state.prefs.keep(store);
     }
 }
 

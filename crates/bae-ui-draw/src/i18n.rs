@@ -32,6 +32,7 @@ const ALL: &[Words] = &[
     crate::live::ZH,
     crate::names::ZH,
     crate::clip::ZH,
+    crate::control::ZH,
     crate::masks::ZH,
     crate::texts::ZH,
     crate::open::ZH,

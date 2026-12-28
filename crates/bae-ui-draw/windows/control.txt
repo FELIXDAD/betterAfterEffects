@@ -1,0 +1,33 @@
+# The line below the menus: what is changed most often of what is selected (Window > Control). The
+# squares of fill and stroke, and what is selected, are before it.
+
+bar ai.control "Control" "控制"
+  number weight "Stroke:" "描边：" 0..1000 in=length decimals=4 is=1 wide=62
+  choice profile "Profile" "配置文件" bare wide=90
+    - uniform "Uniform" "等比"
+  line
+  number opacity "Opacity:" "不透明度：" 0..100 in=percent is=100 live wide=52
+  line
+  button left "Horizontal Align Left" "水平左对齐" icon=AlignLeft
+  button center "Horizontal Align Center" "水平居中对齐" icon=AlignCenter
+  button right "Horizontal Align Right" "水平右对齐" icon=AlignRight
+  button top "Vertical Align Top" "垂直顶对齐" icon=AlignTop
+  button middle "Vertical Align Center" "垂直居中对齐" icon=AlignMiddle
+  button bottom "Vertical Align Bottom" "垂直底对齐" icon=AlignBottom
+  line
+  number x "X:" "X：" in=length decimals=4 wide=70
+  number y "Y:" "Y：" in=length decimals=4 wide=70
+  number w "W:" "宽：" 0..16383 in=length decimals=4 wide=70
+  toggle link "Constrain Width and Height Proportions" "约束宽度和高度比例" icon=Pickwhip
+  number h "H:" "高：" 0..16383 in=length decimals=4 wide=70
+
+bar ai.control.text "Control" "控制"
+  number opacity "Opacity:" "不透明度：" 0..100 in=percent is=100 live wide=52
+  line
+  number x "X:" "X：" in=length decimals=4 wide=70
+  number y "Y:" "Y：" in=length decimals=4 wide=70
+
+bar ai.control.character "Control" "控制"
+  number size "Size:" "大小：" 0.1..1296 in=pt decimals=3 is=12 wide=60
+  number leading "Leading:" "行距：" 0..1296 in=pt decimals=3 wide=60
+  number tracking "Tracking:" "字距：" -1000..10000 wide=52

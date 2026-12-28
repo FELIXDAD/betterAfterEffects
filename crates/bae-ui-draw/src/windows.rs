@@ -519,6 +519,7 @@ pub fn register(app: &mut AppBuilder) {
             ids::GRID_SHOW => Some(|s| s.viewing.grid),
             ids::GRID_SNAP => Some(|s| s.guides.grid),
             ids::PIXEL_SNAP => Some(|s| s.guides.pixels),
+            crate::control::TOGGLE => Some(|s| s.prefs.control),
             _ => None,
         };
         let item = match (on, id) {

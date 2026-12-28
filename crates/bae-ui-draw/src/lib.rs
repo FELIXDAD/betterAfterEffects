@@ -13,6 +13,7 @@ mod canvas;
 mod clip;
 mod colors;
 mod context;
+mod control;
 mod craft;
 mod documents;
 mod edits;
@@ -92,6 +93,10 @@ impl AppModule for DrawUiModule {
         let craft = Arc::new(craft::DrawCraft::new(state.clone()));
         if let Err(error) = app.register_arc::<dyn bae_ui::Craft>(WORKSPACE, craft) {
             debug_assert!(false, "craft: {error}");
+        }
+        let control = Arc::new(control::ControlBar::new(state.clone()));
+        if let Err(error) = app.register_arc::<dyn bae_ui::toolbar::Toolbar>(KEYMAP, control) {
+            debug_assert!(false, "control: {error}");
         }
         app.insert_resource(state);
         let saving = save::Saving::default();
@@ -222,7 +227,7 @@ const VIEWS: &[&str] = &[
 
 /// Whether this module does it.
 fn handled(action: &str) -> bool {
-    let files = [open::OPEN, open::PLACE, save::SAVE];
+    let files = [open::OPEN, open::PLACE, save::SAVE, control::TOGGLE];
     VIEWS.contains(&action)
         || canvas::ids::VIEWING.contains(&action)
         || files.contains(&action)
@@ -247,6 +252,7 @@ impl ActionHandler for Views {
             .chain(effects::ACTIONS.iter().copied())
             .chain([
                 canvas::REOPEN,
+                control::TOGGLE,
                 find::NEXT,
                 open::LOADED,
                 open::OPEN,
@@ -290,6 +296,8 @@ impl ActionHandler for Views {
             || tool_options::act(&action.id, &action.params, cx)
         {
             // (Done.)
+        } else if action.id == control::TOGGLE {
+            prefs::turn_control(cx);
         } else if action.id == prefs::SET {
             prefs::set(cx, &action.params);
         } else if action.id == paint::PAINT {

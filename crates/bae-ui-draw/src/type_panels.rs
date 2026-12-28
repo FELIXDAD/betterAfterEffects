@@ -209,7 +209,7 @@ fn change(id: &str, value: &Shown, paragraph: bool) -> Option<Json> {
 }
 
 impl TypeSide {
-    fn new(state: SharedDraw, paragraph: bool) -> Self {
+    pub fn new(state: SharedDraw, paragraph: bool) -> Self {
         TypeSide {
             state,
             paragraph,
@@ -219,7 +219,7 @@ impl TypeSide {
     }
 
     /// Reads what it is about, before anything asks for it.
-    fn look(&mut self, cx: &PanelContext<'_>) {
+    pub fn look(&mut self, cx: &PanelContext<'_>) {
         let mut state = self.state.lock();
         if let Some(typed) = &state.typed {
             self.seen = Seen::default();

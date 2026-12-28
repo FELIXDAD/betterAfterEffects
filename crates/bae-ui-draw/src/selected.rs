@@ -273,6 +273,15 @@ impl Selected {
         self.frame = state.frame(cx.stage);
     }
 
+    /// What is selected, in a word.
+    pub fn what(&self) -> &str {
+        &self.seen.name
+    }
+
+    pub fn selection(&self) -> &[PrimPath] {
+        &self.seen.selection
+    }
+
     /// Runs `command`, or shows what it would do.
     fn run(&mut self, cx: &mut PanelContext<'_>, command: &str, params: Json, step: Step) {
         let shows = step == Step::Going;
