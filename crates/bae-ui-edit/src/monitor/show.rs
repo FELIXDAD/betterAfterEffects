@@ -2,7 +2,7 @@
 //! what is around and over it. Each monitor has its own; the lines of its menus and of the View
 //! menu that begin with `monitor.` change it.
 
-use egui::{Vec2, vec2};
+use egui::Vec2;
 use serde_json::{Value, json};
 
 /// In percent; 0: as large as fits.
@@ -139,6 +139,8 @@ impl Show {
 
 #[cfg(test)]
 mod tests {
+    use egui::vec2;
+
     use super::*;
 
     #[test]
