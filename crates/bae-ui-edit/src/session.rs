@@ -320,6 +320,8 @@ pub struct EditSession {
     pub(crate) copied: Vec<bae_edit::Copied>,
     /// The clips there were before others were pasted, from when to when: those are selected.
     pasted: Option<(HashSet<PrimPath>, Time, Time)>,
+    /// The clips there were before some went to other tracks: they stay selected.
+    moved: Option<HashSet<PrimPath>>,
     /// The sequences there were before the user asked for a new one: that is shown.
     pub(crate) before: Option<HashSet<PrimPath>>,
     /// How the source goes into the sequence once the user has said how it fits (Fit Clip).
@@ -373,6 +375,7 @@ impl Default for EditSession {
             key: None,
             copied: Vec::new(),
             pasted: None,
+            moved: None,
             before: None,
             fits: None,
             tool: Tool::default(),
@@ -447,6 +450,17 @@ impl EditSession {
                         self.selected = new;
                     }
                 }
+                // (On another track a clip has the same name and another path.)
+                if let Some(before) = self.moved.take() {
+                    let gone = self.selected.iter().filter(|c| t.clip(c).is_none());
+                    let there = |gone: &PrimPath| {
+                        let mut new = t.clips().filter(|(_, c)| !before.contains(&c.path));
+                        let own = new.find(|(_, c)| c.path.name() == gone.name());
+                        own.map(|(_, c)| c.path.clone())
+                    };
+                    let there: Vec<_> = gone.filter_map(there).collect();
+                    self.selected.extend(there);
+                }
                 // (What is locked is not selected any more: PR-TIMELINE-130.)
                 let free = |(track, _): (usize, &query::Clip)| !t.tracks[track].info.locked;
                 self.selected.retain(|c| t.clip(c).is_some_and(free));
@@ -469,6 +483,12 @@ impl EditSession {
                 });
             }
         }
+    }
+
+    /// Clips are going to other tracks: they stay selected.
+    pub(crate) fn moves(&mut self) {
+        let all = self.timeline().into_iter().flat_map(|t| t.clips());
+        self.moved = Some(all.map(|(_, c)| c.path.clone()).collect());
     }
 
     /// Clips are being pasted there: they are what is selected afterwards.

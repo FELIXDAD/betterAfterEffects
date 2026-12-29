@@ -5,9 +5,9 @@
 use std::collections::BTreeSet;
 
 use bae_app::AppBuilder;
-use bae_edit::query::{Clip, TrackKind};
-use bae_edit::{Edge, Fit, Trim, three_points, wants_fit};
-use bae_model::{Stage, Time};
+use bae_edit::query::{self, Clip, TrackKind};
+use bae_edit::{Edge, Fit, Timeline, Trim, three_points, wants_fit};
+use bae_model::{PrimPath, Stage, Time};
 use bae_ui::{ActionHandler, ActionInfo, CommandVariant, Invocation, PanelContext};
 use serde_json::{Value, json};
 
@@ -72,6 +72,10 @@ const REVEAL: &str = "edit.reveal";
 const NUDGE: &str = "edit.nudge";
 const NEST: &str = "edit.nest";
 const HOLD: &str = "edit.hold_frame";
+/// How a picture that is not as large as the sequence is in it.
+pub(crate) const FIT_FRAME: &str = "edit.fit_frame";
+const REPLACE: &str = "edit.replace";
+const SUBSEQUENCE: &str = "edit.subsequence";
 /// How long a segment is that goes in.
 const HELD: Time = Time(2 * Time::FLICKS_PER_SECOND);
 
@@ -517,6 +521,7 @@ pub(crate) fn run(shared: &SharedEdit, action: &Invocation, cx: &mut PanelContex
         NUDGE => {
             // Up is up on the screen, for sounds too; the half that has no track there stays
             // (PR-TIMELINE-179 and 180).
+            session.moves();
             let Some(t) = session.timeline() else {
                 return true;
             };
@@ -779,6 +784,62 @@ pub(crate) fn run(shared: &SharedEdit, action: &Invocation, cx: &mut PanelContex
             }
             cx.invoke_with("clip.hold_frame", own);
         }
+        FIT_FRAME => {
+            let Some(t) = session.timeline() else {
+                return true;
+            };
+            let own = pictures(t, &chosen);
+            if own.is_empty() {
+                cx.notice("No picture is selected.");
+                return true;
+            }
+            let edits = fitted(
+                cx.stage,
+                t,
+                &own,
+                word("how").unwrap_or("fit"),
+                session.playhead(),
+            );
+            cx.invoke_with("attr.set_many", json!({ "edits": edits }));
+        }
+        REPLACE if chosen.is_empty() => cx.notice("No clip is selected."),
+        REPLACE => match other(&session, word("from").unwrap_or("source"), cx.stage) {
+            Ok((source, shows, at)) => {
+                let params = json!({
+                    "clips": chosen, "linked": false, "source": source, "shows": shows, "at": at,
+                });
+                cx.invoke_with("clip.replace", params);
+            }
+            Err(why) => cx.notice(why),
+        },
+        SUBSEQUENCE => {
+            // What is selected, else what the targeted tracks have from the in to the out point.
+            let Some(t) = session.timeline() else {
+                return true;
+            };
+            let range = session.marked().filter(|_| chosen.is_empty());
+            let own: Vec<_> = match &range {
+                Some(r) => {
+                    let all = session.aimed(false).into_iter().flatten().map(|(_, c)| c);
+                    let there = |c: &&Clip| c.place.start() < r.end && c.place.end() > r.start;
+                    all.filter(there).map(|c| c.path.clone()).collect()
+                }
+                None => chosen,
+            };
+            if own.is_empty() {
+                cx.notice("There is no clip a new sequence could be made of.");
+                return true;
+            }
+            let all = cx.stage.prims_of(&bae_model::PrimType::SEQUENCE);
+            let known: Vec<_> = all.iter().map(|p| crate::name_of(cx.stage, p)).collect();
+            let name = |n: usize| format!("{}_Sub_{n:02}", t.sequence.name);
+            let name = (1..).map(name).find(|n| !known.contains(n));
+            let mut params = json!({"clips": own, "name": name});
+            if let Some(r) = range {
+                params["range"] = json!([r.start, r.end]);
+            }
+            cx.invoke_with("sequence.from_clips", params);
+        }
         NEST if chosen.is_empty() => cx.notice("No clip is selected."),
         NEST => {
             let known = cx.stage.prims_of(&bae_model::PrimType::SEQUENCE).len();
@@ -789,6 +850,74 @@ pub(crate) fn run(shared: &SharedEdit, action: &Invocation, cx: &mut PanelContex
         _ => {}
     }
     true
+}
+
+/// Those of `clips` that are pictures.
+fn pictures<'t>(t: &'t Timeline, clips: &[PrimPath]) -> Vec<&'t Clip> {
+    let own = clips.iter().filter_map(|c| t.clip(c));
+    let own = own.filter(|(track, _)| t.tracks[*track].info.kind == TrackKind::Video);
+    own.map(|(_, c)| c).collect()
+}
+
+/// Whether a picture is as large as the frame by itself (Scale to Frame Size).
+pub(crate) fn is_fitted(stage: &Stage, clip: &Clip) -> bool {
+    let view = stage.prim(&clip.path);
+    let fit = view.as_ref().and_then(|v| v.value("fit")?.as_str());
+    fit == Some("scale_to_frame")
+}
+
+/// What makes pictures as large as the frame: `scale` by themselves, so that their scale stays
+/// 100 %, or not any more where all are; `fit` and `fill` with their scale, so that nothing of
+/// them or nothing of the frame is left out.
+fn fitted(stage: &Stage, t: &Timeline, clips: &[&Clip], how: &str, now: Time) -> Vec<Value> {
+    let edit = |clip: &Clip, attr: &str, at: Time, value: bae_model::Value| json!({"path": clip.path, "attr": attr, "time": at, "value": value});
+    let word = |on: bool| if on { "scale_to_frame" } else { "none" };
+    let word = |on: bool| bae_model::Value::Enum(word(on).to_owned());
+    if how == "scale" {
+        let on = !clips.iter().all(|c| is_fitted(stage, c));
+        let one = |c: &&Clip| edit(c, "fit", Time::ZERO, word(on));
+        return clips.iter().map(one).collect();
+    }
+    let mut out = Vec::new();
+    for clip in clips {
+        let size = clip.source.as_ref().and_then(|s| query::size(stage, s));
+        let Some(size) = size else { continue };
+        if is_fitted(stage, clip) {
+            out.push(edit(clip, "fit", Time::ZERO, word(false)));
+        }
+        let by = query::fits(size, &t.sequence, how == "fill") * 100.0;
+        let at = clip
+            .place
+            .clip_time(now.clamp(clip.place.start(), clip.place.end()));
+        let scale = bae_model::Value::Vec2([by; 2]);
+        out.push(edit(clip, "transform:scale", at, scale));
+    }
+    out
+}
+
+/// What comes in the place of the clips that are selected: a source, a time of it, and when that
+/// is (at their beginning, where nothing is said).
+fn other(
+    session: &EditSession,
+    from: &str,
+    stage: &Stage,
+) -> Result<(PrimPath, Time, Option<Time>), &'static str> {
+    let source = session.source.as_ref().map(|s| s.lock());
+    if from == "bin" {
+        let item = session
+            .items
+            .iter()
+            .find(|i| query::source(stage, i).is_some());
+        let item = item.ok_or("No clip is selected in the project panel.")?;
+        let marked = source.and_then(|s| s.marks_of(item).0);
+        return Ok((item.clone(), marked.unwrap_or_default(), None));
+    }
+    let open = source.and_then(|s| Some((s.active.clone()?, s.marks().0, s.playhead())));
+    let (item, marked, now) = open.ok_or("Nothing is open in the source monitor.")?;
+    Ok(match from {
+        "source_frame" => (item, now, Some(session.playhead())),
+        _ => (item, marked.unwrap_or_default(), None),
+    })
 }
 
 /// All that begins or ends at `cut` on the targeted tracks, selected: it rolls where both do.

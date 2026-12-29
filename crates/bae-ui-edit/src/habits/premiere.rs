@@ -130,6 +130,9 @@ pub static PREMIERE: Habits = Habits {
         ("edit.nudge", "Nudge Clip Selection"),
         ("edit.nest", "Nest..."),
         ("edit.hold_frame", "Add Frame Hold"),
+        ("edit.fit_frame", "Fit to Frame"),
+        ("edit.replace", "Replace With Clip"),
+        ("edit.subsequence", "Make Subsequence"),
         ("edit.go_to_gap", "Go to Gap"),
         ("edit.close_gap", "Close Gap"),
     ],
@@ -142,9 +145,9 @@ pub static PREMIERE: Habits = Habits {
     // Covers in part: `pr:menu/edit.cut`, `pr:menu/edit.copy`, `pr:menu/edit.paste`: not tried beside Premiere yet
     // Covers in part: `pr:menu/edit.paste-insert`, `pr:menu/edit.clear`, `pr:menu/edit.ripple-delete`: not tried beside Premiere yet
     // Covers in part: `pr:menu/edit.select-all`, `pr:menu/edit.deselect-all`, `pr:menu/edit.keyboard-shortcuts`: not tried beside Premiere yet
-    // Covers in part: `pr:menu/edit.label.select-label-group`, `pr:menu/edit.label.violet`, `pr:menu/edit.label.iris`, `pr:menu/edit.label.caribbean`, `pr:menu/edit.label.lavender`, `pr:menu/edit.label.cerulean`: the colors are not measured
-    // Covers in part: `pr:menu/edit.label.forest`, `pr:menu/edit.label.rose`, `pr:menu/edit.label.mango`, `pr:menu/edit.label.purple`, `pr:menu/edit.label.blue`, `pr:menu/edit.label.teal`: the colors are not measured
-    // Covers in part: `pr:menu/edit.label.magenta`, `pr:menu/edit.label.tan`, `pr:menu/edit.label.green`, `pr:menu/edit.label.brown`, `pr:menu/edit.label.yellow`: the colors are not measured
+    // Covers in part: `pr:menu/edit.label.select-label-group`, `pr:menu/edit.label.violet`, `pr:menu/edit.label.iris`, `pr:menu/edit.label.caribbean`, `pr:menu/edit.label.lavender`, `pr:menu/edit.label.cerulean`: the colors are those of PR-PREFERENCES-119; not tried beside Premiere yet
+    // Covers in part: `pr:menu/edit.label.forest`, `pr:menu/edit.label.rose`, `pr:menu/edit.label.mango`, `pr:menu/edit.label.purple`, `pr:menu/edit.label.blue`, `pr:menu/edit.label.teal`: the colors are those of PR-PREFERENCES-119; not tried beside Premiere yet
+    // Covers in part: `pr:menu/edit.label.magenta`, `pr:menu/edit.label.tan`, `pr:menu/edit.label.green`, `pr:menu/edit.label.brown`, `pr:menu/edit.label.yellow`: the colors are those of PR-PREFERENCES-119; not tried beside Premiere yet
     // Covers in part: `pr:menu/clip.video-options.time-interpolation.frame-sampling`, `pr:menu/clip.video-options.time-interpolation.frame-blending`, `pr:menu/clip.video-options.time-interpolation.optical-flow`: not tried beside Premiere yet
     // Covers in part: `pr:menu/clip.insert`, `pr:menu/clip.overwrite`, `pr:menu/clip.enable`: not tried beside Premiere yet
     // Covers in part: `pr:menu/clip.link`, `pr:menu/clip.nest`, `pr:menu/sequence.add-edit`: not tried beside Premiere yet
@@ -309,6 +312,31 @@ pub static PREMIERE: Habits = Habits {
             "clip_video_options_insert_frame_hold_segment",
             ("edit.hold_frame", r#"{"insert":true}"#),
         ),
+        (
+            "clip_video_options_scale_to_frame_size",
+            ("edit.fit_frame", r#"{"how":"scale"}"#),
+        ),
+        (
+            "clip_video_options_fit_to_frame",
+            ("edit.fit_frame", r#"{"how":"fit"}"#),
+        ),
+        (
+            "clip_video_options_fill_frame",
+            ("edit.fit_frame", r#"{"how":"fill"}"#),
+        ),
+        (
+            "clip_replace_with_clip_from_source_monitor",
+            ("edit.replace", r#"{"from":"source"}"#),
+        ),
+        (
+            "clip_replace_with_clip_from_source_monitor_match_frame",
+            ("edit.replace", r#"{"from":"source_frame"}"#),
+        ),
+        (
+            "clip_replace_with_clip_from_bin",
+            ("edit.replace", r#"{"from":"bin"}"#),
+        ),
+        ("sequence_make_subsequence", ("edit.subsequence", "")),
         ("reveal", ("edit.reveal", "")),
         ("sequence_add_edit", ("edit.add_edit", "")),
         (
@@ -420,6 +448,19 @@ pub static PREMIERE: Habits = Habits {
         (
             ("edit.hold_frame", r#"{"insert":true}"#),
             "Insert Frame Hold Segment",
+        ),
+        (
+            ("edit.fit_frame", r#"{"how":"scale"}"#),
+            "Scale to Frame Size",
+        ),
+        (("edit.fit_frame", r#"{"how":"fill"}"#), "Fill Frame"),
+        (
+            ("edit.replace", r#"{"from":"source_frame"}"#),
+            "Replace With Clip From Source Monitor, Match Frame",
+        ),
+        (
+            ("edit.replace", r#"{"from":"bin"}"#),
+            "Replace With Clip From Bin",
         ),
         (("edit.paste", r#"{"insert":true}"#), "Paste Insert"),
         (("edit.go", r#"{"to":"start"}"#), "Go to Sequence Start"),
@@ -597,6 +638,7 @@ pub static PREMIERE: Habits = Habits {
         ("End", ("edit.go", r#"{"to":"end"}"#)),
         ("Up", ("edit.go", r#"{"to":"previous"}"#)),
         ("Down", ("edit.go", r#"{"to":"next"}"#)),
+        ("Shift+U", ("edit.subsequence", "")),
         ("Shift+Up", ("edit.go", r#"{"to":"previous","all":true}"#)),
         ("Shift+Down", ("edit.go", r#"{"to":"next","all":true}"#)),
         ("Cmd+D", ("edit.transition", r#"{"of":"video"}"#)),
@@ -1357,6 +1399,25 @@ const ZH: &[(&str, &str)] = &[
     ("Join Through Edits", "合并直通编辑"),
     ("Add Frame Hold", "添加帧定格"),
     ("Insert Frame Hold Segment", "插入帧定格分段"),
+    ("Fit to Frame", "贴合帧"),
+    ("Fill Frame", "填充帧"),
+    ("Scale to Frame Size", "缩放为帧大小"),
+    ("Replace With Clip", "使用剪辑替换"),
+    (
+        "Replace With Clip From Source Monitor, Match Frame",
+        "使用剪辑替换：从源监视器，匹配帧",
+    ),
+    ("Replace With Clip From Bin", "使用剪辑替换：从素材箱"),
+    ("Make Subsequence", "制作子序列"),
+    ("No picture is selected.", "没有选中画面。"),
+    (
+        "No clip is selected in the project panel.",
+        "项目面板里没有选中剪辑。",
+    ),
+    (
+        "There is no clip a new sequence could be made of.",
+        "没有可以制作子序列的剪辑。",
+    ),
     (
         "There is no picture at the playhead to hold.",
         "播放指示器处没有可以定格的画面。",
