@@ -1322,6 +1322,9 @@ pub struct ExportSettings {
     pub pcm_audio: bool,
     /// Sound: output, rate, bits and channels.
     pub audio: ExportAudioFormat,
+    /// How much louder the sound gets, where the whole of it was listened to.
+    #[cfg(feature = "media")]
+    pub level: Option<Arc<bae_media::level::Level>>,
     /// Output Module Resize.
     pub resize: Option<ExportResize>,
     /// Output Module Crop: pixels taken off the top, left, bottom and right
@@ -1366,6 +1369,8 @@ impl ExportSettings {
                 },
                 ..ExportAudioFormat::default()
             },
+            #[cfg(feature = "media")]
+            level: None,
             resize: None,
             crop: [0; 4],
             audio_block: Time::ONE_SECOND,

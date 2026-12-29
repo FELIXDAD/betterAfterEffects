@@ -1,6 +1,8 @@
 //! What is exported, seen before it is: the picture at the playhead as it lies in the film, the
 //! part of the sequence that is taken, and how the picture gets into a film of another shape.
 
+use std::path::Path;
+
 use bae_model::{Time, TimeRange};
 use bae_render::export::ExportResize;
 use bae_ui::theme::{self, color as colors};
@@ -8,6 +10,7 @@ use bae_ui::{PanelContext, tr};
 use bae_ui_panels::table::Values;
 use egui::{Align2, Color32, CursorIcon, Rect, Sense, Shape, Stroke, Ui, pos2, vec2};
 
+use super::extras::Dressed;
 use super::{Of, Wish, text};
 use crate::monitor::{Kit, Screen, Wanted, open};
 use crate::session::SharedEdit;
@@ -70,6 +73,7 @@ const BELOW: f32 = 30.0;
 #[derive(Default)]
 pub(super) struct Preview {
     screen: Option<Screen>,
+    dressed: Dressed,
 }
 
 impl Preview {
@@ -78,14 +82,14 @@ impl Preview {
         ui: &mut Ui,
         cx: &mut PanelContext<'_>,
         (shared, kit): (&SharedEdit, &Kit),
-        film: Option<(&Of, &Wish)>,
+        film: Option<(&Of, &Wish, &Path)>,
     ) {
         let all = ui.max_rect();
         ui.allocate_rect(all, Sense::hover());
         let room = all.with_max_y(all.bottom() - BELOW);
         let p = ui.painter_at(all);
         p.rect_filled(room, 0.0, colors::FIELD);
-        let Some((of, wish)) = film else {
+        let Some((of, wish, file)) = film else {
             let at = room.center();
             let font = theme::body();
             let ink = colors::TEXT_DISABLED;
@@ -116,8 +120,10 @@ impl Preview {
             let step = (of.size[0] as f32 / seen.max(1.0)).max(1.0) as u32;
             let step = 1 << step.ilog2().min(4);
             let last = t.duration() - t.sequence.frame_rate.frame_duration();
+            let dressed = self.dressed.stage(cx.stage, (of, &wish.extras), file);
             let wanted = Wanted {
-                stage: cx.stage,
+                stage: dressed.as_ref().map_or(cx.stage, |(stage, _)| stage),
+                copy: dressed.as_ref().map_or(0, |(_, count)| *count),
                 project: project.and_then(|p| p.get()),
                 path: &of.path,
                 step,

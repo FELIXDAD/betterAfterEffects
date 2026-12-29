@@ -1,10 +1,13 @@
 //! Mix once per requested audio block; deliver the samples in video timestamp order.
 use super::{CompEvaluator, ExportJob, RenderError, media_error};
-use bae_media::{audio::time_to_sample, mix::AudioMix};
+use std::sync::Arc;
+
+use bae_media::{audio::time_to_sample, level::Level, mix::AudioMix};
 use bae_model::Time;
 
 pub(super) struct ExportAudio {
     mix: AudioMix,
+    level: Option<Arc<Level>>,
     times: Vec<Time>,
     frame_duration: Time,
     block_samples: i64,
@@ -35,6 +38,7 @@ impl ExportAudio {
                 &|a| evaluator.footage_file(a),
                 evaluator.solo_counts(),
             ),
+            level: job.settings.level.clone(),
             times: job.times.iter().map(|&(_, t)| t).collect(),
             frame_duration: job.rate.frame_duration(),
             block_samples: time_to_sample(duration, rate).clamp(1, MAX_SAMPLES),
@@ -107,6 +111,9 @@ impl ExportAudio {
                 self.mix
                     .render(offset, rate, &mut self.pcm)
                     .map_err(media_error)?;
+                if let Some(level) = &self.level {
+                    level.apply(offset, &mut self.pcm);
+                }
                 self.first = offset;
             }
             let start = (offset - self.first) as usize;
@@ -139,6 +146,7 @@ mod tests {
         let times = vec![Time::ZERO, d, d + d, Time::ONE_SECOND];
         let mut audio = ExportAudio {
             mix: AudioMix::default(),
+            level: None,
             times,
             frame_duration: d,
             block_samples: 3000,

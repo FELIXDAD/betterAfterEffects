@@ -20,7 +20,13 @@ panel pr.export "Export" "导出" wide=1500
           - match_high "Match Source - Adaptive High Bitrate" "匹配源 - 自适应高比特率"
           - match_medium "Match Source - Adaptive Medium Bitrate" "匹配源 - 自适应中比特率"
           - match_low "Match Source - Adaptive Low Bitrate" "匹配源 - 自适应低比特率"
-          - prores_422 "Apple ProRes 422"
+          - hq_2160 "High Quality 2160p 4K" "高品质 2160p 4K"
+          - hq_1080 "High Quality 1080p HD" "高品质 1080p HD"
+          - hq_720 "High Quality 720p HD" "高品质 720p HD"
+          - hq_480 "High Quality 480p SD" "高品质 480p SD"
+          - youtube_2160 "YouTube 2160p 4K Ultra HD"
+          - youtube_1080 "YouTube 1080p Full HD"
+          - youtube_720 "YouTube 720p HD"
           - custom "Custom" "自定义"
         button more_presets "More" "更多"
       choice format "Format" "格式" is=h264 wide=295
@@ -41,6 +47,13 @@ panel pr.export "Export" "导出" wide=1500
         - webm "WebM"
         - gif "Animated GIF" "动画 GIF"
         - wave "Waveform Audio" "波形音频"
+      choice video_codec "Video Codec:" "视频编解码器:" wide=200 shown=format:quicktime
+        - prores_422 "Apple ProRes 422"
+        - prores_422_hq "Apple ProRes 422 HQ"
+        - prores_4444 "Apple ProRes 4444"
+        - animation "Animation" "动画"
+        - h264 "H.264"
+        - hevc "HEVC (H.265)"
       fold "Video" "视频" closed
         check video_on "Export Video" "导出视频" is=on
         button match_source "Match Source" "匹配源"
@@ -128,13 +141,63 @@ panel pr.export "Export" "导出" wide=1500
         check effects_on "Effects" "效果" is=on
         check tone_map "Tone Mapping" "色调映射"
         check lut "Lumetri Look / LUT" "Lumetri Look/LUT"
+        row shown=lut
+          button look_file "Browse..." "浏览..."
+          note look_name "None" "无"
         check sdr "SDR Conform" "SDR 遵从情况"
+        # (Below here only the switches were seen: what each of them has besides is our own.)
         check image_overlay "Image Overlay" "图像叠加"
+        row shown=image_overlay
+          button image_file "Browse..." "浏览..."
+          note image_name "None" "无"
+        choice image_at "Position:" "位置:" is=9 wide=200 shown=image_overlay
+          - 1 "Top Left" "左上"
+          - 2 "Top Center" "中上"
+          - 3 "Top Right" "右上"
+          - 4 "Middle Left" "左中"
+          - 5 "Middle Center" "正中"
+          - 6 "Middle Right" "右中"
+          - 7 "Bottom Left" "左下"
+          - 8 "Bottom Center" "中下"
+          - 9 "Bottom Right" "右下"
+        number image_size "Size (%):" "大小 (%):" 1..100 is=20 slider shown=image_overlay
+        number image_opacity "Opacity (%):" "不透明度 (%):" 0..100 is=100 slider shown=image_overlay
         check name_overlay "Name Overlay" "文本叠加"
+        choice name_of "Name:" "名称:" wide=200 shown=name_overlay
+          - sequence "Sequence Name" "序列名称"
+          - file "File Name" "文件名"
+        text name_before "Prefix:" "前缀:" wide=200 shown=name_overlay
+        text name_behind "Suffix:" "后缀:" wide=200 shown=name_overlay
+        choice name_at "Position:" "位置:" is=7 wide=200 shown=name_overlay
+          - 1 "Top Left" "左上"
+          - 2 "Top Center" "中上"
+          - 3 "Top Right" "右上"
+          - 4 "Middle Left" "左中"
+          - 5 "Middle Center" "正中"
+          - 6 "Middle Right" "右中"
+          - 7 "Bottom Left" "左下"
+          - 8 "Bottom Center" "中下"
+          - 9 "Bottom Right" "右下"
+        number name_size "Size (%):" "大小 (%):" 1..100 is=4 slider shown=name_overlay
+        number name_opacity "Opacity (%):" "不透明度 (%):" 0..100 is=100 slider shown=name_overlay
         check timecode_overlay "Timecode Overlay" "时间码叠加"
+        choice time_at "Position:" "位置:" is=2 wide=200 shown=timecode_overlay
+          - 1 "Top Left" "左上"
+          - 2 "Top Center" "中上"
+          - 3 "Top Right" "右上"
+          - 4 "Middle Left" "左中"
+          - 5 "Middle Center" "正中"
+          - 6 "Middle Right" "右中"
+          - 7 "Bottom Left" "左下"
+          - 8 "Bottom Center" "中下"
+          - 9 "Bottom Right" "右下"
+        number time_size "Size (%):" "大小 (%):" 1..100 is=4 slider shown=timecode_overlay
+        number time_opacity "Opacity (%):" "不透明度 (%):" 0..100 is=100 slider shown=timecode_overlay
         check time_tuner "Time Tuner" "时间调谐器"
         check limiter "Video Limiter" "视频限制器"
         check loudness "Loudness Normalization" "响度标准化"
+        number loudness_wanted "Target Loudness [LUFS]:" "目标响度 [LUFS]:" -40..-5 decimals=1 is=-23 slider shown=loudness
+        number loudness_most "Maximum True Peak [dB]:" "最大真峰值 [dB]:" -9..0 decimals=1 is=-1 slider shown=loudness
       fold "Metadata" "元数据" closed
         choice metadata "Export Options:" "导出选项:" wide=200
           - embed "Embed in Output File" "嵌入输出文件"

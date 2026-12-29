@@ -111,6 +111,7 @@ impl Cameras {
                 let rate = of.as_ref().and_then(|s| s.frame_rate);
                 let wanted = Wanted {
                     stage: cx.stage,
+                    copy: 0,
                     project: project.clone(),
                     path,
                     step: step.unwrap_or(1),

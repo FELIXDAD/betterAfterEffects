@@ -162,6 +162,7 @@ impl Other {
             let moves = if compare.plain { session.plays() } else { None };
             let wanted = Wanted {
                 stage: cx.stage,
+                copy: 0,
                 project: project.and_then(|p| p.get()),
                 path: &s.path,
                 step: session.show.step(moves.is_some()),

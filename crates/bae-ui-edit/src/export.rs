@@ -11,15 +11,17 @@ use bae_app::Resources;
 use bae_edit::Timeline;
 use bae_edit::query::SequenceInfo;
 use bae_gpu::GpuContext;
+use bae_media::level::Level;
 use bae_model::{AssetFile, FrameRate, PrimPath, PrimType, Stage, Time, TimeRange};
 use bae_render::export::{
     AudioOutput, ExportFormat, ExportJob, ExportReport, ExportSettings, ExportedFrame,
     export_frames,
 };
 use bae_render::{
-    AnimEvaluator, AssetFiles, RenderError, RenderPurpose, RenderRequest, Renderer, RendererConfig,
+    AnimEvaluator, AssetFiles, CompEvaluator, RenderError, RenderPurpose, RenderRequest, Renderer,
+    RendererConfig,
 };
-use bae_ui::files::{ProjectFile, SaveRequest, SharedFilePicker};
+use bae_ui::files::{OpenRequest, ProjectFile, SaveRequest, SharedFilePicker};
 use bae_ui::{Actions, PanelContext, tr};
 use bae_ui_panels::table::{Is, Part, Side, Step, Value, Values, Window};
 use bae_ui_panels::{import, media_library};
@@ -27,6 +29,7 @@ use egui::Ui;
 use serde_json::json;
 
 mod exchange;
+mod extras;
 mod jobs;
 mod preview;
 mod queue;
@@ -37,6 +40,7 @@ pub(crate) use jobs::{
     TRACK, run as other,
 };
 
+use extras::{Extras, Picked};
 use preview::{Fit, Marked, Preview};
 pub(crate) use queue::{PROGRESS, Progress};
 use queue::{Queue, Work};
@@ -51,16 +55,63 @@ use crate::timecode::timecode;
 pub(crate) const PAGE: &str = "pr.export";
 
 /// The formats there are: what the table calls them, and what is written.
-const FORMATS: [(&str, &str, ExportFormat); 4] = [
+const FORMATS: [(&str, &str, ExportFormat); 7] = [
     ("h264", "H.264", ExportFormat::H264),
     ("hevc", "HEVC (H.265)", ExportFormat::Hevc),
-    (
-        "quicktime",
-        "QuickTime (ProRes 422)",
-        ExportFormat::ProRes422,
-    ),
     ("wave", "Waveform Audio", ExportFormat::Wav),
+    // (A folder with a file for every picture.)
+    ("png", "PNG", ExportFormat::Png),
+    ("jpeg", "JPEG", ExportFormat::Jpeg),
+    ("tiff", "TIFF", ExportFormat::Tiff),
+    ("exr", "OpenEXR", ExportFormat::Exr),
 ];
+/// And those QuickTime can be: the best that this computer has first.
+const QUICKTIME: &str = "quicktime";
+const CODECS: [(&str, &str, ExportFormat); 6] = [
+    ("prores_422", "Apple ProRes 422", ExportFormat::ProRes422),
+    ("prores_422_hq", "Apple ProRes 422 HQ", ExportFormat::ProRes),
+    ("prores_4444", "Apple ProRes 4444", ExportFormat::ProRes4444),
+    ("animation", "Animation", ExportFormat::QuickTimeAnimation),
+    ("h264", "H.264", ExportFormat::QuickTimeH264),
+    ("hevc", "HEVC (H.265)", ExportFormat::QuickTimeHevc),
+];
+
+/// What the page says to write.
+fn format_of(values: &Values) -> ExportFormat {
+    let (all, chosen): (&[(&str, &str, ExportFormat)], _) = match text(values, "format") {
+        QUICKTIME => (&CODECS, text(values, "video_codec")),
+        own => (&FORMATS, own),
+    };
+    let own = all.iter().find(|f| f.0 == chosen);
+    let own = own.or_else(|| all.iter().find(|f| is_there(f.2)));
+    own.map_or(ExportFormat::H264, |f| f.2)
+}
+
+/// Whether so many bits a second are asked for.
+fn is_coded(format: ExportFormat) -> bool {
+    use ExportFormat::{H264, Hevc, QuickTimeH264, QuickTimeHevc};
+    matches!(format, H264 | Hevc | QuickTimeH264 | QuickTimeHevc)
+}
+
+/// Presets with a size of their own: how many pixels the shorter side has. (The shape stays.)
+const SIZED: [(&str, &str, u32); 7] = [
+    ("hq_2160", "High Quality 2160p 4K", 2160),
+    ("hq_1080", "High Quality 1080p HD", 1080),
+    ("hq_720", "High Quality 720p HD", 720),
+    ("hq_480", "High Quality 480p SD", 480),
+    ("youtube_2160", "YouTube 2160p 4K Ultra HD", 2160),
+    ("youtube_1080", "YouTube 1080p Full HD", 1080),
+    ("youtube_720", "YouTube 720p HD", 720),
+];
+
+fn sized(values: &Values, of: [u32; 2]) -> Option<[u32; 2]> {
+    let preset = text(values, "preset");
+    let own = SIZED.iter().find(|p| p.0 == preset);
+    let (.., side) = own.filter(|_| is_coded(format_of(values)))?;
+    let by = f64::from(*side) / f64::from(of[0].min(of[1]).max(1));
+    let one = |n: u32| ((f64::from(n) * by / 2.0).round() as u32 * 2).max(2);
+    Some(of.map(one))
+}
 
 /// Whether this computer can write it.
 fn is_there(format: ExportFormat) -> bool {
@@ -69,15 +120,20 @@ fn is_there(format: ExportFormat) -> bool {
         use bae_media::VideoCodec;
         use bae_media::media_foundation::encoder_available;
         match format {
-            ExportFormat::H264 => encoder_available(VideoCodec::H264),
-            ExportFormat::Hevc => encoder_available(VideoCodec::Hevc),
-            _ => format == ExportFormat::Wav,
+            ExportFormat::H264 | ExportFormat::QuickTimeH264 => encoder_available(VideoCodec::H264),
+            ExportFormat::Hevc | ExportFormat::QuickTimeHevc => encoder_available(VideoCodec::Hevc),
+            _ => is_everywhere(format),
         }
     }
     #[cfg(not(windows))]
     {
-        format == ExportFormat::Wav || cfg!(target_os = "macos")
+        is_everywhere(format) || cfg!(target_os = "macos")
     }
+}
+
+/// What is written without anything of the system.
+fn is_everywhere(format: ExportFormat) -> bool {
+    format.is_image() || matches!(format, ExportFormat::Wav | ExportFormat::QuickTimeAnimation)
 }
 
 /// The sequence in front, and what of it is exported.
@@ -159,19 +215,20 @@ struct Wish {
     sound: Option<(u32, u16, u16)>,
     captions: Captions,
     fit: Fit,
+    extras: Extras,
 }
 
 impl Wish {
     fn of(values: &Values, of: &Of) -> Self {
-        let format = FORMATS.iter().find(|f| f.0 == text(values, "format"));
-        let format = format.map_or(ExportFormat::H264, |f| f.2);
+        let format = format_of(values);
         let size = match on(values, "match_size") {
             true => of.size,
             false => ["width", "height"].map(|side| number(values, side).max(2.0) as u32),
         };
+        let size = sized(values, of.size).unwrap_or(size);
         // (These two keep a colour for every four pixels: they take no odd size, a sequence's
         // neither.)
-        let halves = matches!(format, ExportFormat::H264 | ExportFormat::Hevc);
+        let halves = is_coded(format);
         let size = match halves {
             true => size.map(|n| n.next_multiple_of(2)),
             false => size,
@@ -201,7 +258,8 @@ impl Wish {
             size,
             rate,
             bit_rate: halves.then_some((bit_rate * 1e6) as u64),
-            sound: (is_sound || on(values, "audio_on")).then_some((hertz, bits, channels)),
+            sound: (is_sound || (on(values, "audio_on") && !format.is_image()))
+                .then_some((hertz, bits, channels)),
             captions: match text(values, "captions") {
                 _ if !on(values, "captions_on") => Captions::None,
                 "none" => Captions::None,
@@ -209,6 +267,7 @@ impl Wish {
                 _ => Captions::Burn,
             },
             fit: Fit::of(values),
+            extras: Extras::default(),
         }
     }
 
@@ -258,6 +317,16 @@ fn rate_of(fps: f64) -> FrameRate {
 
 /// How many millions of bits a second a picture so large gets.
 fn usual_rate(preset: &str, size: [u32; 2], rate: FrameRate) -> f64 {
+    // (What YouTube asks for, from 48 pictures a second on more.)
+    if preset.starts_with("youtube") {
+        let fast = rate.as_f64() >= 47.0;
+        return match size[0].min(size[1]) {
+            0..=720 => [5.0, 7.5],
+            721..=1080 => [8.0, 12.0],
+            1081..=1440 => [16.0, 24.0],
+            _ => [45.0, 68.0],
+        }[usize::from(fast)];
+    }
     let pixels = f64::from(size[0]) * f64::from(size[1]) * rate.as_f64();
     let each = match preset {
         "match_medium" => 0.1,
@@ -288,8 +357,10 @@ fn free(folder: &Path, name: &str, ext: &str) -> PathBuf {
 
 /// The same where some are `taken` that are not there yet.
 fn free_of(folder: &Path, name: &str, ext: &str, taken: impl Fn(&Path) -> bool) -> PathBuf {
-    let more = (2..).map(|n| folder.join(format!("{name}_{n}.{ext}")));
-    let mut all = std::iter::once(folder.join(format!("{name}.{ext}"))).chain(more);
+    // (A folder has none.)
+    let dot = if ext.is_empty() { "" } else { "." };
+    let more = (2..).map(|n| folder.join(format!("{name}_{n}{dot}{ext}")));
+    let mut all = std::iter::once(folder.join(format!("{name}{dot}{ext}"))).chain(more);
     let free = all.find(|p| !p.exists() && !taken(p));
     free.expect("there is no end of them")
 }
@@ -389,16 +460,43 @@ struct Film {
 }
 
 impl Film {
+    /// A folder with a file for every picture. (One picture alone is a file that says so.)
+    fn is_folder(&self) -> bool {
+        let ext = self.file.extension();
+        let own = |e: &std::ffi::OsStr| e.eq_ignore_ascii_case(self.wish.format.extension());
+        self.wish.format.is_image() && !ext.is_some_and(own)
+    }
+
     /// Under another name first: what has the file's name is whole.
     fn run(self, stage: &mut Stage, stop: &Arc<AtomicBool>, done: &AtomicUsize) -> End {
         let ext = self.wish.format.extension();
-        let name = self.file.file_stem().unwrap_or_default().to_string_lossy();
-        let part = self.file.with_file_name(format!(".{name}.part.{ext}"));
+        let folder = self.is_folder();
+        let name = match folder {
+            true => self.file.file_name(),
+            false => self.file.file_stem(),
+        };
+        let name = name.unwrap_or_default().to_string_lossy().into_owned();
+        let part = match folder {
+            true => format!(".{name}.part"),
+            false => format!(".{name}.part.{ext}"),
+        };
+        let part = self.file.with_file_name(part);
         let file = self.file.clone();
-        let written = self.write(stage, &part, stop, done);
+        let into = match folder {
+            // (A `#` stands for a figure of the number.)
+            true => part.join(format!("{}_####.{ext}", name.replace('#', ""))),
+            false => part.clone(),
+        };
+        if folder && let Err(why) = std::fs::create_dir_all(&part) {
+            return End::Failed(format!("{}: {why}", part.display()));
+        }
+        let written = self.write(stage, &into, stop, done);
         let whole = matches!(&written, Ok((report, _)) if !report.stopped);
         if !whole || stop.load(Ordering::Acquire) {
-            _ = std::fs::remove_file(&part);
+            _ = match folder {
+                true => std::fs::remove_dir_all(&part),
+                false => std::fs::remove_file(&part),
+            };
             return match written {
                 Err(why) if !stop.load(Ordering::Acquire) => End::Failed(why),
                 _ => End::Stopped,
@@ -412,7 +510,6 @@ impl Film {
         };
         let mut missing = left_out(&report);
         let folder = file.parent().unwrap_or(Path::new("."));
-        let name = file.file_stem().unwrap_or_default().to_string_lossy();
         for (track, text) in said {
             let beside = free(folder, &format!("{name}{track}"), "srt");
             if let Err(why) = std::fs::write(&beside, text) {
@@ -436,6 +533,7 @@ impl Film {
         if self.wish.captions != Captions::Burn && self.of.says {
             bae_edit::captions::hide(stage).map_err(|e| e.to_string())?;
         }
+        self.wish.extras.put(stage, &self.of, &self.file)?;
         let config = RendererConfig {
             batch: true,
             ..RendererConfig::default()
@@ -454,7 +552,19 @@ impl Film {
             ..RenderRequest::full()
         };
         let times = self.wish.times(&self.of);
-        let settings = self.wish.settings(&self.of, part);
+        let mut settings = self.wish.settings(&self.of, part);
+        if let Some(target) = self.wish.extras.level.filter(|_| self.wish.sound.is_some()) {
+            // (All of it is listened to first.)
+            let (rate, channels) = (settings.audio.rate, settings.audio.channels);
+            let range = [self.of.range.start, self.of.range.end];
+            let [from, to] = range.map(|t| bae_media::audio::time_to_sample(t, rate));
+            let file = |asset: &bae_model::PrimView<'_>| evaluator.footage_file(asset);
+            let mut mix = bae_media::mix::AudioMix::with_files(stage, &self.of.path, &file);
+            let goes_on = |_| !stop.load(Ordering::Acquire);
+            let how = (rate, channels == 1);
+            let level = Level::of(&mut mix, (from, to), how, target, goes_on);
+            settings.level = level.map_err(|e| e.to_string())?.map(Arc::new);
+        }
         let job = ExportJob {
             stage,
             comp: &self.of.path,
@@ -744,6 +854,7 @@ pub(crate) struct Page {
     /// The part of the sequence that was marked here.
     marked: Marked,
     preview: Preview,
+    picked: Picked,
 }
 
 impl Page {
@@ -772,6 +883,7 @@ impl Page {
             sure: None,
             marked: Marked::default(),
             preview: Preview::default(),
+            picked: Picked::default(),
         }
     }
 
@@ -779,9 +891,25 @@ impl Page {
         Of::new(&self.exports.session.lock(), &self.values, self.marked)
     }
 
+    fn wish(&self, of: &Of) -> Wish {
+        Wish {
+            extras: Extras::of(&self.values, &self.picked),
+            ..Wish::of(&self.values, of)
+        }
+    }
+
     fn format(&self) -> ExportFormat {
-        let own = FORMATS.iter().find(|f| f.0 == text(&self.values, "format"));
-        own.map_or(ExportFormat::H264, |f| f.2)
+        format_of(&self.values)
+    }
+
+    /// What the file is called behind its name. Empty: it is a folder with many.
+    fn ext(&self) -> &'static str {
+        let format = self.format();
+        if format.is_image() {
+            ""
+        } else {
+            format.extension()
+        }
     }
 
     fn name(&self, of: Option<&Of>) -> String {
@@ -806,7 +934,18 @@ impl Page {
 
     fn choose_place(&mut self, cx: &PanelContext<'_>) {
         let of = self.of();
-        let ext = self.format().extension();
+        let ext = self.ext();
+        if ext.is_empty() {
+            // (The folder with the pictures gets the name of the page.)
+            let request = OpenRequest {
+                title: tr("Export").to_owned(),
+                folders: true,
+                ..OpenRequest::default()
+            };
+            let chosen = SharedFilePicker::open(cx.resources, &request);
+            self.folder = chosen.into_iter().next().or(self.folder.take());
+            return;
+        }
         let request = SaveRequest {
             title: tr("Export").to_owned(),
             filters: vec![(ext.to_uppercase(), vec![ext.to_owned()])],
@@ -838,13 +977,14 @@ impl Page {
         let Some(of) = self.of() else {
             return cx.notice("No sequence is open.");
         };
-        let wish = Wish::of(&self.values, &of);
+        let wish = self.wish(&of);
         if wish.times(&of).is_empty() {
             return cx.notice("There is nothing in the sequence to export.");
         }
         let (folder, name) = (self.folder(cx.resources), self.name(Some(&of)));
-        let ext = wish.format.extension();
-        let wanted = folder.join(format!("{name}.{ext}"));
+        let ext = self.ext();
+        let dot = if ext.is_empty() { "" } else { "." };
+        let wanted = folder.join(format!("{name}{dot}{ext}"));
         let file = match self.sure.take() == Some(wanted.clone()) {
             true => wanted,
             false => free_of(&folder, &name, ext, |file| self.exports.queue.has(file)),
@@ -852,7 +992,7 @@ impl Page {
         if is_used(cx.stage, &file) {
             return cx.notice("This file is used in the project. Choose another name.");
         }
-        let import = on(&self.values, "import");
+        let import = on(&self.values, "import") && !ext.is_empty();
         let called = file.file_name().unwrap_or_default().to_string_lossy();
         let called = format!("{} → {called}", of.name);
         let film = self.exports.film(cx, (of, wish, import), file.clone());
@@ -869,7 +1009,9 @@ impl Page {
         let of = self.of();
         let own = || self.values.get(id).cloned().map(Is::Now);
         let of_picture = self.format() != ExportFormat::Wav;
-        let coded = matches!(self.format(), ExportFormat::H264 | ExportFormat::Hevc);
+        let coded = is_coded(self.format());
+        let images = self.format().is_image();
+        let own_size = of.as_ref().and_then(|of| sized(&self.values, of.size));
         let when = |is: bool| match is {
             true => own(),
             false => Some(Is::Idle(self.values.get(id).cloned())),
@@ -903,6 +1045,13 @@ impl Page {
                 let s = session.timeline().map(|t| &t.sequence);
                 says(s.map_or("source", |s| range_of(&self.values, s)).to_owned())
             }
+            "video_codec" => match CODECS.iter().find(|c| c.2 == self.format()) {
+                Some((name, ..)) => says((*name).to_owned()),
+                None => own(),
+            },
+            "match_size" if own_size.is_some() => Some(Is::Now(Value::On(false))),
+            "width" if own_size.is_some() => own_size.map(|s| Is::Now(Value::Number(s[0].into()))),
+            "height" if own_size.is_some() => own_size.map(|s| Is::Now(Value::Number(s[1].into()))),
             "match_size" | "match_rate" | "width" | "height" | "rate" => when(of_picture),
             "bitrate" => {
                 let wish = of.as_ref().map(|of| Wish::of(&self.values, of));
@@ -913,9 +1062,9 @@ impl Page {
             }
             "captions_on" | "captions" => when(of_picture && of.as_ref().is_some_and(|of| of.says)),
             "caption_format" => own(),
-            "audio_on" => when(of_picture),
+            "audio_on" => when(of_picture && !images),
             "sample_rate" | "channels" => own(),
-            "sample_size" => when(!coded),
+            "sample_size" => when(!coded && !images),
             "source_name" => says(of.map_or_else(String::new, |of| of.name)),
             "source_picture" => says(of.map_or_else(
                 || tr("No sequence").to_owned(),
@@ -932,6 +1081,14 @@ impl Page {
             "output_picture" => {
                 says(of.map_or_else(String::new, |of| about(&of, &Wish::of(&self.values, &of))))
             }
+            "effects_on" => own(),
+            "lut" | "image_overlay" | "name_overlay" | "timecode_overlay" => when(of_picture),
+            "loudness" => when(!of_picture || (!images && on(&self.values, "audio_on"))),
+            "look_file" | "image_file" => Some(Is::Now(Value::On(false))),
+            "look_name" => says(called(self.picked.look.as_ref().map(|(name, _)| name))),
+            "image_name" => says(called(self.picked.image.as_ref().map(|(name, _)| name))),
+            _ if extras::OWN.contains(&id) => own(),
+            "import" if images => when(false),
             "import" => own().or(Some(Is::Now(Value::On(false)))),
             "scale" => when(of_picture),
             "play" => Some(match of {
@@ -958,6 +1115,11 @@ impl Page {
     }
 }
 
+/// What a file is called that was chosen.
+fn called(name: Option<&String>) -> String {
+    name.map_or_else(|| tr("None").to_owned(), Clone::clone)
+}
+
 impl Side for Page {
     fn is(&self, cx: &PanelContext<'_>, control: &Part) -> Is {
         self.now(cx, control.id).unwrap_or(Is::NotDone)
@@ -971,6 +1133,18 @@ impl Side for Page {
         // (Numbers of one's own begin with what they were.)
         if let Some(of) = self.of() {
             let wish = Wish::of(&self.values, &of);
+            // (And a size of one's own with that of the preset.)
+            let sized = sized(&self.values, of.size).is_some();
+            let of_size = ["match_size", "width", "height"].contains(&control.id);
+            if sized && of_size {
+                self.values.insert("match_size", Value::On(false));
+                self.values.insert("preset", Value::Text("custom".into()));
+                let rate = wish.bit_rate.unwrap_or(10_000_000) as f64 / 1e6;
+                self.values.insert("bitrate", Value::Number(rate));
+                for (id, n) in ["width", "height"].into_iter().zip(wish.size) {
+                    self.values.insert(id, Value::Number(n.into()));
+                }
+            }
             let mut own = |id, n| _ = self.values.insert(id, Value::Number(n));
             match (control.id, &value) {
                 ("match_size", Value::On(false)) => {
@@ -996,6 +1170,11 @@ impl Side for Page {
     fn press(&mut self, cx: &mut PanelContext<'_>, control: &Part) {
         match control.id {
             "location" => self.choose_place(cx),
+            "look_file" => self.picked.choose_look(cx),
+            "image_file" => {
+                let habits = self.exports.session.lock().habits;
+                self.picked.choose_image(cx, habits);
+            }
             "export" => self.export(cx, false),
             "queue" => self.export(cx, true),
             "play" => cx.invoke_with(actions::PLAY, serde_json::Value::Null),
@@ -1025,10 +1204,12 @@ impl Side for Page {
         }
         let of = self.of();
         let film = of.map(|of| {
-            let wish = Wish::of(&self.values, &of);
-            (of, wish)
+            let file = PathBuf::from(self.name(Some(&of)));
+            let wish = self.wish(&of);
+            (of, wish, file)
         });
-        let film = film.as_ref().map(|(of, wish)| (of, wish));
+        let film = film.as_ref();
+        let film = film.map(|(of, wish, file)| (of, wish, file.as_path()));
         let from = (&self.exports.session, &self.exports.kit);
         self.preview.ui(ui, cx, from, film);
         true
@@ -1041,14 +1222,23 @@ impl Side for Page {
         match control.id {
             "format" => {
                 let there = FORMATS.iter().filter(|f| is_there(f.2));
+                let all = there.map(|f| pair((f.0, f.1)));
+                Some(all.chain([pair((QUICKTIME, "QuickTime"))]).collect())
+            }
+            "video_codec" => {
+                let there = CODECS.iter().filter(|f| is_there(f.2));
                 Some(there.map(|f| pair((f.0, f.1))).collect())
             }
-            "preset" => some(&[
-                ("match_high", "Match Source - Adaptive High Bitrate"),
-                ("match_medium", "Match Source - Adaptive Medium Bitrate"),
-                ("match_low", "Match Source - Adaptive Low Bitrate"),
-                ("custom", "Custom"),
-            ]),
+            "preset" => {
+                let own = SIZED.iter().map(|p| (p.0, p.1));
+                let all = [
+                    ("match_high", "Match Source - Adaptive High Bitrate"),
+                    ("match_medium", "Match Source - Adaptive Medium Bitrate"),
+                    ("match_low", "Match Source - Adaptive Low Bitrate"),
+                ];
+                let all = all.into_iter().chain(own);
+                Some(all.chain([("custom", "Custom")]).map(pair).collect())
+            }
             "sample_rate" => some(&[("44100", "44100 Hz"), ("48000", "48000 Hz")]),
             "channels" => some(&[("stereo", "Stereo"), ("mono", "Mono")]),
             "caption_format" => some(&[("srt", "SubRip Subtitle Format (.srt)")]),
@@ -1088,6 +1278,11 @@ const NAMES: &[(&str, &str)] = &[
         "Match Source - Adaptive Low Bitrate",
         "匹配源 - 自适应低比特率",
     ),
+    ("High Quality 2160p 4K", "高品质 2160p 4K"),
+    ("High Quality 1080p HD", "高品质 1080p HD"),
+    ("High Quality 720p HD", "高品质 720p HD"),
+    ("High Quality 480p SD", "高品质 480p SD"),
+    ("Animation", "动画"),
     ("Custom", "自定义"),
     ("Waveform Audio", "波形音频"),
     ("Stereo", "立体声"),
@@ -1100,6 +1295,7 @@ const NAMES: &[(&str, &str)] = &[
 
 pub(crate) const ZH: &[(&str, &str)] = &[
     ("Exporting", "正在导出"),
+    ("Image Overlay", "图像叠加"),
     ("Picture {done} of {all}", "第 {done} 帧，共 {all} 帧"),
     ("about {left} left", "大约还要 {left}"),
     ("Stopping...", "正在停止……"),
@@ -1297,6 +1493,53 @@ mod tests {
         );
     }
 
+    /// A preset with a size keeps the shape, upright too, and has a rate of its own.
+    #[test]
+    fn presets_with_a_size() {
+        let mut values = page();
+        let wish = |values: &Values, size: [u32; 2], rate: FrameRate| {
+            let of = Of {
+                size,
+                rate,
+                ..of(2.0)
+            };
+            let wish = Wish::of(values, &of);
+            (wish.size, wish.bit_rate)
+        };
+        let wide = [3840, 2160];
+        values.insert("preset", Value::Text("hq_1080".into()));
+        let own = wish(&values, wide, FrameRate::FPS_25);
+        assert_eq!(own, ([1920, 1080], Some(10_370_000)));
+        assert_eq!(
+            wish(&values, [2160, 3840], FrameRate::FPS_25).0,
+            [1080, 1920]
+        );
+        assert_eq!(
+            wish(&values, [1998, 1080], FrameRate::FPS_25).0,
+            [1998, 1080]
+        );
+        values.insert("preset", Value::Text("youtube_2160".into()));
+        let own = wish(&values, [1920, 1080], rate_of(25.0));
+        assert_eq!(own, (wide, Some(45_000_000)));
+        assert_eq!(wish(&values, wide, rate_of(59.94)).1, Some(68_000_000));
+        // (Where no bits are counted there are no such presets.)
+        values.insert("format", Value::Text("png".into()));
+        assert_eq!(wish(&values, wide, rate_of(25.0)), (wide, None));
+    }
+
+    #[test]
+    fn what_quicktime_is() {
+        let mut values = page();
+        assert_eq!(format_of(&values), ExportFormat::H264);
+        values.insert("format", Value::Text(QUICKTIME.into()));
+        // The first this computer has, until one is chosen.
+        let first = format_of(&values);
+        assert!(is_there(first) && first.is_quicktime(), "{first:?}");
+        values.insert("video_codec", Value::Text("animation".into()));
+        assert_eq!(format_of(&values), ExportFormat::QuickTimeAnimation);
+        assert!(is_there(ExportFormat::QuickTimeAnimation) && is_there(ExportFormat::Png));
+    }
+
     /// Nothing that is there is written over unasked, and no name a computer cannot have.
     #[test]
     fn what_is_there_stays() {
@@ -1309,6 +1552,8 @@ mod tests {
             std::fs::write(folder.join(name), "film").unwrap();
         }
         assert_eq!(free(&folder, "cut", "mp4"), folder.join("cut_3.mp4"));
+        std::fs::create_dir_all(folder.join("cut")).unwrap();
+        assert_eq!(free(&folder, "cut", ""), folder.join("cut_2"));
         std::fs::remove_dir_all(&folder).unwrap();
     }
 
@@ -1328,6 +1573,108 @@ mod tests {
             out.extend(((wave * 8000.0) as i16).to_le_bytes());
         }
         out
+    }
+
+    /// Pictures in a folder, with the time and a name over them; white and black are there then.
+    #[test]
+    fn pictures_come_out_one_by_one() {
+        use serde_json::json;
+        let Some(gpu) = bae_gpu::testing::shared_context() else {
+            return;
+        };
+        let folder = std::env::temp_dir().join(format!("bae-pictures-{}", std::process::id()));
+        std::fs::create_dir_all(&folder).unwrap();
+        let mut stage = Stage::new();
+        let mut commands = bae_model::CommandRegistry::with_builtins();
+        bae_edit::register_commands(&mut commands).unwrap();
+        bae_motion::register_commands(&mut commands);
+        let author = bae_model::AuthorId::new("user:test").unwrap();
+        let mut run = |id: &str, params: serde_json::Value| {
+            let done = commands.execute(&mut stage, &author, id, params);
+            done.unwrap_or_else(|e| panic!("{id}: {e}")).output
+        };
+        let rate = json!({"num": 25, "den": 1});
+        let made = run(
+            "sequence.create",
+            json!({"name": "Cut", "width": 640, "height": 360, "frame_rate": rate}),
+        );
+        let red = json!({
+            "kind": "solid", "name": "red", "width": 640, "height": 360,
+            "color": [1.0, 0.0, 0.0, 1.0],
+        });
+        let red = run("item.new", red);
+        run(
+            "clip.place",
+            json!({
+                "source": red["item"], "at": 0, "source_in": 0,
+                "source_out": Time::ONE_SECOND, "video": made["video_tracks"][0],
+            }),
+        );
+        let path = PrimPath::new(made["sequence"].as_str().unwrap()).unwrap();
+        let mut app = bae_app::AppBuilder::new();
+        app.add_module(bae_effects::EffectsModule);
+        let kit = Kit {
+            sources: app.registry(),
+            effects: app.registry(),
+        };
+        let of = Of {
+            path,
+            name: "Cut".into(),
+            size: [640, 360],
+            rate: FrameRate::FPS_25,
+            range: TimeRange::new(Time::ZERO, Time::from_seconds(0.12)),
+            says: false,
+        };
+        let mut values = page();
+        for (id, value) in [
+            ("format", Value::Text("png".into())),
+            ("timecode_overlay", Value::On(true)),
+            ("time_at", Value::Text("1".into())),
+            ("time_size", Value::Number(10.0)),
+        ] {
+            values.insert(id, value);
+        }
+        let film = Film {
+            gpu,
+            kit,
+            project: None,
+            wish: Wish {
+                extras: Extras::of(&values, &Picked::default()),
+                ..Wish::of(&values, &of)
+            },
+            of,
+            file: folder.join("cut"),
+        };
+        let (stop, done) = (Arc::new(AtomicBool::new(false)), AtomicUsize::new(0));
+        let made = film.run(&mut stage, &stop, &done);
+        assert_eq!(made, End::Made(Vec::new()));
+        let all = std::fs::read_dir(folder.join("cut")).unwrap();
+        let mut all: Vec<_> = all.map(|f| f.unwrap().path()).collect();
+        all.sort();
+        assert_eq!(all.len(), 3, "{all:?}");
+        assert!(all[0].ends_with("cut_0000.png"), "{all:?}");
+        // (For who wants to look at it.)
+        if let Some(to) = std::env::var_os("BAE_PICTURE") {
+            std::fs::copy(&all[1], to).unwrap();
+        }
+        let options = bae_media::OpenOptions::default();
+        let mut picture = bae_import::formats().open(&all[1], &options).unwrap();
+        let picture = picture
+            .decode_cpu(&bae_media::FrameRequest::new(0))
+            .unwrap();
+        assert_eq!((picture.width, picture.height), (640, 360));
+        let part = |wanted: fn([f32; 4]) -> bool| {
+            let all = (0..60).flat_map(|y| (0..320).map(move |x| (x, y)));
+            let all = all.filter(|(x, y)| wanted(picture.pixel_f32(*x, *y)));
+            all.count()
+        };
+        let white = part(|[r, g, b, _]| r > 0.9 && g > 0.9 && b > 0.9);
+        let black = part(|[r, g, b, _]| r < 0.1 && g < 0.1 && b < 0.1);
+        assert!(white > 200 && black > 2000, "{white} white, {black} black");
+        // Beside it all is as it was.
+        let [r, g, b, _] = picture.pixel_f32(600, 300);
+        assert!(r > 0.9 && g < 0.1 && b < 0.1, "{r} {g} {b}");
+        std::fs::remove_dir_all(&folder).unwrap();
     }
 
     /// Red for a second with a tone under it: an mp4 as long and as large as the sequence, with

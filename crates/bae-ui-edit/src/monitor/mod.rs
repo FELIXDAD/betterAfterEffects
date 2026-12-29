@@ -494,6 +494,7 @@ impl MonitorPanel {
         let project = cx.resources.get::<bae_ui::files::ProjectFile>();
         let wanted = Wanted {
             stage: cx.stage,
+            copy: 0,
             project: project.and_then(|p| p.get()),
             path: &s.path,
             step: session.show.step(session.plays().is_some()),

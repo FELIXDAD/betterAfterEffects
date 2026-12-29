@@ -38,6 +38,7 @@ pub(crate) struct Kit {
 struct Scene {
     snapshot: StageSnapshot,
     revision: u64,
+    copy: u64,
     project: Option<PathBuf>,
     path: PrimPath,
     /// Every how many pixels.
@@ -51,6 +52,9 @@ struct Scene {
 /// What a monitor asks for.
 pub(crate) struct Wanted<'a> {
     pub stage: &'a Stage,
+    /// Which one that is: 0 for the project itself, another number for every copy with something
+    /// more in it.
+    pub copy: u64,
     pub project: Option<PathBuf>,
     pub path: &'a PrimPath,
     pub step: u32,
@@ -134,6 +138,7 @@ impl Screen {
         let mut state = self.shared.lock();
         let known = state.scene.as_ref().is_some_and(|s| {
             s.revision == w.stage.revision()
+                && s.copy == w.copy
                 && s.path == *w.path
                 && s.step == w.step
                 && s.channel == w.channel
@@ -144,6 +149,7 @@ impl Screen {
             state.scene = Some(Arc::new(Scene {
                 snapshot: StageSnapshot::take(w.stage),
                 revision: w.stage.revision(),
+                copy: w.copy,
                 project: w.project.clone(),
                 path: w.path.clone(),
                 step: w.step,
@@ -365,7 +371,8 @@ impl Painter {
             let files = AssetFiles::open(scene.project.as_deref());
             self.anim.set_assets(files);
         }
-        let old = self.stage.take();
+        // (Of another copy nobody knows what is different.)
+        let old = self.stage.take().filter(|(s, _)| s.copy == scene.copy);
         let updated = old.and_then(|(old, mut stage)| {
             let events = scene.snapshot.update(&old.snapshot, &mut stage).ok()??;
             Some((stage, events))
@@ -517,6 +524,7 @@ mod tests {
         let ask = |screen: &mut Screen, stage: &Stage, at: f64, speed: f64| {
             let wanted = Wanted {
                 stage,
+                copy: 0,
                 project: None,
                 path: &path,
                 step: 1,

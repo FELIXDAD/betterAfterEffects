@@ -82,53 +82,97 @@ pub fn integrated(
     let info = source.info();
     let (rate, channels) = (f64::from(info.sample_rate.max(1)), info.channels.max(1));
     let channels = usize::from(channels);
-    // (Left, right, middle, the one for the low: that does not count; those behind count more.)
-    let weight = |c: usize| match (channels, c) {
-        (6.., 3) => 0.0,
-        (6.., 4..) | (4 | 5, 3..) => 1.41,
-        _ => 1.0,
-    };
-    let weights: Vec<f64> = (0..channels).map(weight).collect();
-    let tenth = (rate / 10.0).round().max(1.0) as usize;
-    // The power of every tenth of a second; four of them are one block, three of those the next.
-    let mut tenths: Vec<f64> = Vec::new();
-    let mut blocks: Vec<f64> = Vec::new();
+    let mut all = Vec::new();
     for &(from, to) in parts {
-        let mut filters = vec![(Filter::head(rate), Filter::low(rate)); channels];
-        tenths.clear();
-        let (mut sum, mut count, mut at) = (0.0, 0, from);
+        let mut meter = Meter::new(rate, channels);
+        let mut at = from;
         while at < to {
             let read = source.read(at, BLOCK.min(to - at))?;
-            let frames = read.samples.chunks_exact(channels);
-            let got = frames.len() as u64;
+            let got = (read.samples.len() / channels) as u64;
             if got == 0 {
                 break;
             }
-            for frame in frames {
-                for ((x, (head, low)), weight) in frame.iter().zip(&mut filters).zip(&weights) {
-                    let y = low.next(head.next(f64::from(*x)));
-                    sum += weight * y * y;
-                }
-                count += 1;
-                if count == tenth {
-                    tenths.push(sum / tenth as f64);
-                    (sum, count) = (0.0, 0);
-                }
-            }
+            meter.push(&read.samples);
             at += got;
         }
-        blocks.extend(tenths.windows(4).map(|w| w.iter().sum::<f64>() / 4.0));
+        all.push(meter.tenths(|_| 1.0));
     }
+    let all: Vec<&[f64]> = all.iter().map(Vec::as_slice).collect();
+    Ok(of_tenths(&all))
+}
+
+/// Listens to one sound from its beginning on.
+pub(crate) struct Meter {
+    filters: Vec<(Filter, Filter)>,
+    weights: Vec<f64>,
+    rate: usize,
+    count: usize,
+    /// The power of all samples of every millisecond.
+    powers: Vec<f64>,
+}
+
+impl Meter {
+    pub fn new(rate: f64, channels: usize) -> Self {
+        // (Left, right, middle, the one for the low: that does not count; those behind count
+        // more.)
+        let weight = |c: usize| match (channels, c) {
+            (6.., 3) => 0.0,
+            (6.., 4..) | (4 | 5, 3..) => 1.41,
+            _ => 1.0,
+        };
+        Meter {
+            filters: vec![(Filter::head(rate), Filter::low(rate)); channels],
+            weights: (0..channels).map(weight).collect(),
+            rate: rate.round().max(1.0) as usize,
+            count: 0,
+            powers: Vec::new(),
+        }
+    }
+
+    pub fn push(&mut self, samples: &[f32]) {
+        for frame in samples.chunks_exact(self.filters.len()) {
+            let mut sum = 0.0;
+            let all = frame.iter().zip(&mut self.filters).zip(&self.weights);
+            for ((x, (head, low)), weight) in all {
+                let y = low.next(head.next(f64::from(*x)));
+                sum += weight * y * y;
+            }
+            let at = self.count * 1000 / self.rate;
+            if self.powers.len() <= at {
+                self.powers.push(0.0);
+            }
+            self.powers[at] += sum;
+            self.count += 1;
+        }
+    }
+
+    /// The power of every tenth of a second, with `left` of what is heard in a millisecond.
+    pub fn tenths(&self, left: impl Fn(usize) -> f64) -> Vec<f64> {
+        let tenth = self.rate as f64 / 10.0;
+        let whole = (self.count as f64 / tenth) as usize;
+        let all = self.powers.chunks_exact(100).take(whole).enumerate();
+        let one = |(n, own): (usize, &[f64])| {
+            let own = own.iter().enumerate();
+            own.map(|(i, power)| power * left(n * 100 + i).powi(2))
+                .sum::<f64>()
+                / tenth
+        };
+        all.map(one).collect()
+    }
+}
+
+/// The loudness of parts of which the power of every tenth of a second is known.
+pub(crate) fn of_tenths(parts: &[&[f64]]) -> Option<f64> {
+    // (Four of them are one block, three of those the next.)
+    let blocks = parts.iter().flat_map(|tenths| tenths.windows(4));
+    let blocks: Vec<f64> = blocks.map(|w| w.iter().sum::<f64>() / 4.0).collect();
     let mean = |least: f64| {
         let own = blocks.iter().filter(|p| level(**p) > least);
         let (sum, count) = own.fold((0.0, 0_usize), |(s, n), p| (s + p, n + 1));
         (count > 0).then(|| sum / count as f64)
     };
-    let Some(first) = mean(SILENT) else {
-        return Ok(None);
-    };
-    let least = (level(first) + PAUSE).max(SILENT);
-    Ok(mean(least).map(level))
+    let least = (level(mean(SILENT)?) + PAUSE).max(SILENT);
+    mean(least).map(level)
 }
 
 #[cfg(test)]
