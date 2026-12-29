@@ -596,13 +596,6 @@ impl Side<'_> {
     }
 }
 
-/// How large the picture of a clip's source is.
-fn source_size(stage: &Stage, clip: &Clip) -> Option<[u32; 2]> {
-    let view = stage.prim(clip.source.as_ref()?)?;
-    let side = |attr| view.value(attr).and_then(Value::as_f64).map(|n| n as u32);
-    Some([side("width")?, side("height")?])
-}
-
 /// What the panel shows of these clips.
 fn parts(
     stage: &Stage,
@@ -616,7 +609,9 @@ fn parts(
         let clip = clip.as_ref()?;
         let view = stage.prim(&clip.path)?;
         let uniform = view.value(UNIFORM).and_then(Value::as_bool);
-        let own = source_size(stage, clip).unwrap_or(size);
+        let source = clip.source.as_ref();
+        let own = source.and_then(|s| bae_edit::query::size(stage, s));
+        let own = own.map_or(size, |(size, _)| size);
         let defs = match sound {
             0 => of_picture(session, [half(size), half(own)], uniform.unwrap_or(true)),
             _ => of_sound(),

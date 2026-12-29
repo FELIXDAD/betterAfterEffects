@@ -992,3 +992,174 @@ fn a_frame_is_held() {
     }
     assert_eq!(held(&b, A), [None; 4]);
 }
+
+/// As large as the frame, by itself or with its scale: all of the picture, or nothing left of
+/// the frame. (Which of a clip's values Premiere changes was not measured.)
+#[test]
+fn a_picture_is_made_as_large_as_the_frame() {
+    let mut b = four();
+    for (side, n) in [("width", 960), ("height", 400)] {
+        let value = json!({"type": "int", "value": n});
+        b.run(
+            "attr.set",
+            json!({"path": "/film", "attr": side, "value": value}),
+        );
+    }
+    b.click(at("V1", 2.5));
+    let now = |b: &Bench| {
+        let path = b.timeline().tracks[0].clips()[1].path.clone();
+        let view = b.stage.prim(&path).unwrap();
+        let fit = view.value("fit").and_then(|v| Some(v.as_str()?.to_owned()));
+        let scale = view.value("transform:scale").cloned();
+        (fit.unwrap_or_default(), scale)
+    };
+    let large = |n: f64| bae_model::Value::Vec2([n, n]);
+    let how = |b: &mut Bench, how: &str| b.action("edit.fit_frame", json!({"how": how}));
+    // 1920 × 1080.
+    how(&mut b, "fit");
+    assert_eq!(now(&b), (String::new(), Some(large(200.0))));
+    how(&mut b, "scale");
+    assert_eq!(now(&b).0, "scale_to_frame");
+    how(&mut b, "scale");
+    assert_eq!(now(&b).0, "none");
+    how(&mut b, "scale");
+    how(&mut b, "fill");
+    assert_eq!(now(&b), ("none".to_owned(), Some(large(270.0))));
+}
+
+/// The clip that is selected shows what is in the source monitor or selected in the project, in
+/// its place; and what is selected, or lies between the in and the out point, is copied into a
+/// sequence of its own.
+#[test]
+fn clips_are_replaced_and_copied() {
+    let mut b = four();
+    b.run(
+        "prim.create",
+        json!({"path": "/other", "prim_type": "Asset"}),
+    );
+    let other: PrimPath = "/other".parse().unwrap();
+    let source = SharedEdit::both().1;
+    source.lock().show(&other);
+    source.lock().sync(&b.stage);
+    source.lock().mark((Some(s(1.0)), None));
+    b.session.lock().source = Some(source.clone());
+    b.click(at("V1", 2.5));
+    let now = |b: &Bench| {
+        let t = b.timeline();
+        let clip = &t.tracks[0].clips()[1];
+        assert_eq!(clip.source.as_ref(), Some(&other));
+        b.picture()[0].clone()
+    };
+    b.action("edit.replace", json!({"from": "source"}));
+    assert_eq!(now(&b), "V1 0-2@4 2-4@1 4-6@4 6-8@4");
+    b.undo();
+    source.lock().go_to(s(3.0));
+    b.look_at(2.4);
+    b.action("edit.replace", json!({"from": "source_frame"}));
+    assert_eq!(now(&b), "V1 0-2@4 2-4@2.6 4-6@4 6-8@4");
+    b.undo();
+    b.session.lock().items = vec![other.clone()];
+    b.action("edit.replace", json!({"from": "bin"}));
+    assert_eq!(now(&b), "V1 0-2@4 2-4@1 4-6@4 6-8@4");
+    b.undo();
+
+    let made = |b: &Bench, name: &str| {
+        let all = b.stage.prims_of(&bae_model::PrimType::SEQUENCE);
+        let own = all.iter().filter_map(|p| Timeline::read(&b.stage, p));
+        let own = own.into_iter().find(|t| t.sequence.name.ends_with(name));
+        let own = own.unwrap_or_else(|| panic!("{name}"));
+        let round = |t: Time| (t.as_seconds() * 100.0).round() / 100.0;
+        let ends = |c: &query::Clip| (round(c.place.start()), round(c.place.end()));
+        let ends: Vec<_> = own.clips().map(|(_, c)| ends(c)).collect();
+        ends
+    };
+    b.action("edit.subsequence", Value::Null);
+    assert_eq!(made(&b, "_Sub_01"), [(0.0, 2.0); 2]);
+    b.session.lock().selected.clear();
+    let path = b.timeline().sequence.path.clone();
+    b.run(
+        "sequence.mark",
+        json!({"sequence": path, "from": s(3.0), "to": s(5.0)}),
+    );
+    b.frame(Vec::new());
+    b.action("edit.subsequence", Value::Null);
+    let half = [(0.0, 1.0), (1.0, 2.0)];
+    assert_eq!(made(&b, "_Sub_02"), [half, half].concat());
+    assert_eq!(b.picture(), four().picture());
+}
+
+#[derive(Debug)]
+struct Dropped(std::path::PathBuf);
+
+impl egui::DroppedFile for Dropped {
+    fn path(&self) -> &std::path::Path {
+        &self.0
+    }
+
+    fn bytes(&self) -> Result<Vec<u8>, String> {
+        std::fs::read(&self.0).map_err(|e| e.to_string())
+    }
+}
+
+/// Two seconds of nothing at 8000 a second.
+fn quiet() -> Vec<u8> {
+    let long: u32 = 2 * 8000 * 2;
+    let mut out = b"RIFF".to_vec();
+    out.extend((36 + long).to_le_bytes());
+    out.extend(b"WAVEfmt ");
+    for n in [16_u32, 0x0001_0001, 8000, 16_000, 0x0010_0002] {
+        out.extend(n.to_le_bytes());
+    }
+    out.extend(b"data");
+    out.extend(long.to_le_bytes());
+    out.resize(out.len() + long as usize, 0);
+    out
+}
+
+/// A file from Finder let go over the tracks is in the project and in the sequence, there; one
+/// step back takes both away. Where no sequence is open it makes one.
+#[test]
+fn files_from_outside() {
+    let mut b = Bench::new();
+    b.film(0.0, 4.0);
+    b.plain();
+    let folder = std::env::temp_dir().join(format!("bae-dropped-{}", std::process::id()));
+    std::fs::create_dir_all(&folder).unwrap();
+    let file = folder.join("quiet.wav");
+    std::fs::write(&file, quiet()).unwrap();
+    let (send, come) = std::sync::mpsc::channel();
+    b.resources
+        .insert(bae_ui::Actions::new(move |inv| _ = send.send(inv)));
+    let drop = |b: &mut Bench, to: Pos2| {
+        b.dropped = vec![std::sync::Arc::new(Dropped(file.clone()))];
+        b.frame(vec![Event::PointerMoved(to)]);
+        b.dropped.clear();
+        let inv = come.recv_timeout(std::time::Duration::from_secs(20));
+        let inv = inv.unwrap();
+        assert_eq!(inv.id, "item.import", "{inv:?}");
+        b.run(&inv.id, inv.params);
+        b.frame(Vec::new());
+        b.frame(Vec::new());
+    };
+    let footage = |b: &Bench| b.stage.prims_of(&bae_model::PrimType::ASSET).len();
+    // (Over a picture track: its sound goes to the track with the same number.)
+    drop(&mut b, at("V1", 1.0));
+    let there = ["V1 0-4@4", "A1 0-1@4 1-3@0 3-4@7"];
+    assert_eq!(
+        (b.picture(), footage(&b)),
+        (there.map(String::from).to_vec(), 2)
+    );
+    b.undo();
+    let there = ["V1 0-4@4", "A1 0-4@4"];
+    assert_eq!(
+        (b.picture(), footage(&b)),
+        (there.map(String::from).to_vec(), 1)
+    );
+
+    let sequence = b.timeline().sequence.path;
+    b.run("prim.delete", json!({ "path": sequence }));
+    b.frame(Vec::new());
+    drop(&mut b, pos2(600.0, 200.0));
+    assert_eq!(b.picture(), ["A1 0-2@0"]);
+    std::fs::remove_dir_all(&folder).unwrap();
+}

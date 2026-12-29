@@ -5,6 +5,7 @@
 mod drag;
 mod drops;
 mod ends;
+mod files;
 mod heads;
 mod lines;
 mod paint;
@@ -65,6 +66,8 @@ pub(crate) struct TimelinePanel {
     apart: (Weak<Timeline>, HashMap<PrimPath, i64>),
     /// What comes from another panel, and the items it is.
     guests: Option<(Coming, Grip)>,
+    /// Files from outside that were let go here and are read now.
+    awaited: Option<files::Awaited>,
     /// A track whose name is written, that name, and whether it has not begun yet.
     naming: Option<(PrimPath, String, bool)>,
     marks: Option<markers::Dragged>,
@@ -122,6 +125,7 @@ impl TimelinePanel {
             pictures: Pictures::default(),
             apart: Default::default(),
             guests: None,
+            awaited: None,
             naming: None,
             marks: None,
             context: None,
@@ -241,6 +245,7 @@ impl Panel for TimelinePanel {
         let shared = self.session.clone();
         let mut session = shared.lock();
         session.tick(cx.stage, cx.resources, ui.ctx());
+        self.files_came(cx, &session);
         let whole = ui.available_rect_before_wrap();
         ui.painter().rect_filled(whole, 0.0, colors::PANEL);
         let Some(t) = session.timeline().cloned() else {
@@ -250,6 +255,7 @@ impl Panel for TimelinePanel {
                 ))
             });
             first(ui, cx, &session, whole);
+            self.files_first(ui, cx, &session, whole);
             return;
         };
         let left = whole.with_max_x(whole.left() + HEADS);
@@ -433,6 +439,7 @@ impl TimelinePanel {
         };
         markers::on_ruler(ui, cx, session, &own, &mut self.marks);
         self.effects_over(ui, cx, session, &t, (&scale, &rows));
+        self.files_over(ui, cx, session, &t, (&scale, &rows));
         self.heads(ui, cx, session, &t, (&rows, heads));
         middle(ui, session, &rows, tracks.union(heads));
         let up = ui.input(|i| i.pointer.any_released());
@@ -998,6 +1005,17 @@ impl TimelinePanel {
                     state.off = draft.close_gap(track, gap.start, true).is_err();
                 }
                 "edit.enable" => state.on = own.iter().all(|c| c.enabled),
+                actions::FIT_FRAME => {
+                    let is = |c: &&&Clip| {
+                        t.clip(&c.path)
+                            .is_some_and(|(i, _)| t.tracks[i].info.kind == TrackKind::Video)
+                    };
+                    let mut pictures = own.iter().filter(is).peekable();
+                    state.off = pictures.peek().is_none();
+                    state.on = word("how") == "scale"
+                        && !state.off
+                        && pictures.all(|c| actions::is_fitted(stage, c));
+                }
                 "edit.join" => {
                     let points = session.points.as_ref();
                     let mut draft = bae_edit::Draft::new(stage, t);

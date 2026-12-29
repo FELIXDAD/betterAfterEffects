@@ -134,7 +134,7 @@ pub(crate) fn tree(stage: &Stage, path: &PrimPath) -> PrimTree {
     }
 }
 
-fn place(tx: &mut Transaction<'_>, clip: &PrimPath, new: &Place, old: &Place) -> Done {
+pub(crate) fn place(tx: &mut Transaction<'_>, clip: &PrimPath, new: &Place, old: &Place) -> Done {
     let times = [
         ("anchor", new.anchor, old.anchor),
         ("anchor_source", new.anchor_source, old.anchor_source),
