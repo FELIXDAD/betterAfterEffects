@@ -992,3 +992,98 @@ fn a_frame_is_held() {
     }
     assert_eq!(held(&b, A), [None; 4]);
 }
+
+/// As large as the frame, by itself or with its scale: all of the picture, or nothing left of
+/// the frame. (Which of a clip's values Premiere changes was not measured.)
+#[test]
+fn a_picture_is_made_as_large_as_the_frame() {
+    let mut b = four();
+    for (side, n) in [("width", 960), ("height", 400)] {
+        let value = json!({"type": "int", "value": n});
+        b.run(
+            "attr.set",
+            json!({"path": "/film", "attr": side, "value": value}),
+        );
+    }
+    b.click(at("V1", 2.5));
+    let now = |b: &Bench| {
+        let path = b.timeline().tracks[0].clips()[1].path.clone();
+        let view = b.stage.prim(&path).unwrap();
+        let fit = view.value("fit").and_then(|v| Some(v.as_str()?.to_owned()));
+        let scale = view.value("transform:scale").cloned();
+        (fit.unwrap_or_default(), scale)
+    };
+    let large = |n: f64| bae_model::Value::Vec2([n, n]);
+    let how = |b: &mut Bench, how: &str| b.action("edit.fit_frame", json!({"how": how}));
+    // 1920 × 1080.
+    how(&mut b, "fit");
+    assert_eq!(now(&b), (String::new(), Some(large(200.0))));
+    how(&mut b, "scale");
+    assert_eq!(now(&b).0, "scale_to_frame");
+    how(&mut b, "scale");
+    assert_eq!(now(&b).0, "none");
+    how(&mut b, "scale");
+    how(&mut b, "fill");
+    assert_eq!(now(&b), ("none".to_owned(), Some(large(270.0))));
+}
+
+/// The clip that is selected shows what is in the source monitor or selected in the project, in
+/// its place; and what is selected, or lies between the in and the out point, is copied into a
+/// sequence of its own.
+#[test]
+fn clips_are_replaced_and_copied() {
+    let mut b = four();
+    b.run(
+        "prim.create",
+        json!({"path": "/other", "prim_type": "Asset"}),
+    );
+    let other: PrimPath = "/other".parse().unwrap();
+    let source = SharedEdit::both().1;
+    source.lock().show(&other);
+    source.lock().sync(&b.stage);
+    source.lock().mark((Some(s(1.0)), None));
+    b.session.lock().source = Some(source.clone());
+    b.click(at("V1", 2.5));
+    let now = |b: &Bench| {
+        let t = b.timeline();
+        let clip = &t.tracks[0].clips()[1];
+        assert_eq!(clip.source.as_ref(), Some(&other));
+        b.picture()[0].clone()
+    };
+    b.action("edit.replace", json!({"from": "source"}));
+    assert_eq!(now(&b), "V1 0-2@4 2-4@1 4-6@4 6-8@4");
+    b.undo();
+    source.lock().go_to(s(3.0));
+    b.look_at(2.4);
+    b.action("edit.replace", json!({"from": "source_frame"}));
+    assert_eq!(now(&b), "V1 0-2@4 2-4@2.6 4-6@4 6-8@4");
+    b.undo();
+    b.session.lock().items = vec![other.clone()];
+    b.action("edit.replace", json!({"from": "bin"}));
+    assert_eq!(now(&b), "V1 0-2@4 2-4@1 4-6@4 6-8@4");
+    b.undo();
+
+    let made = |b: &Bench, name: &str| {
+        let all = b.stage.prims_of(&bae_model::PrimType::SEQUENCE);
+        let own = all.iter().filter_map(|p| Timeline::read(&b.stage, p));
+        let own = own.into_iter().find(|t| t.sequence.name.ends_with(name));
+        let own = own.unwrap_or_else(|| panic!("{name}"));
+        let round = |t: Time| (t.as_seconds() * 100.0).round() / 100.0;
+        let ends = |c: &query::Clip| (round(c.place.start()), round(c.place.end()));
+        let ends: Vec<_> = own.clips().map(|(_, c)| ends(c)).collect();
+        ends
+    };
+    b.action("edit.subsequence", Value::Null);
+    assert_eq!(made(&b, "_Sub_01"), [(0.0, 2.0); 2]);
+    b.session.lock().selected.clear();
+    let path = b.timeline().sequence.path.clone();
+    b.run(
+        "sequence.mark",
+        json!({"sequence": path, "from": s(3.0), "to": s(5.0)}),
+    );
+    b.frame(Vec::new());
+    b.action("edit.subsequence", Value::Null);
+    let half = [(0.0, 1.0), (1.0, 2.0)];
+    assert_eq!(made(&b, "_Sub_02"), [half, half].concat());
+    assert_eq!(b.picture(), four().picture());
+}

@@ -255,6 +255,30 @@ pub fn sequence(stage: &Stage, path: &PrimPath) -> Option<SequenceInfo> {
     })
 }
 
+/// How large the picture of a source is, and how wide its pixels are. `None`: it has no size.
+pub fn size(stage: &Stage, source: &PrimPath) -> Option<([u32; 2], f64)> {
+    let view = stage.prim(source)?;
+    let [w, h] = ["width", "height"].map(|side| number(&view, side));
+    let aspect = number(&view, "pixel_aspect");
+    let there = w >= 1.0 && h >= 1.0;
+    there.then_some((
+        [w as u32, h as u32],
+        if aspect > 0.0 { aspect } else { 1.0 },
+    ))
+}
+
+/// By how much a picture is made larger so that all of it is in the sequence's frame, as large as
+/// that goes; `cover`: so that nothing of the frame is left.
+pub fn fits((size, aspect): ([u32; 2], f64), s: &SequenceInfo, cover: bool) -> f64 {
+    let [wide, high] = size.map(|n| f64::from(n.max(1)));
+    let across = f64::from(s.size[0]) * s.pixel_aspect / (wide * aspect);
+    let down = f64::from(s.size[1]) / high;
+    match cover {
+        true => across.max(down),
+        false => across.min(down),
+    }
+}
+
 /// What `path`, no sequence itself, is like as one: as large and as long as it is, at its own
 /// rate; a track for its picture and one for its sound, with a clip each that is itself.
 pub(crate) fn item(
