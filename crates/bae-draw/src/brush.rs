@@ -1,7 +1,10 @@
 //! What a stroke with a brush (`stroke:brush`) covers: an ellipse that goes along its path, or
 //! artwork that is bent along it. How Illustrator bends it is measured in what it wrote into files:
 //! a point of the artwork is as far along the path as it is in its box, and as far beside it as it
-//! is from the middle of that; at a corner it goes to where the lines beside the path meet.
+//! is from the middle of that; at a corner it goes to where the lines beside the path meet. Or it
+//! is laid along it in tiles (`brush/tiles.rs`).
+
+mod tiles;
 
 use bae_model::{PrimPath, PrimView, Stage, Value};
 use bae_vector::kurbo::{
@@ -10,6 +13,8 @@ use bae_vector::kurbo::{
 };
 use bae_vector::scene::DrawItem;
 use bae_vector::{Brush as Paint, FillRule, operators};
+
+pub use tiles::Tiles;
 
 /// How far a bent outline may be off, in points.
 const NEAR: f64 = 0.01;
@@ -39,6 +44,7 @@ pub enum Brush {
         angle: f64,
     },
     Art(Art),
+    Pattern(Tiles),
 }
 
 /// Artwork that goes along a path.
@@ -62,10 +68,26 @@ struct Piece {
     color: [f32; 4],
 }
 
+/// The colors of a brush that has artwork, and what the stroke's does with them.
+fn tint_of(view: &PrimView<'_>) -> (Tint, [f32; 3]) {
+    let tint = match view.value("tint").and_then(Value::as_str) {
+        Some("tints") => Tint::Tints,
+        Some("tints_shades") => Tint::TintsShades,
+        Some("hue_shift") => Tint::HueShift,
+        _ => Tint::None,
+    };
+    let key = match view.value("key_color") {
+        Some(Value::Color([r, g, b, _])) => [*r, *g, *b].map(|v| v as f32),
+        _ => [0.0; 3],
+    };
+    (tint, key)
+}
+
 impl Brush {
-    /// `items`: the artwork of an art brush, drawn in its own coordinates. `None`: nothing here
+    /// `items`: some of the artwork of a brush, drawn in its own coordinates. `None`: nothing here
     /// draws with one of this kind.
-    pub fn read(view: &PrimView<'_>, items: impl FnOnce() -> Vec<DrawItem>) -> Option<Self> {
+    pub fn read(view: &PrimView<'_>, items: impl Fn(&[PrimPath]) -> Vec<DrawItem>) -> Option<Self> {
+        let artwork = || crate::query::artwork(view.stage(), view.path());
         let number = |attr: &str, or: f64| view.value(attr).and_then(Value::as_f64).unwrap_or(or);
         let word = |attr: &str| view.value(attr).and_then(Value::as_str);
         let on = |attr: &str| view.value(attr) == Some(&Value::Bool(true));
@@ -93,17 +115,8 @@ impl Brush {
                     to = Affine::scale_non_uniform(1.0, -1.0) * to;
                 }
                 let mut pieces = Vec::new();
-                add(items(), to, 1.0, &mut pieces);
-                let tint = match word("tint") {
-                    Some("tints") => Tint::Tints,
-                    Some("tints_shades") => Tint::TintsShades,
-                    Some("hue_shift") => Tint::HueShift,
-                    _ => Tint::None,
-                };
-                let key = match view.value("key_color") {
-                    Some(Value::Color([r, g, b, _])) => [*r, *g, *b].map(|v| v as f32),
-                    _ => [0.0; 3],
-                };
+                add(items(&artwork()), to, 1.0, &mut pieces);
+                let (tint, key) = tint_of(view);
                 Some(Brush::Art(Art {
                     pieces,
                     half: h / 2.0 * high,
@@ -112,6 +125,7 @@ impl Brush {
                     key,
                 }))
             }
+            "pattern" => Tiles::read(view, &artwork(), &items).map(Brush::Pattern),
             _ => None,
         }
     }
@@ -127,6 +141,7 @@ impl Brush {
                 };
                 art.pieces.iter().map(far).fold(art.half, f64::max) * width
             }
+            Brush::Pattern(tiles) => tiles.reach() * width,
         }
     }
 
@@ -141,6 +156,7 @@ impl Brush {
                 vec![(nib(path, size.map(|v| v * width), *angle), color)]
             }
             Brush::Art(art) => art.along(path, width, color),
+            Brush::Pattern(tiles) => tiles.along(path, width, color),
         }
     }
 }
@@ -478,7 +494,7 @@ impl Art {
                 if bent.area() < 0.0 {
                     bent = bent.reverse_subpaths();
                 }
-                let color = self.colored(piece.color, color);
+                let color = colored((self.tint, self.key), piece.color, color);
                 match out.last_mut() {
                     Some((all, last)) if *last == color => all.extend(bent),
                     _ => out.push((bent, color)),
@@ -487,21 +503,21 @@ impl Art {
         }
         out
     }
+}
 
-    /// A color of the artwork in a stroke of the color `with`.
-    fn colored(&self, art: [f32; 4], with: [f32; 4]) -> [f32; 4] {
-        let [r, g, b, clear] = art;
-        let light = 0.3 * r + 0.59 * g + 0.11 * b;
-        let of = |f: &dyn Fn(f32) -> f32| [f(with[0]), f(with[1]), f(with[2])];
-        let [r, g, b] = match self.tint {
-            Tint::None => [r, g, b],
-            Tint::Tints => of(&|v| v + (1.0 - v) * light),
-            Tint::TintsShades if light < 0.5 => of(&|v| v * light * 2.0),
-            Tint::TintsShades => of(&|v| v + (1.0 - v) * (light * 2.0 - 1.0)),
-            Tint::HueShift => shifted([r, g, b], self.key, [with[0], with[1], with[2]]),
-        };
-        [r, g, b, clear * with[3]]
-    }
+/// A color of the artwork in a stroke of the color `with`.
+fn colored((tint, key): (Tint, [f32; 3]), art: [f32; 4], with: [f32; 4]) -> [f32; 4] {
+    let [r, g, b, clear] = art;
+    let light = 0.3 * r + 0.59 * g + 0.11 * b;
+    let of = |f: &dyn Fn(f32) -> f32| [f(with[0]), f(with[1]), f(with[2])];
+    let [r, g, b] = match tint {
+        Tint::None => [r, g, b],
+        Tint::Tints => of(&|v| v + (1.0 - v) * light),
+        Tint::TintsShades if light < 0.5 => of(&|v| v * light * 2.0),
+        Tint::TintsShades => of(&|v| v + (1.0 - v) * (light * 2.0 - 1.0)),
+        Tint::HueShift => shifted([r, g, b], key, [with[0], with[1], with[2]]),
+    };
+    [r, g, b, clear * with[3]]
 }
 
 /// `color` as far from `to` as it is from `key`: its hue; grey stays grey.
@@ -727,10 +743,8 @@ mod tests {
     fn the_stroke_colors_the_artwork() {
         let with = [1.0, 0.5, 0.0, 1.0];
         let of = |tint: Tint, art_color: [f32; 3]| {
-            let mut art = art(sheet(), tint);
-            art.key = [1.0, 0.0, 0.0];
             let [r, g, b] = art_color;
-            let out = art.colored([r, g, b, 1.0], with);
+            let out = colored((tint, [1.0, 0.0, 0.0]), [r, g, b, 1.0], with);
             [out[0], out[1], out[2]].map(|v| (v * 100.0).round() / 100.0)
         };
         let [black, grey, white] = [0.0, 0.5, 1.0].map(|v| [v; 3]);

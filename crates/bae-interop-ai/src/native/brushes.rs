@@ -13,9 +13,9 @@ use super::{look, quoted};
 
 pub(super) const CALLIGRAPHIC: &str = "Adobe Calligraphic Brush Tool";
 pub(super) const ART: &str = "Adobe ArtOnPath Brush Tool";
-const OTHERS: [(&str, &str); 3] = [
+pub(super) const PATTERN: &str = "Adobe PatternOnPath Brush Tool";
+const OTHERS: [(&str, &str); 2] = [
     ("Adobe Scatter Brush Tool", "scatter"),
-    ("Adobe PatternOnPath Brush Tool", "pattern"),
     ("Adobe dBrush Brush Tool", "bristle"),
 ];
 pub(super) const ORDER: &str = "Adobe Brush Manager Order";
@@ -45,6 +45,8 @@ pub(super) struct Said {
     pub set: BTreeMap<String, Value>,
     /// The name of the artwork of an art brush.
     pub artwork: Option<String>,
+    /// The tiles of a pattern brush: where each is, and what its artwork is called.
+    pub tiles: Vec<(&'static str, String)>,
     /// What a stroke with it has in its look. `None`: with something BAI does not draw.
     pub settings: Option<Vec<(&'static str, f64)>>,
     /// Its own settings, where it is written: [`ARTWORK`] stands for its artwork.
@@ -52,6 +54,11 @@ pub(super) struct Said {
 }
 
 const ARTWORK: &str = "\u{1}";
+/// The tiles of a pattern brush in the order of its settings. (Which of the corners is which is
+/// not measured: borders that have only one have the second, and rectangles go round to the left.)
+const TILES: [&str; 5] = ["side", "right_corner", "left_corner", "end", "start"];
+/// The attribute with the settings of one that BAI cannot make.
+const SAYS: &str = "ai:brush_says";
 
 /// One text in lines of a length that every reader takes: `(…) -`, the last `(…) .`
 fn pieces(text: &str) -> String {
@@ -112,6 +119,10 @@ impl Said {
             ART => {
                 out.art(text);
                 "art"
+            }
+            PATTERN => {
+                out.pattern(text);
+                "pattern"
             }
             _ => OTHERS
                 .iter()
@@ -235,6 +246,61 @@ impl Said {
         });
     }
 
+    /// `2 / side/ corner/ corner/ end/ start/ 0 0/ 0 1 /  1 1 1 0 4 0 0 0 1 1 0 0 0 0 0`: as an
+    /// art brush, with up to five pieces of artwork.
+    fn pattern(&mut self, text: &str) {
+        let fields: Vec<&str> = text.split('/').collect();
+        let [_, a, b, c, d, e, _, key, numbers] = fields[..] else {
+            return;
+        };
+        let numbers: Vec<f64> = look::numbers(numbers).collect();
+        let [kind, tint, scale, spacing, fit, laid @ ..] = numbers.as_slice() else {
+            return;
+        };
+        let names = [a, b, c, d, e].map(|name| name.trim().to_owned());
+        let tiles = TILES.into_iter().zip(names);
+        self.tiles = tiles.filter(|(_, name)| !name.is_empty()).collect();
+        self.set.insert("scale".into(), Value::Float(scale * 100.0));
+        self.set.insert(SAYS.into(), Value::String(text.to_owned()));
+        let tint_name = TINTS.get(*tint as usize).copied();
+        if let Some(name) = tint_name {
+            self.set.insert("tint".into(), Value::Enum(name.into()));
+        }
+        if let Some([5.0, r, g, b]) = look::list::<4>(key) {
+            let key = Value::Color([r, g, b, 1.0]);
+            self.set.insert("key_color".into(), key);
+        }
+        // Without space between them, not turned over, always of one size. (How they are fitted
+        // makes no difference on what was measured: 1 and 4.)
+        let plain = [0.0, 0.0, 0.0, *scale, *scale, 0.0];
+        let is_plain = *spacing == 0.0
+            && [1.0, 4.0].contains(fit)
+            && [0.0, 1.0].contains(kind)
+            && laid.get(..plain.len()) == Some(&plain[..]);
+        self.settings = (is_plain && tint_name.is_some()).then(|| {
+            vec![
+                ("Spacing", 0.0),
+                ("Scaling", *scale),
+                ("Colorization", *tint),
+                ("MinScaling", *scale),
+                ("MaxScaling", *scale),
+                ("Proportional", 0.0),
+                ("ScaleYDependsOn", 0.0),
+                ("Adjustment", *fit),
+                ("UpsideDown", 0.0),
+                ("Counterclockwise", 0.0),
+            ]
+        });
+    }
+
+    /// The one of the document that `view` was read from and is as it was. `None`: it is of another
+    /// kind.
+    pub fn in_file(view: &PrimView<'_>, name: &str) -> Option<Self> {
+        let is = view.value("brush_kind").and_then(Value::as_str) == Some("pattern");
+        let says = view.value(SAYS).and_then(Value::as_str).filter(|_| is)?;
+        Some(Said::read(PATTERN, name, says))
+    }
+
     /// A brush of a drawing as a document says it. `None`: nothing BAI makes is written for it.
     pub fn of(view: &PrimView<'_>, name: String) -> Option<Self> {
         let number = |attr: &str, or: f64| view.value(attr).and_then(Value::as_f64).unwrap_or(or);
@@ -313,7 +379,7 @@ impl Said {
             };
             let _ = write!(out, "{} /{kind} ({key}) ,\r", number_of(*value));
         }
-        if self.tool == ART {
+        if [ART, PATTERN].contains(&self.tool.as_str()) {
             out += "15 /Int (Adobe Effect Expand Before Version) ,\r";
         }
         out
@@ -339,6 +405,7 @@ pub(super) fn tool_of(kind: &str) -> &'static str {
     match kind {
         "calligraphic" => CALLIGRAPHIC,
         "art" => ART,
+        "pattern" => PATTERN,
         _ => {
             (OTHERS.iter().find(|(_, other)| *other == kind)).map_or(OTHERS[0].0, |(tool, _)| tool)
         }
@@ -346,7 +413,7 @@ pub(super) fn tool_of(kind: &str) -> &'static str {
 }
 
 pub(super) fn is_tool(name: &str) -> bool {
-    [CALLIGRAPHIC, ART].contains(&name) || OTHERS.iter().any(|(other, _)| *other == name)
+    [CALLIGRAPHIC, ART, PATTERN].contains(&name) || OTHERS.iter().any(|(other, _)| *other == name)
 }
 
 /// All of a document, in the order of its panel. `head`: its data up to the first layer.
@@ -481,6 +548,26 @@ mod tests {
         let look = all[1].in_look();
         assert!(look.contains("1 /Int (RoundnessDependsOn) ,"), "{look}");
         assert!(look.contains("50 /Real (Roundness) ,"), "{look}");
+    }
+
+    #[test]
+    fn the_tiles_of_a_pattern_brush() {
+        let text = "2 / S 1/ / L/ E/ / 0 0/ 5 1 0 0 /  1 2 2 0 4 0 0 0 2 2 0 0 0 0 0";
+        let one = Said::read(PATTERN, "Border", text);
+        let tiles: Vec<_> = one.tiles.iter().map(|(at, n)| (*at, n.as_str())).collect();
+        assert_eq!(tiles, [("side", "S 1"), ("left_corner", "L"), ("end", "E")]);
+        assert_eq!(one.set.get("scale"), Some(&Value::Float(200.0)));
+        let settings: HashMap<String, f64> = [("Adjustment", 4.0), ("Scaling", 2.0)]
+            .map(|(k, v)| (k.to_owned(), v))
+            .into();
+        assert!(one.is_as(&settings));
+        assert!(
+            one.in_look()
+                .contains("(Border) (Adobe PatternOnPath Brush Tool) /PluginObject")
+        );
+        // With space between them.
+        let text = text.replace("1 2 2 0 4", "1 2 2 0.5 4");
+        assert_eq!(Said::read(PATTERN, "Border", &text).settings, None);
     }
 
     /// The kind, the color, the thickness, and whether it keeps its proportions; as looks in real

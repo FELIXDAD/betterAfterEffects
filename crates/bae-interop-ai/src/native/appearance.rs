@@ -277,9 +277,10 @@ pub(super) fn look_of(
         paint += &item.more();
         let mut one = match (item.stroke, item.side) {
             (true, _) if let Some(brush) = &item.brush => {
-                let (file, title) = match brush.tool == brushes::ART {
-                    true => ("ArtOnPathBrushTool.aip", "Art Brush"),
-                    false => ("CalligraphicBrushTool.aip", "Calligraphic Brush"),
+                let (file, title) = match brush.tool.as_str() {
+                    brushes::ART => ("ArtOnPathBrushTool.aip", "Art Brush"),
+                    brushes::PATTERN => ("ArtOnPathBrushTool.aip", "Pattern Brush"),
+                    _ => ("CalligraphicBrushTool.aip", "Calligraphic Brush"),
                 };
                 format!(
                     "/BasicFilter :\r({}) 1 0 /Filter ,\r1 /Visible ,\r({file}) /PluginFileName ,\r\

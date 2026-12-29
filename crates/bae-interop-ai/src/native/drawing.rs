@@ -1254,8 +1254,39 @@ impl<'d> Reader<'d> {
                     None => (said.settings, objects) = (None, Vec::new()),
                 }
             }
+            let tiles = std::mem::take(&mut said.tiles);
+            for (which, name) in tiles.iter().filter(|_| said.settings.is_some()) {
+                objects.extend(self.tile(which, name));
+            }
+            // (One of its tiles cannot be read: it would be another brush.)
+            if said.settings.is_some() && objects.len() < tiles.len() {
+                (said.settings, objects) = (None, Vec::new());
+            }
             self.brushes.push((said, objects));
         }
+    }
+
+    /// A tile of a pattern brush, with the left top corner of its box at the origin.
+    fn tile(&mut self, which: &str, name: &str) -> Option<NewArt> {
+        let notes = self.notes.len();
+        let parts = parts::brush(self.data, name)?;
+        let mut objects = self.apart(&parts, look::UP);
+        self.notes.truncate(notes);
+        let area = frame(&objects).or_else(|| covered(&objects));
+        let area = area.filter(|a| a.width() > 0.0 && a.height() > 0.0)?;
+        let by = -area.origin().to_vec2();
+        objects.iter_mut().for_each(|o| moved(o, by));
+        let set = [
+            ("brush:tile", Value::Enum(which.to_owned())),
+            ("brush:size", Value::Vec2([area.width(), area.height()])),
+        ];
+        Some(NewArt {
+            kind: NewKind::Group { objects },
+            name: None,
+            set: set.map(|(k, v)| (k.to_owned(), v)).into(),
+            mask: None,
+            effects: Vec::new(),
+        })
     }
 
     /// Reads the arrowhead `name`, a symbol that is in no panel. `None`: it cannot be read.

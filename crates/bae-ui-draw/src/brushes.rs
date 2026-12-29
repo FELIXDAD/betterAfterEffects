@@ -43,8 +43,8 @@ fn kind_of(stage: &Stage, brush: &PrimPath) -> String {
     text(stage, brush, "brush_kind").unwrap_or_else(|| "calligraphic".into())
 }
 
-/// Whether strokes can be drawn with it: an art brush has a box, else it does what nothing here
-/// draws.
+/// Whether strokes can be drawn with it: an art brush has a box, a pattern brush tiles, else it does
+/// what nothing here draws.
 fn draws(stage: &Stage, brush: &PrimPath) -> bool {
     let has_box = || {
         let view = stage.prim(brush);
@@ -53,6 +53,7 @@ fn draws(stage: &Stage, brush: &PrimPath) -> bool {
     match kind_of(stage, brush).as_str() {
         "calligraphic" => true,
         "art" => has_box(),
+        "pattern" => !bae_draw::query::artwork(stage, brush).is_empty(),
         _ => false,
     }
 }

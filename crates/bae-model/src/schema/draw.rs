@@ -284,6 +284,14 @@ pub(super) const ART_GROUP: PrimSchema = PrimSchema {
         float("envelope:horizontal", 0.0).within(-100.0, 100.0),
         float("envelope:vertical", 0.0).within(-100.0, 100.0),
         choice("envelope:axis", "horizontal", &["horizontal", "vertical"]),
+        choice(
+            "brush:tile",
+            "none",
+            &["none", "side", "right_corner", "left_corner", "end", "start"],
+        )
+        .doc("In a pattern brush: where along a path it is. It goes to the right in there."),
+        AttrDef::new("brush:size", ValueType::Vec2, DefaultValue::None, false)
+            .doc("Of a tile of a pattern brush: its box, whose left top corner is at the origin."),
     ],
 };
 
@@ -505,6 +513,8 @@ pub(super) const BRUSH: PrimSchema = PrimSchema {
         .doc("What the color of the stroke does with those of the artwork."),
         color("key_color", BLACK).doc("The one that becomes the stroke's with `hue_shift`."),
         string("ai:brush").doc("How the .ai file calls it that the drawing was opened from."),
+        string("ai:brush_says")
+            .doc("Its settings as that file has them, of kinds BAI cannot make."),
     ],
 };
 

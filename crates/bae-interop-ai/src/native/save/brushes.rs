@@ -88,8 +88,12 @@ pub(super) fn all(stage: &Stage, drawing: &PrimPath, was: &Was<'_>) -> Vec<Now> 
             same && same_artwork((stage, &path), (&was.stage, was_at))
         });
         let view = stage.prim(&path);
+        let said = |v: PrimView<'_>| {
+            let own = || Said::in_file(&v, &now.1).filter(|_| is_same);
+            Said::of(&v, now.1.clone()).or_else(own)
+        };
         Now {
-            said: view.and_then(|v| Said::of(&v, now.1.clone())),
+            said: view.and_then(said),
             old: old.map(|(called, _)| called.clone()),
             called: now,
             is_same,

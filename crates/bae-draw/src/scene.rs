@@ -240,10 +240,7 @@ impl<'s> Painter<'s> {
         let view = view.filter(|v| v.is_a(&PrimType::BRUSH));
         // (Its artwork can have strokes with brushes, too: not in here.)
         self.brushes.borrow_mut().insert(path.clone(), None);
-        let inside = || {
-            let all = query::artwork(self.stage, path);
-            self.all(&all, Affine::IDENTITY, MAX_DEPTH)
-        };
+        let inside = |all: &[PrimPath]| self.all(all, Affine::IDENTITY, MAX_DEPTH);
         let brush = view.and_then(|v| crate::brush::Brush::read(&v, inside));
         let brush = brush.map(Rc::new);
         self.brushes
@@ -1010,6 +1007,11 @@ impl<'s> Painter<'s> {
             (crate::brush::Brush::Art(_), Some(Value::Vec2([w, _]))) => {
                 let high = 2.0 * brush.reach(1.0);
                 (*w, [w * 1.04, (high * 1.1).max(w * 0.1)])
+            }
+            (crate::brush::Brush::Pattern(tiles), _) => {
+                // (Three of its sides.)
+                let [w, h] = tiles.page();
+                (w * 3.0, [w * 3.1, (h * 1.2).max(w * 0.3)])
             }
             _ => {
                 let side = (2.2 * brush.reach(1.0)).max(32.0);

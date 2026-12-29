@@ -287,12 +287,13 @@ pub(super) struct Painted<'s> {
 }
 
 /// The filters that paint.
-const PAINTS: [&str; 5] = [
+const PAINTS: [&str; 6] = [
     "Stroke Style Filter",
     "Adobe Stroke Offset",
     "Fill Style Filter",
     brushes::CALLIGRAPHIC,
     brushes::ART,
+    brushes::PATTERN,
 ];
 
 /// What a stroke says beside how it is painted: how new that is, and that its dashes are fitted.
@@ -328,11 +329,11 @@ fn painted<'f>(part: &'f Filter, setup: &Setup) -> Option<Option<Painted<'f>>> {
         "Stroke Style Filter" => (true, None),
         "Adobe Stroke Offset" => (true, Some(on("StrokeOffsetInside"))),
         "Fill Style Filter" => (false, None),
-        brushes::CALLIGRAPHIC | brushes::ART => (true, None),
+        brushes::CALLIGRAPHIC | brushes::ART | brushes::PATTERN => (true, None),
         _ => return None,
     };
     let brush = match one.name.as_str() {
-        tool @ (brushes::CALLIGRAPHIC | brushes::ART) => {
+        tool @ (brushes::CALLIGRAPHIC | brushes::ART | brushes::PATTERN) => {
             Some((tool, one.brush.as_deref()?, &one.settings))
         }
         _ => None,
