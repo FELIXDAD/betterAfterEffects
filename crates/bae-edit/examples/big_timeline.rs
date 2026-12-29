@@ -202,6 +202,7 @@ fn measure(tracks: usize, clips: usize) -> Result<(), Box<dyn std::error::Error>
             of: None,
             way: Way::Overwrite,
             copies: false,
+            extract: false,
         });
         moved.expect("moved");
         draft.plan()

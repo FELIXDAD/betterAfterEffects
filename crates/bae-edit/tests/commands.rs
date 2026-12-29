@@ -5,7 +5,7 @@ mod common;
 
 use bae_edit::query::Hold;
 use bae_edit::{Draft, Edge, Move, Retime, Timeline, Trim, Way};
-use bae_model::{AuthorId, PrimType, Stage, Time, Value};
+use bae_model::{AttrSpec, AuthorId, Keyframe, Op, PrimType, Stage, Time, Value};
 use common::{
     SEQUENCE, clip, create, edit, names, p, picture, place, project, read, run, s, set, transition,
     try_run,
@@ -1000,6 +1000,100 @@ fn nesting() {
     );
 }
 
+/// A part of a sequence as one of its own, and the clips stay as they are.
+#[test]
+fn a_part_as_a_sequence() {
+    let mut stage = film(&[(0.0, 2.0), (2.0, 5.0), (6.0, 8.0)]);
+    edit(&mut stage, |tx| {
+        place(tx, "v2/title", 3.0, 7.0);
+        transition(tx, "v1/v1_0/transition_out", 0.4, 0.0, true);
+        transition(tx, "v1/v1_1/transition_in", 0.0, 0.4, true);
+    });
+    let before = read(&stage);
+    let all = ["v1/v1_0", "a1/a1_0", "v1/v1_1", "a1/a1_1", "v2/title"].map(clip);
+    let some = json!({"clips": all, "name": "Part", "range": [s(1.0), s(6.0)]});
+    let made = run(&mut stage, "sequence.from_clips", some);
+    assert_eq!(made["clips"].as_array().unwrap().len(), 5);
+    assert_eq!(picture(&read(&stage)), picture(&before));
+    let part = Timeline::read(&stage, &p(made["sequence"].as_str().unwrap())).unwrap();
+    let there: Vec<_> = picture(&part);
+    let there: Vec<_> = there.iter().filter_map(|t| t.split_once(':')).collect();
+    let there: Vec<_> = there.iter().map(|(_, clips)| *clips).collect();
+    assert_eq!(there, [" 0-1@2 1-4@1", " 2-5@1", " 0-1@2 1-4@1"]);
+    let first = &part.tracks[0].clips()[0];
+    // The end that came along brought its transition.
+    assert!(first.transition_out.is_some() && first.transition_in.is_none());
+    assert_eq!(part.linked(&first.path).len(), 2);
+    undone(&mut stage, &before);
+    // Clips alone begin with the first of them.
+    let made = run(
+        &mut stage,
+        "sequence.from_clips",
+        json!({"clips": [clip("v1/v1_2")], "name": "Part"}),
+    );
+    assert_eq!(made["sequence"], "/sequences/Part_2");
+    let part = Timeline::read(&stage, &p("/sequences/Part_2")).unwrap();
+    assert_eq!((part.tracks.len(), part.duration()), (1, s(2.0)));
+}
+
+/// Another source in the same place: where a clip is and what it was given stays.
+#[test]
+fn replacing() {
+    let mut stage = film(&[(0.0, 4.0), (4.0, 8.0)]);
+    let own = clip("v1/v1_0");
+    edit(&mut stage, |tx| {
+        let large = [("width", Value::Int(400)), ("height", Value::Int(400))];
+        create(tx, "/other", PrimType::ASSET, &large);
+        for (side, n) in [("width", 200), ("height", 100)] {
+            set(tx, "/film", side, Value::Int(n));
+        }
+        let anchor = Value::Vec2([100.0, 50.0]);
+        set(tx, &own, "transform:anchor_point", anchor);
+        set(tx, &own, "frame_hold", Value::Enum("in".into()));
+        set(tx, &own, "name", Value::String("of the film".into()));
+        let keys = [(1.0, 0.0), (2.0, 100.0)];
+        let keys = keys.map(|(t, v)| (s(t), Keyframe::linear(Value::Float(v))));
+        let spec = AttrSpec {
+            keyframes: keys.into_iter().collect(),
+            ..AttrSpec::default()
+        };
+        tx.apply(Op::SetAttr {
+            path: p(&own),
+            attr: "transform:opacity".into(),
+            spec: Some(spec),
+        })
+        .unwrap();
+    });
+    let before = read(&stage);
+    let there = ["v1: 0-4@3 4-8@1", "a1: 0-4@1 4-8@1"];
+    // It has no sound: that stays. The same twice: by its beginning and by a time in it.
+    for params in [
+        json!({"clips": [own], "source": "/other", "shows": s(3.0)}),
+        json!({"clips": [own], "source": "/other", "shows": s(5.0), "at": s(2.0)}),
+    ] {
+        let made = run(&mut stage, "clip.replace", params);
+        assert_eq!(made["clips"], json!([own]));
+        let t = read(&stage);
+        assert_eq!(picture(&t), there);
+        let is = t.clip(&p(&own)).unwrap().1.clone();
+        assert_eq!((is.source.clone(), is.hold), (Some(p("/other")), None));
+        assert_eq!(is.name, "");
+        let view = stage.prim(&p(&own)).unwrap();
+        let keys = view.attr("transform:opacity").unwrap().keyframes.keys();
+        assert_eq!(keys.copied().collect::<Vec<_>>(), [s(3.0), s(4.0)]);
+        let anchor = view.value("transform:anchor_point").cloned();
+        assert_eq!(anchor, Some(Value::Vec2([200.0, 200.0])));
+        let author = AuthorId::new("user:test").unwrap();
+        stage.undo(&author).unwrap();
+        assert_eq!(picture(&read(&stage)), picture(&before));
+    }
+    // Not itself in itself, and a sound cannot show a still.
+    for (clips, source) in [(&own, SEQUENCE), (&clip("a1/a1_0"), "/still")] {
+        let params = json!({"clips": [clips], "source": source, "linked": false});
+        assert!(try_run(&mut stage, "clip.replace", params).is_err());
+    }
+}
+
 /// What the timeline shows while something is dragged is what is there when it
 /// is let go: thousands of edits, one after the other.
 #[test]
@@ -1063,6 +1157,7 @@ fn what_is_shown_is_what_is_written() {
                         of: None,
                         way,
                         copies: next(4) == 0,
+                        extract: next(4) == 0,
                     })
                     .map(|_| ()),
                 2 | 3 => draft
