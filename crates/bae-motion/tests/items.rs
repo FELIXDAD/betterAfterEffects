@@ -158,3 +158,22 @@ fn items_are_pasted_into_the_folder_or_at_the_top() {
     let [one, sub]: [PrimPath; 2] = p.stage.children(&folder).try_into().unwrap();
     assert_eq!(p.source(&one), sub);
 }
+
+/// A folder made with items has them in it, at once: one step to undo.
+#[test]
+fn a_new_folder_takes_items_in() {
+    let (mut p, [f, _, main, _, one, _]) = Project::new();
+    let made = json!({"name": "Bin", "items": [main, f, one]});
+    let bin = path(&p.run("folder.create", made)["path"]);
+    let inside = |p: &Project, of: &PrimPath| -> Vec<String> {
+        let all = p.stage.children(of).into_iter();
+        all.filter(|c| !query::display_name_of(&p.stage, c).is_empty())
+            .map(|c| query::display_name_of(&p.stage, &c))
+            .collect()
+    };
+    assert_eq!(inside(&p, &bin), ["Main", "F"]);
+    let folder = bin.child(f.name()).unwrap();
+    assert_eq!(inside(&p, &folder), ["Comp 1", "Sub"]);
+    assert!(p.stage.undo(&p.author).is_some());
+    assert!(p.stage.prim(&bin).is_none() && p.stage.prim(&main).is_some());
+}

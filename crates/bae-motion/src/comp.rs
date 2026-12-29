@@ -765,6 +765,9 @@ pub struct CreateFolderParams {
     /// Project panel label, 0 to 16.
     #[serde(default)]
     pub label: Option<i64>,
+    /// Project items that go into it, in order.
+    #[serde(default)]
+    pub items: Vec<PrimPath>,
 }
 
 /// Output of commands that create one prim.
@@ -778,7 +781,8 @@ impl Command for CreateFolder {
     type Output = PathOutput;
     const ID: &'static str = "folder.create";
     const TITLE: &'static str = "New Folder";
-    const DESCRIPTION: &'static str = "Create a project panel folder.";
+    const DESCRIPTION: &'static str =
+        "Create a project panel folder, with some of the items in it if wanted.";
 
     fn run(&self, tx: &mut Transaction<'_>, p: Self::Params) -> Result<PathOutput, CommandError> {
         let parent = p.parent.unwrap_or_else(PrimPath::root);
@@ -787,6 +791,16 @@ impl Command for CreateFolder {
             crate::names::next_numbered(tx, &parent, crate::names::localized("Untitled"))
         });
         let path = create_project_folder(tx, &parent, name, p.label)?;
+        // (What is in a folder that goes along goes with it.)
+        let within = |item: &PrimPath| {
+            let mut up = item.ancestors().filter(|a| a != item);
+            up.any(|a| p.items.contains(&a))
+        };
+        let items: Vec<_> = p.items.iter().filter(|i| !within(i)).cloned().collect();
+        if !items.is_empty() {
+            let folder = Some(path.clone());
+            MoveItems.run(tx, MoveItemsParams { items, folder })?;
+        }
         Ok(PathOutput { path })
     }
 }

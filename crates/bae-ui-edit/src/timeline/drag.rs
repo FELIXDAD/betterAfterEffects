@@ -70,6 +70,8 @@ pub(crate) struct Held {
     /// Insert instead of overwrite, and a copy instead of the clip.
     pub insert: bool,
     pub copy: bool,
+    /// It is taken out first ([`Grip::extract`]).
+    pub extract: bool,
     pub linked: bool,
     /// Pictures and sounds do not change their tracks together.
     pub apart: bool,
@@ -86,6 +88,10 @@ pub(crate) struct Grip {
     pub start: Pos2,
     /// What it is linked with goes along.
     pub linked: bool,
+    /// The key for inserting was down when it was taken: what follows it moves up.
+    pub extract: bool,
+    /// Where it does not move this clip is selected no more; `true`: only itself.
+    pub takes_out: Option<(PrimPath, bool)>,
     /// The times of it that stick to edges, as they were, and the edges of the clips that
     /// stay: both in their order.
     own: Vec<Time>,
@@ -152,6 +158,8 @@ impl Grip {
             drag,
             start,
             linked: false,
+            extract: false,
+            takes_out: None,
             own,
             edges,
             links,
@@ -164,6 +172,11 @@ impl Grip {
         Grip { linked, ..self }
     }
 
+    /// It is taken out before it goes anywhere.
+    pub fn extract(self, extract: bool) -> Self {
+        Grip { extract, ..self }
+    }
+
     /// `by` so that something of it lies on an edge of another clip, on the playhead or at
     /// the beginning, if one comes within `near`: and where that is.
     pub fn snapped(&self, playhead: Time, by: Time, near: Time) -> (Time, Option<Time>) {
@@ -171,7 +184,10 @@ impl Grip {
         let mut look = |edge: Time, own: Time| {
             let off = edge - (own + by);
             let far = off.0.abs();
-            if far <= near.0 && best.is_none_or(|b| far < b.0) {
+            // (As far to the right of the edge, and a little less to the left of it:
+            // PR-TIMELINE-239 and 240.)
+            let sticks = (-near.0..near.0).contains(&off.0);
+            if sticks && best.is_none_or(|b| far < b.0) {
                 best = Some((far, by + off, edge));
             }
         };
@@ -357,6 +373,7 @@ impl Drag {
                     of: kind(t, *track, held),
                     way,
                     copies: held.copy,
+                    extract: held.extract,
                 };
                 draft.move_clips(&goes).map(drop)
             }
@@ -377,7 +394,8 @@ impl Drag {
         Some(draft.plan().on(t))
     }
 
-    fn command(&self, t: &Timeline, held: Held) -> Option<(&'static str, Value)> {
+    /// What puts it there.
+    pub fn command(&self, t: &Timeline, held: Held) -> Option<(&'static str, Value)> {
         let (by, linked) = (held.by, held.linked);
         let mode = if held.insert { "insert" } else { "overwrite" };
         Some(match self {
@@ -404,6 +422,7 @@ impl Drag {
                 let params = json!({
                     "clips": clips, "by": by, "up": held.up, "up_only": of, "mode": mode,
                     "copy": held.copy, "linked": linked, "new_tracks": held.fresh.is_some(),
+                    "extract": held.extract,
                 });
                 ("clip.move", params)
             }

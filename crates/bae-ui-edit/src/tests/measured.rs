@@ -992,3 +992,627 @@ fn a_frame_is_held() {
     }
     assert_eq!(held(&b, A), [None; 4]);
 }
+
+/// As large as the frame, by itself or with its scale: all of the picture, or nothing left of
+/// the frame. (Which of a clip's values Premiere changes was not measured.)
+#[test]
+fn a_picture_is_made_as_large_as_the_frame() {
+    let mut b = four();
+    for (side, n) in [("width", 960), ("height", 400)] {
+        let value = json!({"type": "int", "value": n});
+        b.run(
+            "attr.set",
+            json!({"path": "/film", "attr": side, "value": value}),
+        );
+    }
+    b.click(at("V1", 2.5));
+    let now = |b: &Bench| {
+        let path = b.timeline().tracks[0].clips()[1].path.clone();
+        let view = b.stage.prim(&path).unwrap();
+        let fit = view.value("fit").and_then(|v| Some(v.as_str()?.to_owned()));
+        let scale = view.value("transform:scale").cloned();
+        (fit.unwrap_or_default(), scale)
+    };
+    let large = |n: f64| bae_model::Value::Vec2([n, n]);
+    let how = |b: &mut Bench, how: &str| b.action("edit.fit_frame", json!({"how": how}));
+    // 1920 × 1080.
+    how(&mut b, "fit");
+    assert_eq!(now(&b), (String::new(), Some(large(200.0))));
+    how(&mut b, "scale");
+    assert_eq!(now(&b).0, "scale_to_frame");
+    how(&mut b, "scale");
+    assert_eq!(now(&b).0, "none");
+    how(&mut b, "scale");
+    how(&mut b, "fill");
+    assert_eq!(now(&b), ("none".to_owned(), Some(large(270.0))));
+}
+
+/// The clip that is selected shows what is in the source monitor or selected in the project, in
+/// its place; and what is selected, or lies between the in and the out point, is copied into a
+/// sequence of its own.
+#[test]
+fn clips_are_replaced_and_copied() {
+    let mut b = four();
+    b.run(
+        "prim.create",
+        json!({"path": "/other", "prim_type": "Asset"}),
+    );
+    let other: PrimPath = "/other".parse().unwrap();
+    let source = SharedEdit::both().1;
+    source.lock().show(&other);
+    source.lock().sync(&b.stage);
+    source.lock().mark((Some(s(1.0)), None));
+    b.session.lock().source = Some(source.clone());
+    b.click(at("V1", 2.5));
+    let now = |b: &Bench| {
+        let t = b.timeline();
+        let clip = &t.tracks[0].clips()[1];
+        assert_eq!(clip.source.as_ref(), Some(&other));
+        b.picture()[0].clone()
+    };
+    b.action("edit.replace", json!({"from": "source"}));
+    assert_eq!(now(&b), "V1 0-2@4 2-4@1 4-6@4 6-8@4");
+    b.undo();
+    source.lock().go_to(s(3.0));
+    b.look_at(2.4);
+    b.action("edit.replace", json!({"from": "source_frame"}));
+    assert_eq!(now(&b), "V1 0-2@4 2-4@2.6 4-6@4 6-8@4");
+    b.undo();
+    b.session.lock().items = vec![other.clone()];
+    b.action("edit.replace", json!({"from": "bin"}));
+    assert_eq!(now(&b), "V1 0-2@4 2-4@1 4-6@4 6-8@4");
+    b.undo();
+
+    let made = |b: &Bench, name: &str| {
+        let all = b.stage.prims_of(&bae_model::PrimType::SEQUENCE);
+        let own = all.iter().filter_map(|p| Timeline::read(&b.stage, p));
+        let own = own.into_iter().find(|t| t.sequence.name.ends_with(name));
+        let own = own.unwrap_or_else(|| panic!("{name}"));
+        let round = |t: Time| (t.as_seconds() * 100.0).round() / 100.0;
+        let ends = |c: &query::Clip| (round(c.place.start()), round(c.place.end()));
+        let ends: Vec<_> = own.clips().map(|(_, c)| ends(c)).collect();
+        ends
+    };
+    b.action("edit.subsequence", Value::Null);
+    assert_eq!(made(&b, "_Sub_01"), [(0.0, 2.0); 2]);
+    b.session.lock().selected.clear();
+    let path = b.timeline().sequence.path.clone();
+    b.run(
+        "sequence.mark",
+        json!({"sequence": path, "from": s(3.0), "to": s(5.0)}),
+    );
+    b.frame(Vec::new());
+    b.action("edit.subsequence", Value::Null);
+    let half = [(0.0, 1.0), (1.0, 2.0)];
+    assert_eq!(made(&b, "_Sub_02"), [half, half].concat());
+    assert_eq!(b.picture(), four().picture());
+}
+
+#[derive(Debug)]
+struct Dropped(std::path::PathBuf);
+
+impl egui::DroppedFile for Dropped {
+    fn path(&self) -> &std::path::Path {
+        &self.0
+    }
+
+    fn bytes(&self) -> Result<Vec<u8>, String> {
+        std::fs::read(&self.0).map_err(|e| e.to_string())
+    }
+}
+
+/// Two seconds of nothing at 8000 a second.
+fn quiet() -> Vec<u8> {
+    let long: u32 = 2 * 8000 * 2;
+    let mut out = b"RIFF".to_vec();
+    out.extend((36 + long).to_le_bytes());
+    out.extend(b"WAVEfmt ");
+    for n in [16_u32, 0x0001_0001, 8000, 16_000, 0x0010_0002] {
+        out.extend(n.to_le_bytes());
+    }
+    out.extend(b"data");
+    out.extend(long.to_le_bytes());
+    out.resize(out.len() + long as usize, 0);
+    out
+}
+
+/// A file from Finder let go over the tracks is in the project and in the sequence, there; one
+/// step back takes both away. Where no sequence is open it makes one.
+#[test]
+fn files_from_outside() {
+    let mut b = Bench::new();
+    b.film(0.0, 4.0);
+    b.plain();
+    let folder = std::env::temp_dir().join(format!("bae-dropped-{}", std::process::id()));
+    std::fs::create_dir_all(&folder).unwrap();
+    let file = folder.join("quiet.wav");
+    std::fs::write(&file, quiet()).unwrap();
+    let (send, come) = std::sync::mpsc::channel();
+    b.resources
+        .insert(bae_ui::Actions::new(move |inv| _ = send.send(inv)));
+    let drop = |b: &mut Bench, to: Pos2| {
+        b.dropped = vec![std::sync::Arc::new(Dropped(file.clone()))];
+        b.frame(vec![Event::PointerMoved(to)]);
+        b.dropped.clear();
+        let inv = come.recv_timeout(std::time::Duration::from_secs(20));
+        let inv = inv.unwrap();
+        assert_eq!(inv.id, "item.import", "{inv:?}");
+        b.run(&inv.id, inv.params);
+        b.frame(Vec::new());
+        b.frame(Vec::new());
+    };
+    let footage = |b: &Bench| b.stage.prims_of(&bae_model::PrimType::ASSET).len();
+    // (Over a picture track: its sound goes to the track with the same number.)
+    drop(&mut b, at("V1", 1.0));
+    let there = ["V1 0-4@4", "A1 0-1@4 1-3@0 3-4@7"];
+    assert_eq!(
+        (b.picture(), footage(&b)),
+        (there.map(String::from).to_vec(), 2)
+    );
+    b.undo();
+    let there = ["V1 0-4@4", "A1 0-4@4"];
+    assert_eq!(
+        (b.picture(), footage(&b)),
+        (there.map(String::from).to_vec(), 1)
+    );
+
+    let sequence = b.timeline().sequence.path;
+    b.run("prim.delete", json!({ "path": sequence }));
+    b.frame(Vec::new());
+    drop(&mut b, pos2(600.0, 200.0));
+    assert_eq!(b.picture(), ["A1 0-2@0"]);
+    std::fs::remove_dir_all(&folder).unwrap();
+}
+
+impl Bench {
+    /// The second pair is dragged by `to`, close to the playhead at 2.4 s; `keys`: those down when
+    /// it is taken, on the way and when it is let go. What there is then and what is selected;
+    /// and one step back brings all of it back.
+    fn dragged(&mut self, to: egui::Vec2, keys: [Modifiers; 3]) -> (Vec<String>, String) {
+        {
+            let mut session = self.session.lock();
+            session.selected.clear();
+            session.snap = true;
+        }
+        let from = at("V1", 2.7);
+        self.keys = keys[0];
+        let press = self.button(from, true);
+        self.frame(vec![Event::PointerMoved(from)]);
+        self.frame(vec![press]);
+        self.keys = keys[1];
+        self.frame(vec![Event::PointerMoved(from + egui::vec2(10.0, 0.0))]);
+        self.frame(vec![Event::PointerMoved(from + to)]);
+        self.keys = keys[2];
+        self.frame(vec![Event::PointerMoved(from + to)]);
+        let release = self.button(from + to, false);
+        self.frame(vec![release]);
+        self.frame(Vec::new());
+        self.keys = Modifiers::NONE;
+        let is = (self.picture(), self.picked());
+        if is.0 != four().picture() {
+            self.undo();
+            assert_eq!(self.picture(), four().picture());
+        }
+        is
+    }
+}
+
+const NONE: Modifiers = Modifiers::NONE;
+const SHIFT: Modifiers = Modifiers::SHIFT;
+const ALT: Modifiers = Modifiers::ALT;
+const CTRL: Modifiers = Modifiers::COMMAND;
+
+fn lines(all: &[&str], picked: &str) -> (Vec<String>, String) {
+    (
+        all.iter().map(|l| (*l).to_owned()).collect(),
+        picked.to_owned(),
+    )
+}
+
+/// PR-TIMELINE-211 to 227 and 239: along its track. The keys that are down when it is let go
+/// decide; with which it was taken, whether its sound comes too and what follows moves up.
+#[test]
+fn dragged_along_its_track() {
+    let mut b = four();
+    b.look_at(2.4);
+    let mut go = |keys| b.dragged(egui::vec2(30.0, 0.0), keys);
+    let there = [
+        "V1 0-2@4 2.4-4.4@4 4.4-6@4.4 6-8@4",
+        "A1 0-2@4 2.4-4.4@4 4.4-6@4.4 6-8@4",
+    ];
+    let both = lines(&there, "V1 2.4 A1 2.4");
+    assert_eq!(go([NONE; 3]), both);
+    // A key that is up again changed nothing.
+    for key in [SHIFT, ALT, CTRL] {
+        assert_eq!(go([NONE, key, NONE]), both, "{key:?}");
+    }
+    // With Shift it does not go to the side. Taken with Ctrl it is taken out first: into where it
+    // was it comes back to where it was.
+    let stays = (four().picture(), "V1 2 A1 2".to_owned());
+    for keys in [[SHIFT; 3], [NONE, SHIFT, SHIFT], [CTRL; 3]] {
+        assert_eq!(go(keys), stays, "{keys:?}");
+    }
+    // The same, and let go without the key: it covers what has moved up.
+    let there = ["V1 0-2@4 2-4@4 4-6@4", "A1 0-2@4 2-4@4 4-6@4"];
+    assert_eq!(go([CTRL, CTRL, NONE]), lines(&there, "V1 2 A1 2"));
+    // Ctrl on the way: what follows makes room, and where it was there is nothing.
+    let there = [
+        "V1 0-2@4 2.4-4.4@4 6-8@4 8-10@4",
+        "A1 0-2@4 2.4-4.4@4 6-8@4 8-10@4",
+    ];
+    assert_eq!(go([NONE, CTRL, CTRL]), lines(&there, "V1 2.4 A1 2.4"));
+    // Taken with Alt the picture alone: a copy of it, or, once the key is up, itself.
+    let sound = "A1 0-2@4 2-4@4 4-6@4 6-8@4";
+    let copy = "V1 0-2@4 2-2.4@4 2.4-4.4@4 4.4-6@4.4 6-8@4";
+    assert_eq!(go([ALT; 3]), lines(&[copy, sound], "V1 2"));
+    let alone = "V1 0-2@4 2.4-4.4@4 4.4-6@4.4 6-8@4";
+    assert_eq!(go([ALT, ALT, NONE]), lines(&[alone, sound], "V1 2.4"));
+    // Alt on the way: a copy of both; what was selected stays it.
+    let sounds = copy.replace('V', "A");
+    assert_eq!(go([NONE, ALT, ALT]), lines(&[copy, &sounds], "V1 2 A1 2"));
+}
+
+/// PR-TIMELINE-228 to 238: the same up to V2, where only the picture goes.
+#[test]
+fn dragged_to_another_track() {
+    let mut b = four();
+    b.look_at(2.4);
+    let up = at("V2", 3.0) - at("V1", 2.7);
+    let mut go = |keys| b.dragged(up, keys);
+    let there = [
+        "V1 0-2@4 4-6@4 6-8@4",
+        "V2 2.4-4.4@4",
+        "A1 0-2@4 2.4-4.4@4 4.4-6@4.4 6-8@4",
+    ];
+    let both = lines(&there, "V2 2.4 A1 2.4");
+    assert_eq!(go([NONE; 3]), both);
+    for key in [SHIFT, ALT, CTRL] {
+        assert_eq!(go([NONE, key, NONE]), both, "{key:?}");
+    }
+    let sound = "A1 0-2@4 2-4@4 4-6@4 6-8@4";
+    let above = lines(&["V1 0-2@4 4-6@4 6-8@4", "V2 2-4@4", sound], "V2 2 A1 2");
+    for keys in [[SHIFT; 3], [NONE, SHIFT, SHIFT], [CTRL; 3]] {
+        assert_eq!(go(keys), above, "{keys:?}");
+    }
+    let there = [
+        "V1 0-2@4 6-8@4 8-10@4",
+        "V2 2.4-4.4@4",
+        "A1 0-2@4 2.4-4.4@4 6-8@4 8-10@4",
+    ];
+    assert_eq!(go([NONE, CTRL, CTRL]), lines(&there, "V2 2.4 A1 2.4"));
+    let pictures = "V1 0-2@4 2-4@4 4-6@4 6-8@4";
+    let copy = "V2 2.4-4.4@4";
+    assert_eq!(go([ALT; 3]), lines(&[pictures, copy, sound], "V1 2"));
+    let sounds = "A1 0-2@4 2-2.4@4 2.4-4.4@4 4.4-6@4.4 6-8@4";
+    let copies = lines(&[pictures, copy, sounds], "V1 2 A1 2");
+    assert_eq!(go([NONE, ALT, ALT]), copies);
+}
+
+/// PR-TIMELINE-237: copies of a picture and its sound are linked with each other alone.
+#[test]
+fn a_copied_pair_is_a_pair() {
+    let mut b = four();
+    let clips = b.timeline().tracks[0].clips()[1].path.clone();
+    let own = json!({"clips": [clips], "by": s(20.0), "copy": true});
+    b.run("clip.move", own);
+    let t = b.timeline();
+    let copy = t.tracks[0].clips().last().unwrap();
+    assert_eq!(t.linked(&copy.path).len(), 2);
+    assert_eq!(t.linked(&clips).len(), 2);
+}
+
+/// PR-TIMELINE-239 to 241: from 11.33 points before the playhead to 12 behind it a clip sticks to
+/// it, whichever way it comes; not where snapping is off.
+#[test]
+fn how_near_it_sticks() {
+    let mut b = four();
+    let from = at("V1", 2.7);
+    // (Forty points to the right of where the second pair begins.)
+    b.look_at(2.4);
+    for (by, snap, is) in [
+        (28.0, true, "2.28"),
+        (29.0, true, "2.4"),
+        (40.0, true, "2.4"),
+        (51.0, true, "2.4"),
+        (52.0, true, "2.4"),
+        (53.0, true, "2.52"),
+        (29.0, false, "2.28"),
+        (51.0, false, "2.52"),
+    ] {
+        b.session.lock().snap = snap;
+        b.drag(from, from + egui::vec2(by, 0.0));
+        let there = format!("V1 0-2@4 {is}-");
+        assert!(
+            b.picture()[0].starts_with(&there),
+            "{by}: {:?}",
+            b.picture()
+        );
+        b.undo();
+    }
+}
+
+/// What is selected already goes to another track with Shift as well; only a click takes it out.
+/// (Measured with nothing selected before.)
+#[test]
+fn shift_on_what_is_selected() {
+    let mut b = four();
+    b.click(at("V1", 3.0));
+    assert_eq!(b.picked(), "V1 2 A1 2");
+    b.with(SHIFT, |b| b.drag(at("V1", 3.0), at("V2", 3.4)));
+    let there = [
+        "V1 0-2@4 4-6@4 6-8@4",
+        "V2 2-4@4",
+        "A1 0-2@4 2-4@4 4-6@4 6-8@4",
+    ];
+    assert_eq!((b.picture(), b.picked()), lines(&there, "V2 2 A1 2"));
+    b.with(SHIFT, |b| b.click(at("V2", 3.0)));
+    assert_eq!(b.picked(), "");
+    // (Not where the last one was: two clicks there are a double click.)
+    b.with(SHIFT, |b| b.click(at("V2", 2.5)));
+    b.with(SHIFT, |b| b.click(at("V1", 1.0)));
+    assert_eq!(b.picked(), "V1 0 V2 2 A1 0 A1 2");
+}
+
+/// PR-TIMELINE-302 to 306: the markers behind what is deleted go along, one in it stays. The
+/// playhead goes to where that began; an undo leaves it there.
+#[test]
+fn markers_go_along_where_clips_go() {
+    let mut b = four();
+    let sequence = b.timeline().sequence.path;
+    for time in [1.9, 5.32] {
+        b.run("marker.add", json!({"owner": sequence, "time": s(time)}));
+    }
+    let marks = |b: &Bench| {
+        let all = bae_edit::query::markers(&b.stage, &sequence);
+        let time = |t: Time| (t.as_seconds() * 100.0).round() / 100.0;
+        all.iter().map(|m| time(m.time)).collect::<Vec<_>>()
+    };
+    for (along, clip, after, now) in [
+        (true, 3.0, [1.9, 3.32], 2.0),
+        (true, 1.0, [1.9, 3.32], 0.0),
+        (false, 3.0, [1.9, 5.32], 2.0),
+        (false, 1.0, [1.9, 5.32], 0.0),
+    ] {
+        if b.session.lock().markers_along != along {
+            b.action("edit.markers_along", Value::Null);
+        }
+        b.look_at(5.32);
+        b.click(at("V1", clip));
+        b.action("edit.ripple_delete", Value::Null);
+        assert_eq!(b.timeline().duration(), s(6.0));
+        assert_eq!((marks(&b), b.now()), (after.to_vec(), now));
+        assert_eq!(b.picked(), "");
+        assert!(b.stage.undo(&b.author).is_some());
+        b.frame(Vec::new());
+        assert_eq!((marks(&b), b.now()), (vec![1.9, 5.32], now));
+        b.action("edit.deselect_all", Value::Null);
+    }
+}
+
+/// PR-TIMELINE-283 to 301: a transition of sounds goes on the cut the playhead is near, by what is
+/// seen and not by the time, on the tracks that are targeted; of clips that are selected on their
+/// free ends.
+#[test]
+fn a_transition_needs_a_cut_nearby() {
+    let mut b = four();
+    let goes = |b: &mut Bench, params: Value| {
+        b.action("edit.transition", params);
+        let t = b.timeline();
+        let mut all = Vec::new();
+        for (track, c) in t.clips() {
+            let kind = t.tracks[track].info.kind.as_str();
+            let start = c.place.start().as_seconds().round();
+            for (fade, edge) in [(&c.transition_in, "in"), (&c.transition_out, "out")] {
+                if fade.is_some() {
+                    all.push(format!("{kind} {start} {edge}"));
+                }
+            }
+        }
+        if !all.is_empty() {
+            assert!(b.stage.undo(&b.author).is_some());
+            b.frame(Vec::new());
+        }
+        all.join(", ")
+    };
+    let sound = json!({"of": "audio"});
+    // (A second is a hundred points: fifteen are three frames and a little.)
+    for (scale, now, wanted) in [
+        (100.0, 2.0, "audio 2 in"),
+        (100.0, 2.12, "audio 2 in"),
+        (100.0, 1.88, "audio 2 in"),
+        (100.0, 2.16, ""),
+        (100.0, 1.84, ""),
+        (50.0, 2.28, "audio 2 in"),
+        (50.0, 2.32, ""),
+        (100.0, 2.6, ""),
+        (100.0, 0.0, "audio 0 in"),
+        (100.0, 8.0, "audio 6 out"),
+    ] {
+        b.session.lock().view().unwrap().scale = scale;
+        b.look_at(now);
+        assert_eq!(goes(&mut b, sound.clone()), wanted, "{now} at {scale}");
+        assert_eq!(b.now(), now);
+    }
+    b.session.lock().view().unwrap().scale = 100.0;
+    b.look_at(2.6);
+    b.click(at("A1", 3.0));
+    assert_eq!(goes(&mut b, sound.clone()), "");
+    assert_eq!(b.picked(), "V1 2 A1 2");
+    b.click(at("A1", 1.0));
+    assert_eq!(goes(&mut b, sound.clone()), "audio 0 in");
+    // The end of a clip is selected: of the sounds, and of both.
+    b.click(at("A1", 2.05));
+    assert!(b.session.lock().points.is_some());
+    assert_eq!(goes(&mut b, sound.clone()), "audio 2 in");
+    b.click(at("A1", 2.05));
+    assert_eq!(goes(&mut b, Value::Null), "video 2 in, audio 2 in");
+    // The tracks.
+    b.action("edit.deselect_all", Value::Null);
+    b.look_at(2.0);
+    let target = |b: &mut Bench, of: &str| b.action("edit.target", json!({"of": of}));
+    target(&mut b, "audio");
+    assert_eq!(goes(&mut b, sound.clone()), "");
+    target(&mut b, "video");
+    assert_eq!(goes(&mut b, sound.clone()), "");
+    target(&mut b, "audio");
+    assert_eq!(goes(&mut b, sound), "audio 2 in");
+}
+
+/// PR-TIMELINE-270 to 275: twice as large, half as large, the playhead in the middle as far as
+/// there is something before it.
+#[test]
+fn the_keys_zoom_by_two() {
+    let mut b = four();
+    b.look_at(2.4);
+    b.action("edit.zoom_fit", Value::Null);
+    let seen = |b: &Bench| {
+        let mut session = b.session.lock();
+        let view = session.view().unwrap();
+        let middle = view.from.as_seconds() + f64::from(view.wide) / 2.0 / view.scale;
+        (view.scale, view.from, (middle * 100.0).round() / 100.0)
+    };
+    let (fits, from, _) = seen(&b);
+    assert_eq!(from, Time::ZERO);
+    for (key, times) in [
+        ("in", 2.0),
+        ("in", 4.0),
+        ("out", 2.0),
+        ("out", 1.0),
+        ("out", 0.5),
+    ] {
+        b.action(&format!("edit.zoom_{key}"), Value::Null);
+        let (scale, from, middle) = seen(&b);
+        assert!((scale / fits - times).abs() < 1e-9, "{key}: {scale}");
+        match times > 1.0 {
+            true => assert_eq!(middle, 2.4),
+            false => assert_eq!(from, Time::ZERO),
+        }
+        assert_eq!(b.now(), 2.4);
+    }
+    b.action("edit.zoom_fit", Value::Null);
+    assert_eq!(seen(&b).0, fits);
+}
+
+/// PR-SOURCE-MONITOR-328 and 329: from the picture in the source monitor to where it is next in
+/// the sequence; after the last such place to the first.
+#[test]
+fn reverse_match_goes_to_the_next_use() {
+    let mut b = four();
+    let source = SharedEdit::both().1;
+    source.lock().show(&"/film".parse().unwrap());
+    source.lock().sync(&b.stage);
+    // (All four begin with the fourth second of the source.)
+    source.lock().go_to(s(4.6));
+    b.session.lock().source = Some(source);
+    let back = json!({"to": "sequence"});
+    b.look_at(3.0);
+    for now in [4.6, 6.6, 0.6, 2.6] {
+        b.action("edit.match_frame", back.clone());
+        assert_eq!(b.now(), now);
+    }
+}
+
+/// PR-PROJECT-181 to 184: what is selected in the project goes into a new bin; the clips still
+/// show it. One step to undo, on purpose: Premiere has two.
+#[test]
+fn a_bin_of_what_is_selected() {
+    let mut b = four();
+    let film: PrimPath = "/film".parse().unwrap();
+    b.session.lock().items = vec![film.clone()];
+    b.action("edit.new_bin", json!({"with": "selection"}));
+    let shown = b.timeline().tracks[0].clips()[0].source.clone().unwrap();
+    assert_eq!(shown.name(), "film");
+    let bin = shown.parent().unwrap();
+    assert!(!bin.is_root() && !b.stage.has_prim(&film));
+    b.undo();
+    assert!(b.stage.has_prim(&film) && !b.stage.has_prim(&bin));
+    let keys = b.session.lock().habits.keymap();
+    let own = |chord: &str| {
+        let chord = bae_ui::Chord::parse(chord).unwrap();
+        let all = keys.bindings.iter().filter(|k| k.chord == chord);
+        all.map(|k| (k.action.clone(), k.when.is_some()))
+            .collect::<Vec<_>>()
+    };
+    assert_eq!(own("Shift+B"), [("edit.new_bin".to_owned(), true)]);
+}
+
+/// PR-TIMELINE-252 to 264: what is under the playhead is selected once it is somewhere else,
+/// whichever of the two halves is targeted; by hand something else can be selected meanwhile.
+#[test]
+fn the_selection_follows_the_playhead() {
+    let mut b = four();
+    let go = |b: &mut Bench, to: f64| {
+        b.look_at(to);
+        b.frame(Vec::new());
+        b.picked()
+    };
+    assert_eq!(go(&mut b, 2.4), "");
+    b.action("edit.follow", Value::Null);
+    assert_eq!(b.picked(), "V1 2 A1 2");
+    assert_eq!(go(&mut b, 2.44), "V1 2 A1 2");
+    b.action("edit.go", json!({"to": "next"}));
+    b.frame(Vec::new());
+    assert_eq!((b.now(), b.picked()), (4.0, "V1 4 A1 4".to_owned()));
+    b.click(at("V2", 1.0));
+    b.frame(Vec::new());
+    assert_eq!((b.now(), b.picked()), (4.0, String::new()));
+    assert_eq!(go(&mut b, 5.6), "V1 4 A1 4");
+    // Behind the last one there is nothing.
+    assert_eq!(go(&mut b, 8.0), "V1 4 A1 4");
+    assert_eq!(go(&mut b, 6.64), "V1 6 A1 6");
+    let target = |b: &mut Bench, of: &str| b.action("edit.target", json!({"of": of}));
+    target(&mut b, "audio");
+    assert_eq!(go(&mut b, 0.68), "V1 0 A1 0");
+    target(&mut b, "audio");
+    target(&mut b, "video");
+    assert_eq!(go(&mut b, 3.0), "V1 2 A1 2");
+    target(&mut b, "audio");
+    assert_eq!(go(&mut b, 6.76), "V1 6 A1 6");
+    // Off: what is selected stays, wherever it goes.
+    assert_eq!(go(&mut b, 0.68), "V1 0 A1 0");
+    b.action("edit.follow", Value::Null);
+    assert_eq!(go(&mut b, 2.0), "V1 0 A1 0");
+}
+
+/// PR-TIMELINE-242 to 251: E brings the ends that are selected to the playhead, as they were
+/// selected; not into another clip.
+#[test]
+fn a_selected_end_goes_to_the_playhead() {
+    let mut b = four();
+    let before = b.picture();
+    let none = Modifiers::NONE;
+    let rest = "4-6@4 6-8@4";
+    for (now, click, keys, first) in [
+        (2.4, None, none, "0-2@4 2-4@4"),
+        (2.4, Some(3.0), none, "0-2@4 2-4@4"),
+        (1.76, Some(1.95), none, "0-1.76@4 2-4@4"),
+        (2.4, Some(2.05), none, "0-2@4 2.4-4@4.4"),
+        (2.4, Some(2.0), Modifiers::COMMAND, "0-2.4@4 2.4-4@4.4"),
+        (2.4, Some(1.95), none, "0-2@4 2-4@4"),
+        (1.76, Some(2.05), none, "0-2@4 2-4@4"),
+        (2.0, Some(2.0), Modifiers::COMMAND, "0-2@4 2-4@4"),
+    ] {
+        b.action("edit.deselect_all", Value::Null);
+        b.look_at(now);
+        // (Elsewhere first: two clicks near each other are a double click.)
+        b.click(at("V2", 7.0));
+        if let Some(x) = click {
+            b.with(keys, |b| b.click(at("V1", x)));
+        }
+        b.action("edit.extend_edit", Value::Null);
+        let wanted = [format!("V1 {first} {rest}"), format!("A1 {first} {rest}")];
+        assert_eq!(b.picture(), wanted, "{now} {click:?}");
+        assert_eq!(b.now(), now);
+        if b.picture() != before {
+            b.undo();
+        }
+        assert_eq!(b.picture(), before);
+    }
+    // The picture alone.
+    b.click(at("V2", 7.0));
+    b.look_at(2.4);
+    b.with(Modifiers::ALT, |b| b.click(at("V1", 2.05)));
+    b.action("edit.extend_edit", Value::Null);
+    assert_eq!(b.picture()[0], format!("V1 0-2@4 2.4-4@4.4 {rest}"));
+    assert_eq!(b.picture()[1], before[1]);
+}

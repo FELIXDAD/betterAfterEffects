@@ -176,16 +176,20 @@ pub struct Source {
     pub sound: bool,
 }
 
-/// The label of a clip: its own, else its source's. 0: none.
+/// The label of a clip. A new one takes its source's along and keeps it (PR-PROJECT-124); one
+/// that says nothing has what its source has now. 0: none.
 pub fn label(stage: &Stage, clip: &Clip) -> usize {
-    let of_source = || {
-        let view = stage.prim(clip.source.as_ref()?)?;
-        view.static_value("label")?.as_f64()
-    };
-    match clip.label {
-        0 => of_source().unwrap_or(0.0).max(0.0) as usize,
-        own => own,
+    match (clip.label, &clip.source) {
+        (0, Some(source)) => label_of(stage, source),
+        (own, _) => own,
     }
+}
+
+/// The label of an item of the project. 0: none.
+pub fn label_of(stage: &Stage, item: &PrimPath) -> usize {
+    let view = stage.prim(item);
+    let label = view.and_then(|v| v.static_value("label")?.as_f64());
+    label.unwrap_or(0.0).max(0.0) as usize
 }
 
 /// `attr` of a prim, or what the schema says it is without a value.
@@ -253,6 +257,30 @@ pub fn sequence(stage: &Stage, path: &PrimPath) -> Option<SequenceInfo> {
         work_out: own("work_out"),
         audio_sample_rate: number(&view, "audio_sample_rate") as u32,
     })
+}
+
+/// How large the picture of a source is, and how wide its pixels are. `None`: it has no size.
+pub fn size(stage: &Stage, source: &PrimPath) -> Option<([u32; 2], f64)> {
+    let view = stage.prim(source)?;
+    let [w, h] = ["width", "height"].map(|side| number(&view, side));
+    let aspect = number(&view, "pixel_aspect");
+    let there = w >= 1.0 && h >= 1.0;
+    there.then_some((
+        [w as u32, h as u32],
+        if aspect > 0.0 { aspect } else { 1.0 },
+    ))
+}
+
+/// By how much a picture is made larger so that all of it is in the sequence's frame, as large as
+/// that goes; `cover`: so that nothing of the frame is left.
+pub fn fits((size, aspect): ([u32; 2], f64), s: &SequenceInfo, cover: bool) -> f64 {
+    let [wide, high] = size.map(|n| f64::from(n.max(1)));
+    let across = f64::from(s.size[0]) * s.pixel_aspect / (wide * aspect);
+    let down = f64::from(s.size[1]) / high;
+    match cover {
+        true => across.max(down),
+        false => across.min(down),
+    }
 }
 
 /// What `path`, no sequence itself, is like as one: as large and as long as it is, at its own

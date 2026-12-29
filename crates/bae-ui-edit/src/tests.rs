@@ -38,6 +38,8 @@ struct Bench {
     keys: Modifiers,
     /// Commands are refused, as in a project one may only read.
     refuses: bool,
+    /// Files from outside, let go in the next frame.
+    dropped: Vec<std::sync::Arc<dyn egui::DroppedFile + Send + Sync>>,
     /// What was written in the last frame.
     words: Vec<String>,
 }
@@ -65,6 +67,7 @@ impl Bench {
             said: Vec::new(),
             keys: Modifiers::NONE,
             refuses: false,
+            dropped: Vec::new(),
             words: Vec::new(),
         };
         bench.run(
@@ -156,6 +159,7 @@ impl Bench {
         let input = egui::RawInput {
             screen_rect: Some(SCREEN),
             events,
+            dropped_files: self.dropped.clone(),
             ..Default::default()
         };
         let mut requests = PanelRequests::default();
@@ -194,6 +198,7 @@ impl Bench {
                 "marker.",
                 "effect.",
                 "transition.",
+                "folder.",
             ];
             if !self.refuses && own.iter().any(|of| id.starts_with(of)) {
                 self.run(&id, params);
@@ -1205,11 +1210,18 @@ fn labels_of_clips() {
     let teal = bae_model::Value::Int(11);
     let teal = json!({"path": "/film", "attr": "label", "time": Time::ZERO, "value": teal});
     b.run("attr.set", teal);
-    assert_eq!(labels(&b), [1, 11, 1, 11]);
+    // (PR-PROJECT-124: those that are there keep theirs, a new one has the new.)
+    assert_eq!(labels(&b), [1, of_source, 1, of_source]);
     b.film(6.0, 9.0);
-    b.click(at("V1", 4.0));
+    assert_eq!(labels(&b), [1, of_source, 11, 1, of_source, 11]);
+    b.film(9.0, 12.0);
+    b.click(at("V1", 7.0));
     b.action("edit.select_label_group", Value::Null);
     assert_eq!(b.selected(), 4);
+    // (PR-PROJECT-174 and 176: whatever its label and part of the source.)
+    b.click(at("V1", 1.0));
+    b.action("edit.select_matching", Value::Null);
+    assert_eq!(b.selected(), 8);
 }
 
 impl Bench {

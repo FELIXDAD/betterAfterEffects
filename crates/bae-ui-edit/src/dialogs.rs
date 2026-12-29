@@ -529,7 +529,7 @@ impl DialogSide for Dialogs {
                 {
                     params["duration"] = json!(long);
                 }
-                does(params)
+                does(session.along(params))
             }
             "pr.nest" if !chosen.is_empty() && !said.text("name").trim().is_empty() => {
                 let name = said.text("name").trim();
@@ -659,7 +659,7 @@ impl DialogSide for Dialogs {
                 let mode = session.fits?;
                 let (params, end) = actions::placing(&session, mode, Some(fit), cx.stage).ok()?;
                 about.end = Some(end);
-                does(params)
+                does(session.along(params))
             }
             _ => None,
         }
