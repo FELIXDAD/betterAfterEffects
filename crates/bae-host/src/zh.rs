@@ -238,6 +238,10 @@ pub(crate) const ZH: &[(&str, &str)] = &[
         "效果“{effect}”（AE 存它的方式 BAE 还写不了）",
     ),
     (
+        "the effect “{effect}” (this program does not load After Effects plug-ins: save the project in BAE)",
+        "效果“{effect}”（这个程序不加载 AE 插件，请用 BAE 存）",
+    ),
+    (
         "the effect “{effect}” (its plug-in is not on this computer, so its parameters cannot be saved)",
         "效果“{effect}”（这台电脑上没有装它的插件，参数存不进去）",
     ),

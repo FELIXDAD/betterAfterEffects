@@ -8,6 +8,7 @@ mod brushes;
 mod canvas;
 #[cfg(test)]
 mod canvas_tests;
+mod colors;
 mod craft;
 mod dialogs;
 mod history;
@@ -21,6 +22,7 @@ mod screen;
 #[cfg(test)]
 mod screen_tests;
 mod selecting;
+mod shell_part;
 mod state;
 mod status;
 mod thumbs;
@@ -33,6 +35,7 @@ use bae_app::{AppBuilder, AppModule};
 use bae_ui::action::{ActionHandler, ActionInfo};
 use bae_ui::craft::Craft;
 use bae_ui::dock::Node;
+use bae_ui::i18n::tr;
 use bae_ui::menu::MenuItemSpec;
 use bae_ui::{Invocation, Keymap, PanelContext, PanelKind, WorkspacePreset};
 
@@ -55,11 +58,15 @@ impl AppModule for PhotoUiModule {
         app.add_module(bae_photo::PhotoModule::default());
         app.add_module(bae_interop_photo::PhotoFilesModule);
         names_in_chinese();
-        bae_ui::basics::register(app, WORKSPACE, TITLE);
+        bae_ui::basics::names_in_chinese();
         let state = state::SharedPhoto::default();
         let craft: Arc<dyn Craft> = Arc::new(craft::PhotoCraft(state.clone()));
         app.insert_resource(state);
         app.insert_resource(bae_ui::own_steps::OwnSteps::default());
+        let shaders = screen::Shaders::default();
+        app.insert_resource(shaders.clone());
+        let warm = app.register_arc::<dyn bae_gpu::WarmUp>("photo.canvas", Arc::new(shaders));
+        debug_assert!(warm.is_ok(), "{warm:?}");
         let registered = app
             .register_arc::<dyn Craft>(WORKSPACE, craft)
             .and_then(|()| app.register_arc::<dyn ActionHandler>(WORKSPACE, Arc::new(Views)));
@@ -72,6 +79,11 @@ impl AppModule for PhotoUiModule {
             }
         }
         windows::register(app);
+        let part = app.register_arc::<dyn bae_ui::shell_part::ShellPart>(
+            WORKSPACE,
+            Arc::new(shell_part::PhotoPart),
+        );
+        debug_assert!(part.is_ok(), "{part:?}");
         // What the program itself has: its menu on macOS, the workspaces.
         let owner = app.current_owner();
         app.registry::<MenuItemSpec>().batch(|tx| {
@@ -138,6 +150,7 @@ const ACTIONS: &[&str] = &[
     tools::SWAP_COLORS,
     open::OPEN,
     open::SAVE_A_COPY,
+    REOPEN,
     brushes::SIZE,
     brushes::HARDNESS,
     brushes::DIGIT,
@@ -149,6 +162,9 @@ const ACTIONS: &[&str] = &[
     selecting::ids::FILL,
     selecting::ids::NUDGE,
 ];
+
+/// The document whose tab was closed last gets one again.
+const REOPEN: &str = "photo.reopen";
 
 fn blocks(cx: &PanelContext<'_>) -> Option<bae_blocks::Blocks> {
     cx.resources.get::<bae_blocks::OpenBlocks>()?.get()
@@ -182,7 +198,12 @@ impl ActionHandler for Views {
                 let mut state = state.lock();
                 (state.foreground, state.background) = (state.background, state.foreground);
             }
-            open::OPEN => open::ask(cx.resources),
+            open::OPEN => open::act(cx.resources, &action.params),
+            REOPEN => {
+                if !state.lock().reopen(cx.stage) {
+                    cx.notice(tr("No document is closed"));
+                }
+            }
             open::SAVE_A_COPY => open::save_a_copy(cx),
             _ if brushes::key(&state, action, cx) => {}
             _ if selecting::act(&state, action, blocks(cx).as_ref(), cx) => {}
@@ -195,21 +216,16 @@ impl ActionHandler for Views {
 }
 
 /// Photoshop's Essentials workspace (PS-WORKSPACE-001): the options over all, the tools in one
-/// column, at the right colors, properties and layers one below the other.
+/// column, at the right colors, properties and layers one below the other. Of the panels only those
+/// that do something, and with them the history.
 fn workspace() -> WorkspacePreset {
     let right = Node::column(vec![
-        (
-            260.0,
-            Node::tabs(&["ps.color", "ps.swatches", "ps.gradients", "ps.patterns"]),
-        ),
+        (260.0, Node::tabs(&[colors::COLOR])),
         (
             250.0,
-            Node::tabs(&["ps.properties", "ps.adjustments", "ps.styles"]),
+            Node::tabs(&[history::HISTORY, properties::PROPERTIES]),
         ),
-        (
-            480.0,
-            Node::tabs(&[layers::LAYERS, "ps.channels", "ps.paths"]),
-        ),
+        (480.0, Node::tabs(&[layers::LAYERS])),
     ]);
     let middle = Node::row(vec![
         (44.0, Node::tabs(&[tools::TOOLS])),
@@ -291,6 +307,8 @@ const ZH: &[(&str, &str)] = &[
         "Switch Foreground and Background Colors",
         "切换前景色和背景色",
     ),
+    ("{name}: not done yet", "{name}：还没做"),
+    ("No document is closed", "没有关掉的文档"),
     ("Set foreground color", "设置前景色"),
     ("Set background color", "设置背景色"),
     (TITLE, "基本功能"),
@@ -339,6 +357,19 @@ mod tests {
         assert!(bae_ui::i18n::has_translation(&preset.title));
         let conflicts = keymap().conflicts();
         assert!(conflicts.is_empty(), "{conflicts:?}");
+        // One line of a name in each menu: with two, the program would take the other one.
+        let menus = app.registry::<MenuItemSpec>().snapshot();
+        let mut lines = std::collections::HashSet::new();
+        for (id, item) in menus.iter().map(|e| (e.id().to_string(), e.item())) {
+            let shown = !item.is_placeholder && item.workspace.as_deref() == Some(WORKSPACE);
+            let line = (item.path.clone(), item.title.clone());
+            assert!(
+                !shown || lines.insert(line),
+                "{id}: {} is there twice",
+                item.title
+            );
+        }
+        assert!(!lines.is_empty());
         let commands = app.registry::<dyn bae_model::DynCommand>().snapshot();
         let titles = commands.iter().map(|c| c.item().info());
         let titles: Vec<_> = titles

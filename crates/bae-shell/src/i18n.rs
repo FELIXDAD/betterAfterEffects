@@ -542,6 +542,15 @@ const ZH: &[(&str, &str)] = &[
         "{name} is here to be tried and leaves BAE projects as they are. A copy of “{file}” is open; Save asks for a place of its own.",
         "{name} 现在是试用包，不改 BAE 工程。打开的是“{file}”的副本，存储时会另外问你放在哪里。",
     ),
+    // A program that does not load AE's plug-ins.
+    (
+        bae_platform::NO_AE_PLUG_INS,
+        "这个程序不加载 AE 插件，请用 BAE 打开。",
+    ),
+    (
+        "“{file}” has effects of After Effects plug-ins: {names}. Their settings stay as they are.",
+        "“{file}”里有 AE 插件的效果：{names}。插件的参数都原样留着。",
+    ),
     ("Save Anyway", "仍然保存"),
 ];
 

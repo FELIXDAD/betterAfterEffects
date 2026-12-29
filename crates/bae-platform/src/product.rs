@@ -18,7 +18,16 @@ pub struct Product {
     /// Extension of the projects it makes. It opens the others' as well: they are the
     /// same files.
     pub extension: &'static str,
+    /// It reads the plug-ins of After Effects when it starts, and draws their effects. One whose
+    /// documents have none of these does not: hundreds of them take a while, and some show a
+    /// window of their own when they are read. What a project has of them stays as it is, and
+    /// [`NO_AE_PLUG_INS`] is said.
+    pub ae_plug_ins: bool,
 }
+
+/// Said of effects that [`Product::ae_plug_ins`] leaves out: nothing is missing on this computer.
+pub const NO_AE_PLUG_INS: &str =
+    "This program does not load After Effects plug-ins. Open the project in BAE.";
 
 /// Motion graphics and compositing.
 pub static BAE: Product = Product {
@@ -27,6 +36,7 @@ pub static BAE: Product = Product {
     about: "BAE — GPU-first motion graphics and compositing",
     workspace: "motion",
     extension: "bae",
+    ae_plug_ins: true,
 };
 
 /// Drawing: the pack BAI on its own.
@@ -36,6 +46,7 @@ pub static BAI: Product = Product {
     about: "BAI — GPU-first vector drawing",
     workspace: "draw",
     extension: "bai",
+    ae_plug_ins: false,
 };
 
 /// Editing: the pack BPR on its own.
@@ -45,6 +56,7 @@ pub static BPR: Product = Product {
     about: "BPR — GPU-first video editing",
     workspace: "edit",
     extension: "bpr",
+    ae_plug_ins: true,
 };
 
 /// Photos and painting: the pack BPS on its own.
@@ -54,6 +66,7 @@ pub static BPS: Product = Product {
     about: "BPS — GPU-first painting and photo editing",
     workspace: "photo",
     extension: "bps",
+    ae_plug_ins: false,
 };
 
 /// All of them.

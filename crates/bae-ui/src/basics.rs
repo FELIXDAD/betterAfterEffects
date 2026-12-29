@@ -153,6 +153,11 @@ pub fn bindings() -> Vec<Binding> {
     ]
 }
 
+/// Their names in Chinese, for who has menus of its own and takes some of these.
+pub fn names_in_chinese() {
+    crate::i18n::register(ZH);
+}
+
 /// What the module of the workspace `id` registers to have them.
 pub fn register(app: &mut bae_app::AppBuilder, id: &str, title: &str) {
     crate::i18n::register(ZH);

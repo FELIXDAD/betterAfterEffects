@@ -375,21 +375,60 @@ fn what_came_with_its_pixels_is_seen() {
     }
 }
 
+/// Photoshop 27.3 shows a mask with a feather of 12.5 so: of a hole 160 pixels wide in black on
+/// white what is there from its middle to the right, and down.
+#[test]
+fn a_mask_is_as_soft_as_in_photoshop() {
+    const RIGHT: [i32; 17] = [
+        255, 255, 255, 255, 255, 255, 255, 255, 254, 248, 235, 210, 172, 127, 82, 45, 20,
+    ];
+    const DOWN: [i32; 15] = [
+        255, 255, 255, 255, 255, 255, 254, 245, 219, 172, 112, 56, 20, 4, 0,
+    ];
+    let mut desk = Desk::new();
+    // The hole goes over the edges of tiles. The other way round it is a spot whose edge goes on
+    // in tiles where the mask has no pixels.
+    for (middle, hides) in [(250, false), (170, true)] {
+        let new = json!({"size": [600, 600], "background": "white"});
+        desk.photo = path(&desk.run("photo.create", new)["path"]);
+        let new = json!({"within": desk.photo});
+        let layer = path(&desk.run("photo.create_layer", new)["path"]);
+        desk.run("photo.fill", json!({"to": layer, "color": [0, 0, 0]}));
+        let mask = json!({"layer": layer, "feather": 12.5, "hide": hides});
+        let mask = path(&desk.run("photo.create_mask", mask)["path"]);
+        let ink = if hides { 1 } else { 0 };
+        let spot = json!({"to": mask, "color": [ink], "points": [[middle, middle]],
+            "brush": {"size": 160, "hardness": 100}});
+        desk.run("photo.stroke", spot);
+        let right = RIGHT
+            .iter()
+            .enumerate()
+            .map(|(n, v)| ([n as i32 * 6, 0], v));
+        let down = DOWN.iter().enumerate().map(|(n, v)| ([0, n as i32 * 8], v));
+        for ([x, y], theirs) in right.chain(down) {
+            let ours = i32::from(desk.pixel([middle + x, middle + y])[0]);
+            let theirs = if hides { 255 - theirs } else { *theirs };
+            assert!(
+                (ours - theirs).abs() <= 2,
+                "{hides} {x},{y}: {ours} {theirs}"
+            );
+        }
+    }
+}
+
 /// Whatever is not drawn as Photoshop does is said, and nothing else.
 #[test]
 fn what_is_not_drawn_is_said() {
     let mut desk = Desk::new();
     let photo = desk.photo.clone();
     let red = desk.layer(&photo, [255, 0, 0, 255], 0, 100);
-    let out = desk.run("photo.create_mask", json!({"layer": red}));
-    let mask = path(&out["path"]);
+    desk.run("photo.create_mask", json!({"layer": red, "feather": 3}));
     let lacks = |desk: &Desk| -> Vec<Missing> {
         let plan = Plan::of(&desk.stage, &desk.photo).unwrap();
         plan.lacks().iter().map(|l| l.what).collect()
     };
     assert_eq!(lacks(&desk), []);
     for (at, attr, value, what) in [
-        (&mask, "feather", Value::Float(3.0), Missing::MaskFeather),
         (
             &red,
             "knockout",
@@ -430,12 +469,7 @@ fn what_is_not_drawn_is_said() {
             "{attr}: {now:?}"
         );
     }
-    // Hidden, or switched off: there is nothing to be missed.
-    desk.run(
-        "photo.update_mask",
-        json!({"layers": [red], "enabled": false}),
-    );
-    assert!(!lacks(&desk).contains(&Missing::MaskFeather));
+    // Hidden: there is nothing to be missed.
     desk.run(
         "photo.update_layers",
         json!({"layers": [red], "visible": false}),

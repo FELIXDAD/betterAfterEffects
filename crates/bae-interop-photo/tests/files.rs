@@ -201,6 +201,42 @@ fn pixels_are_as_in_the_file() {
     assert!(query::layer(&desk.stage, &low).is_some());
 }
 
+/// Photoshop writes a mask as far as somebody painted on it: beside that it is what it is outside,
+/// also in the same tile.
+#[test]
+fn a_mask_is_what_it_is_outside_beside_what_was_painted() {
+    for outside in [255u8, 0] {
+        let mut builder = PsdBuilder::new(600, 400).color_mode(ColorMode::Rgb);
+        let black = PixelData::Rgba8([0, 0, 0, 255].repeat(600 * 400));
+        let mut layer = LayerSpec::new("masked", 0, 0, 600, 400, black);
+        layer.mask = Some(MaskSpec {
+            rect: Rect::from_xywh(120, 60, 100, 90),
+            data: vec![255 - outside; 9000],
+            default_color: outside,
+            disabled: false,
+        });
+        builder.push_layer(layer);
+        let file = builder.build().unwrap();
+        let mut desk = Desk::new();
+        let (photo, _) = desk.open(&PsdFile::from_bytes(&file.to_bytes().unwrap()).unwrap());
+        let plan = Plan::of(&desk.stage, &photo).unwrap();
+        let mut read = |name: BlockName| desk.blocks.read(name).ok();
+        for (at, painted) in [
+            ([120, 60], true),
+            ([219, 149], true),
+            ([119, 60], false),
+            ([220, 100], false),
+            ([160, 150], false),
+            ([375, 315], false),
+            ([500, 50], false),
+        ] {
+            let there = plan.tile_from(at, &mut read).rgba[3];
+            let mask = if painted { 255 - outside } else { outside };
+            assert_eq!(there, mask, "{at:?}, outside {outside}");
+        }
+    }
+}
+
 #[test]
 fn what_is_changed_is_written_and_the_rest_is_copied() {
     let original = example();

@@ -10,14 +10,14 @@ use std::time::{Duration, Instant};
 
 use bae_blocks::Blocks;
 use bae_gpu::viewport::{ViewportTextureId, ViewportTextureRegistry};
-use bae_gpu::{GpuContext, wgpu};
+use bae_gpu::{GpuContext, WarmUp, wgpu};
 use bae_media::memory;
 use bae_model::{BlockName, PrimPath, Tiles};
 use bae_photo::blend::Mode;
 use bae_photo::brush::{Dab, Tip};
 use bae_photo::commands::{Painter, Prints};
 use bae_photo::compose::Plan;
-use bae_photo::compose::steps::{self, Channel, Look, Part, Step};
+use bae_photo::compose::steps::{self, Channel, Kind, Look, Part, Step};
 use bae_photo::paint::Paint;
 use bae_photo::select::Selection;
 use bae_photo::tiles::SIDE;
@@ -182,7 +182,7 @@ struct Want {
 }
 
 enum Pixels {
-    Of(Arc<Tiles>, bool),
+    Of(Arc<Tiles>, Kind),
     /// How much is selected, in the pixels of a layer that begin there.
     Selected(Arc<Selection>, [i32; 2]),
 }
@@ -374,11 +374,17 @@ struct Found {
 }
 
 impl Card {
-    pub fn new(gpu: Arc<GpuContext>, registry: Arc<ViewportTextureRegistry>) -> Self {
-        let pipes = Arc::new(OnceLock::new());
-        let (device, to) = (gpu.device().clone(), pipes.clone());
-        // (It takes a moment on Windows; the processor draws until then.)
-        rayon::spawn(move || _ = to.set(Pipes::new(&device)));
+    pub fn new(
+        gpu: Arc<GpuContext>,
+        registry: Arc<ViewportTextureRegistry>,
+        shaders: &Shaders,
+    ) -> Self {
+        let pipes = shaders.of(&gpu);
+        if pipes.get().is_none() {
+            // (It takes a moment on Windows; the processor draws until then.)
+            let (device, to) = (gpu.device().clone(), pipes.clone());
+            rayon::spawn(move || _ = to.get_or_init(|| Pipes::new(&device)));
+        }
         let sheet_most = SHEET.min(gpu.limits().max_texture_array_layers);
         let held = Arc::new(Sheets(Mutex::new(Held {
             sheets: Vec::new(),
@@ -620,8 +626,11 @@ impl Card {
             for step in &steps {
                 let mut raw = raw(step);
                 if let Step::Pixels(part, _) | Step::MaskPart(part) = step {
-                    let is_mask = matches!(step, Step::MaskPart(_));
-                    match self.find(part, is_mask, seen, &mut todo) {
+                    let kind = match step {
+                        Step::MaskPart(_) => Kind::Mask(part.soft),
+                        _ => Kind::Layer,
+                    };
+                    match self.find(part, kind, seen, &mut todo) {
                         Some(found) => {
                             raw.slot = found.slot;
                             raw.inks = raw_inks.len() as u32;
@@ -790,7 +799,7 @@ impl Card {
     fn find(
         &mut self,
         part: &Part,
-        is_mask: bool,
+        kind: Kind,
         seen: &Seen<'_>,
         work: &mut Work<'_>,
     ) -> Option<Found> {
@@ -814,7 +823,7 @@ impl Card {
         }
         let last = choices.len() - 1;
         for (n, (tiles, inks)) in choices.into_iter().enumerate() {
-            let key = steps::key(&tiles, part.tile, seen.level);
+            let key = steps::key(&tiles, kind, part.tile, seen.level);
             let key = key.map(|key| key ^ (seen.plan.info.mode as u64).wrapping_mul(0x9e37_79b9));
             let slot = match key {
                 None => Some(NOTHING),
@@ -831,7 +840,7 @@ impl Card {
                     if again || there.is_none() && (n == 0 || n == last) {
                         work.wanted.push(Want {
                             key,
-                            pixels: Pixels::Of(tiles, is_mask),
+                            pixels: Pixels::Of(tiles, kind),
                             tile: part.tile,
                         });
                     }
@@ -997,8 +1006,8 @@ impl Card {
                         let bytes = steps::load_selected(selection, *at, want.tile, level, channel);
                         (bytes, Vec::new())
                     }
-                    Pixels::Of(tiles, is_mask) => {
-                        steps::load(tiles, mode, *is_mask, want.tile, level, channel, &mut read)
+                    Pixels::Of(tiles, kind) => {
+                        steps::load(tiles, mode, *kind, want.tile, level, channel, &mut read)
                     }
                 };
                 let _ = tell.send(Loaded {
@@ -1346,6 +1355,47 @@ impl Pool {
                 depth_or_array_layers: 1,
             },
         );
+    }
+}
+
+/// The shaders of all canvases, made when the program starts and part of a package for Windows:
+/// there the first document would wait for them.
+#[derive(Clone, Default)]
+pub struct Shaders(Arc<Mutex<Option<Made>>>);
+
+/// Those of a graphics card.
+type Made = (Weak<GpuContext>, Arc<OnceLock<Pipes>>);
+
+impl Shaders {
+    fn of(&self, gpu: &Arc<GpuContext>) -> Arc<OnceLock<Pipes>> {
+        let mut made = self.0.lock();
+        match &*made {
+            Some((of, pipes)) if of.as_ptr() == Arc::as_ptr(gpu) => pipes.clone(),
+            _ => {
+                let pipes = Arc::default();
+                *made = Some((Arc::downgrade(gpu), Arc::clone(&pipes)));
+                pipes
+            }
+        }
+    }
+}
+
+impl WarmUp for Shaders {
+    fn name(&self) -> &str {
+        "photo canvas"
+    }
+
+    fn priority(&self) -> u8 {
+        1
+    }
+
+    fn run(&self, gpu: &Arc<GpuContext>) -> Result<(), String> {
+        self.of(gpu).get_or_init(|| Pipes::new(gpu.device()));
+        Ok(())
+    }
+
+    fn for_distribution(&self, gpu: &Arc<GpuContext>) {
+        Pipes::new(gpu.device());
     }
 }
 

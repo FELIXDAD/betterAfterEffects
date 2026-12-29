@@ -717,6 +717,49 @@ pub fn embedded(ui: &mut Ui, id: Id, rgb: &mut [f64; 3], enabled: bool) -> bool 
     changed
 }
 
+/// The picker's field with the hue beside it, as large as `size`, and nothing else: for a panel
+/// (Photoshop's Hue Cube). Returns whether `rgb` changed.
+pub fn cube(ui: &mut Ui, id: Id, rgb: &mut [f64; 3], size: Vec2) -> bool {
+    let key = id.with("cube");
+    // (Of black and of gray only this knows the hue.)
+    let before = ui
+        .data(|d| d.get_temp(key))
+        .filter(|c: &PickerColor| (0..3).all(|i| (c.rgb[i] - rgb[i]).abs() < 1e-9))
+        .unwrap_or_else(|| PickerColor::from_rgb(*rgb));
+    let mut now = before;
+    let (whole, _) = ui.allocate_exact_size(size, Sense::hover());
+    let whole = whole.shrink(1.0);
+    let bar = Rect::from_min_max(
+        pos2(whole.right() - 6.0 - SLIDER_W, whole.top()),
+        pos2(whole.right() - 6.0, whole.bottom()),
+    );
+    let field = Rect::from_min_max(whole.min, pos2(bar.left() - 9.0, whole.bottom()));
+    let drag = |ui: &Ui, at: Rect, name: &str| {
+        let response = ui.interact(at, key.with(name), Sense::click_and_drag());
+        let pressed = response.is_pointer_button_down_on() || response.clicked();
+        let pos = response.interact_pointer_pos().filter(|_| pressed);
+        (response, pos)
+    };
+    let (response, pos) = drag(ui, field, "field");
+    response.labeled(egui::WidgetType::Other, tr("Color Field"));
+    if let Some(p) = pos {
+        let x = ((p.x - field.left()) / field.width()).clamp(0.0, 1.0);
+        let y = ((field.bottom() - p.y) / field.height()).clamp(0.0, 1.0);
+        now = now.at_field(Channel::Hue, [x.into(), y.into()]);
+    }
+    let (response, pos) = drag(ui, bar.expand2(vec2(6.0, 0.0)), "hue");
+    response.labeled(egui::WidgetType::Slider, tr("Color Slider"));
+    if let Some(p) = pos {
+        let t = ((bar.bottom() - p.y) / bar.height()).clamp(0.0, 1.0);
+        now = now.at_slider(Channel::Hue, t.into());
+    }
+    paint_field(ui, field, &now, Channel::Hue);
+    paint_slider(ui, bar, &now, Channel::Hue);
+    ui.data_mut(|d| d.insert_temp(key, now));
+    *rgb = now.rgb;
+    now.rgb != before.rgb
+}
+
 /// Grid resolution of the field mesh (hue is not linear across the field).
 const GRID: usize = 24;
 

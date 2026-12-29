@@ -74,8 +74,12 @@ impl Draw<'_, '_> {
 
     fn slot(&mut self, ui: &Ui, rect: Rect, tools: &[Part]) {
         let id = ui.id().with(("slot", tools[0].id));
-        let mut slot: Slot = ui.data(|d| d.get_temp(id)).unwrap_or_default();
         let is: Vec<Is> = tools.iter().map(|t| self.side.is(self.cx, t)).collect();
+        // (The first is seen at first; of those that are made, if there are any.)
+        let mut slot: Slot = ui.data(|d| d.get_temp(id)).unwrap_or_else(|| Slot {
+            at: is.iter().position(|is| *is != Is::NotDone).unwrap_or(0),
+            held: false,
+        });
         let on = is.iter().position(|is| *is == Is::Now(Value::On(true)));
         slot.at = on.unwrap_or(slot.at).min(tools.len() - 1);
         let tool = &tools[slot.at];

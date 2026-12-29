@@ -8,7 +8,9 @@ use bae_ui::widgets::{self, HotNumber, NumberKeys};
 use bae_ui::{PanelContext, dialog, form, icons};
 use egui::{Align2, Color32, Id, PointerButton, Response, Sense, Ui, Vec2, WidgetType, vec2};
 
-use super::{Is, Kind, Number, Part, Picture, Place, Runs, Side, Step, Unit, Value, When, Window};
+use super::{
+    Is, Kind, Number, Part, Picture, Place, Runs, Side, Step, Unit, Unmade, Value, When, Window,
+};
 
 /// Space between a name and its control, and between controls side by side.
 const GAP: f32 = 6.0;
@@ -391,7 +393,9 @@ impl Draw<'_, '_> {
                 // (Nothing is to be shown in it. What only opens a window can be looked at before
                 // any of it works.)
                 Is::Now(_) | Is::Mixed => Is::Mixed,
-                Is::NotDone if part.runs != Runs::default() => Is::Mixed,
+                Is::NotDone if part.runs != Runs::default() && !Unmade::has(self.cx, part.runs) => {
+                    Is::Mixed
+                }
                 other => other,
             },
             _ => self.side.is(self.cx, part),
@@ -716,6 +720,7 @@ impl Draw<'_, '_> {
                     // (What only opens a window can be looked at before any of it works.)
                     let opens = part.runs.opens.is_some() || part.runs.action.is_some();
                     let is = match opens {
+                        true if Unmade::has(self.cx, part.runs) => Is::NotDone,
                         true => Is::Now(Value::On(false)),
                         false => self.side.is(self.cx, part),
                     };

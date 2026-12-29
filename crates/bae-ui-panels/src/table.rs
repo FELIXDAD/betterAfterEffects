@@ -46,6 +46,27 @@ pub use menus::Menus;
 pub use panel::TablePanel;
 pub use tools::tool_keys;
 
+/// Windows of the tables that nobody made yet: what would open one is grey, and says so. (A
+/// resource of the app, of all crafts together. Without it each can be looked at.)
+#[derive(Clone, Debug, Default)]
+pub struct Unmade(std::sync::Arc<std::collections::HashSet<&'static str>>);
+
+impl Unmade {
+    pub fn add(app: &mut bae_app::AppBuilder, windows: impl IntoIterator<Item = &'static str>) {
+        let known = app.resource::<Unmade>().map(|u| (*u.0).clone());
+        let mut all = known.unwrap_or_default();
+        all.extend(windows);
+        app.insert_resource(Unmade(all.into()));
+    }
+
+    /// Whether `runs` opens one of them.
+    fn has(cx: &PanelContext<'_>, runs: Runs) -> bool {
+        let opens = runs.opens.map(|id| id.strip_prefix("panel:").unwrap_or(id));
+        let all = cx.resources.get::<Unmade>();
+        opens.zip(all).is_some_and(|(id, all)| all.0.contains(id))
+    }
+}
+
 /// A name in both languages.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub struct Names {

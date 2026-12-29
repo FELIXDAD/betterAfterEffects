@@ -31,6 +31,15 @@ pub struct Part {
     pub tile: [i32; 2],
     /// Where its corner is in the picture.
     pub corner: [i32; 2],
+    /// Of a mask with soft edges.
+    pub soft: Option<Soft>,
+}
+
+/// What pixels are.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub enum Kind {
+    Layer,
+    Mask(Option<Soft>),
 }
 
 #[derive(Clone, Debug)]
@@ -107,8 +116,19 @@ pub fn inside(tile: [i32; 2], level: u32) -> impl Iterator<Item = ([i32; 2], [us
 
 /// What a tile of `tiles` at this level is made of: the same for the same pixels. `None`: nothing
 /// is there.
-pub fn key(tiles: &Tiles, tile: [i32; 2], level: u32) -> Option<u64> {
+pub fn key(tiles: &Tiles, kind: Kind, tile: [i32; 2], level: u32) -> Option<u64> {
     let mut hasher = rustc_hash::FxHasher::default();
+    if let Kind::Mask(Some(soft)) = kind {
+        soft.hash(&mut hasher);
+        let near = around(tile, soft.seen(level).ring());
+        let near = near.map(|at| key(tiles, Kind::Mask(None), at, level));
+        let mut some = false;
+        near.for_each(|key| {
+            some |= key.is_some();
+            key.hash(&mut hasher);
+        });
+        return some.then(|| hasher.finish());
+    }
     let mut some = false;
     for (at, place) in inside(tile, level) {
         for part in tiles.stack(at) {
@@ -142,8 +162,9 @@ impl Steps<'_> {
     /// The parts of `placed` that are in the picture and have something in them.
     fn parts(&self, placed: &Placed) -> Vec<Part> {
         let at = placed.at.map(|v| nearer(v, self.level));
+        let ring = placed.soft.map_or(0, |soft| soft.seen(self.level).ring());
         let there = |tile: &[i32; 2]| {
-            let all = inside(*tile, self.level);
+            let all = around(*tile, ring).flat_map(|tile| inside(tile, self.level));
             let mut all = all.flat_map(|(at, _)| placed.tiles.stack(at));
             all.any(|part| matches!(part.content, Content::Block(_)))
                 || (self.inked)(&placed.of, *tile)
@@ -153,6 +174,7 @@ impl Steps<'_> {
             .map(|(tile, corner)| Part {
                 of: placed.of.clone(),
                 tiles: placed.tiles.clone(),
+                soft: placed.soft,
                 tile,
                 corner,
             })
@@ -291,12 +313,34 @@ pub enum Channel {
 pub fn load(
     tiles: &Tiles,
     mode: ColorMode,
-    is_mask: bool,
+    kind: Kind,
     tile: [i32; 2],
     level: u32,
     channel: Channel,
     blocks: &mut dyn Source,
 ) -> (Vec<u8>, Vec<BlockName>) {
+    if let Kind::Mask(Some(soft)) = kind {
+        let edge = soft.seen(level);
+        let mut missing = Vec::new();
+        let made = soft.tile(&edge, tile, |at| {
+            key(tiles, Kind::Mask(None), at, level)?;
+            let hard = Kind::Mask(None);
+            let (bytes, lacks) = load(tiles, mode, hard, at, level, Channel::Half, blocks);
+            missing.extend(lacks);
+            let half = |at: &[u8]| f32::from(half::f16::from_le_bytes([at[0], at[1]]));
+            // (Where a part of it is nothing there is some of what is outside.)
+            let one = |p: &[u8; 8]| {
+                let there = half(&p[6..8]);
+                half(&p[..2]) * there + soft.ground * (1.0 - there)
+            };
+            Some(bytes.as_chunks::<8>().0.iter().map(one).collect())
+        });
+        missing.sort_unstable();
+        missing.dedup();
+        let out = made.into_iter().map(|v| [v, 0.0, 0.0, 1.0]);
+        return (written(out, channel), missing);
+    }
+    let is_mask = matches!(kind, Kind::Mask(_));
     let format = tiles.format();
     let bytes = usize::from(format.bytes);
     let size = usize::from(format.channels) * bytes;

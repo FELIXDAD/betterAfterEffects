@@ -20,7 +20,7 @@ pub const SAVE_A_COPY: &str = "photo.save_a_copy";
 /// A project grows by as much as the file is: beyond this it is said.
 const LARGE: u64 = 500 << 20;
 
-fn is_photo(file: &std::path::Path) -> bool {
+pub fn is_photo(file: &std::path::Path) -> bool {
     let extension = file.extension().unwrap_or_default();
     ["psd", "psb"]
         .iter()
@@ -32,8 +32,43 @@ fn say(actions: &Actions, text: String) {
     actions.send(Invocation::with_params(notice, json!({ "text": text })));
 }
 
+/// Opens the files that `params` names (`paths`), or asks for some.
+pub fn act(resources: &Resources, params: &serde_json::Value) {
+    let named = params.get("paths").and_then(|p| p.as_array());
+    match named {
+        Some(paths) => {
+            let paths = paths.iter().filter_map(|p| p.as_str());
+            open_all(resources, paths.map(PathBuf::from).collect());
+        }
+        None => ask(resources),
+    }
+}
+
+/// Files that were dropped on the window.
+pub fn dropped(ui: &egui::Ui, cx: &mut PanelContext<'_>) {
+    let files: Vec<PathBuf> = ui.input(|i| {
+        let files = i.raw.dropped_files.iter();
+        files.map(|f| f.path().to_owned()).collect()
+    });
+    if files.is_empty() {
+        return;
+    }
+    bae_ui::drag::take_files(ui.ctx());
+    let opens =
+        |file: &PathBuf| is_photo(file) || bae_model::project::is_named_project_or_package(file);
+    match files.iter().find(|f| !opens(f)) {
+        Some(other) => {
+            let name = other.file_name().unwrap_or_default().to_string_lossy();
+            cx.notice(
+                tr("{file} cannot be opened here yet, only .psd and .psb").replace("{file}", &name),
+            );
+        }
+        None => open_all(cx.resources, files),
+    }
+}
+
 /// Asks for files and opens them.
-pub fn ask(resources: &Resources) {
+fn ask(resources: &Resources) {
     let request = OpenRequest {
         title: tr("Open").to_owned(),
         filters: vec![(
@@ -45,7 +80,11 @@ pub fn ask(resources: &Resources) {
         multiple: true,
         folders: false,
     };
-    for file in SharedFilePicker::open(resources, &request) {
+    open_all(resources, SharedFilePicker::open(resources, &request));
+}
+
+fn open_all(resources: &Resources, files: Vec<PathBuf>) {
+    for file in files {
         match resources.get::<Actions>() {
             // A project takes the place of the one that is open.
             Some(actions) if !is_photo(&file) => {
@@ -203,6 +242,10 @@ pub const ZH: &[(&str, &str)] = &[
     ("Open", "打开"),
     ("Documents", "文档"),
     ("Save a Copy", "存储副本"),
+    (
+        "{file} cannot be opened here yet, only .psd and .psb",
+        "{file} 现在还打不开，只能打开 .psd 和 .psb",
+    ),
     (
         "{file} could not be opened: {error}",
         "打不开 {file}：{error}",

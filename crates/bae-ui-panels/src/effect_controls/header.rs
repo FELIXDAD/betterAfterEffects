@@ -153,11 +153,14 @@ fn one(
     match &c.def {
         Some(def) => params(ui, cx, side, state, look, c, def, now, inside),
         None => {
-            // Missing effect (plugin not installed): values stay untouched.
+            // Missing effect (plugin not installed, or not loaded): values stay untouched.
             ui.horizontal(|ui| {
                 ui.add_space(24.0);
                 let text = match bae_model::effect::left_out(match_name) {
                     Some(name) => tr("BAE does not support {name}").replace("{name}", name),
+                    None if !bae_platform::product().ae_plug_ins && !match_name.contains('/') => {
+                        tr(bae_platform::NO_AE_PLUG_INS).to_owned()
+                    }
                     None => tr("Missing effect").to_owned(),
                 };
                 ui.colored_label(color::TEXT_DISABLED, text);

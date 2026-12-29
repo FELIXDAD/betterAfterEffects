@@ -7,7 +7,7 @@ use bae_ui_panels::table::{self, Is, Part, Side, Step, Value as Shown, Window, t
 use egui::{Color32, Rect, Sense, Stroke, StrokeKind, Ui, pos2, vec2};
 
 use crate::state::{self, SharedPhoto};
-use crate::windows;
+use crate::{brushes, colors, windows};
 
 /// The action of the tools' keys: `{"id": …}`.
 pub const CHOOSE: &str = "photo.tool";
@@ -17,28 +17,56 @@ pub const OPTIONS: &str = "ps.options";
 pub const DEFAULT_COLORS: &str = "photo.default_colors";
 pub const SWAP_COLORS: &str = "photo.swap_colors";
 
-// (The other tools can be chosen, and their options looked at.)
 // Covers in part: `ps:tool/handTool`, `ps:tool/zoomTool`, `ps:tool/rotateTool`: not compared with Photoshop in a window yet
 
 pub fn keys(window: &Window) -> Vec<Binding> {
     tool_keys(window, CHOOSE)
 }
 
+/// Those that do something on the canvas. The others are grey.
+const MADE: [&str; 13] = [
+    "move",
+    "marquee",
+    "marquee_ellipse",
+    "marquee_row",
+    "marquee_column",
+    "lasso",
+    "lasso_polygon",
+    EYEDROPPER,
+    brushes::BRUSH,
+    brushes::ERASER,
+    "rotate_view",
+    "hand",
+    "zoom",
+];
+pub const EYEDROPPER: &str = "eyedropper";
+
 fn tool(id: &str) -> Option<&'static Part> {
+    slot(id)?.iter().find(|tool| tool.id == id)
+}
+
+/// The tools that share a place with `id`, and that.
+fn slot(id: &str) -> Option<&'static [Part]> {
     let mut found = None;
     if let Some(window) = windows::tables().get(TOOLS) {
         window.each(&mut |part| {
-            if part.id == id && part.kind == table::Kind::Tool {
-                found = Some(part);
+            let is = |tool: &Part| tool.id == id && tool.kind == table::Kind::Tool;
+            if part.parts.iter().any(is) {
+                found = Some(&part.parts[..]);
             }
         });
     }
     found
 }
 
-pub fn choose(cx: &PanelContext<'_>, id: &str) {
-    if let Some(tool) = tool(id) {
-        state::of(cx.resources).lock().tool = tool.id;
+/// A key means its place: the first tool there that is made.
+pub fn choose(cx: &mut PanelContext<'_>, id: &str) {
+    let Some(slot) = slot(id) else { return };
+    let made = |tool: &&Part| MADE.contains(&tool.id);
+    let own = slot.iter().filter(made).find(|tool| tool.id == id);
+    match own.or_else(|| slot.iter().find(made)) {
+        Some(tool) => state::of(cx.resources).lock().tool = tool.id,
+        None => cx.notice(tr("{name}: not done yet").replace("{name}", name_of(id))),
     }
 }
 
@@ -58,8 +86,9 @@ impl Tools {
 impl Side for Tools {
     fn is(&self, _: &PanelContext<'_>, control: &Part) -> Is {
         match control.kind {
-            // (Each can be chosen: its options are to be seen, too.)
-            table::Kind::Tool => Is::Now(Shown::On(self.0.lock().tool == control.id)),
+            table::Kind::Tool if MADE.contains(&control.id) => {
+                Is::Now(Shown::On(self.0.lock().tool == control.id))
+            }
             _ => Is::NotDone,
         }
     }
@@ -134,11 +163,11 @@ impl Side for Tools {
             let state = self.0.lock();
             (state.foreground, state.background)
         };
-        let [front, back] = colors(ui, large, foreground, background);
+        let [front, back] = self::colors(ui, large, foreground, background);
         // (The one in front is asked last: where both are it is it that is clicked.)
         for (at, name, window) in [
-            (back, "Set background color", "ps.background_color"),
-            (front, "Set foreground color", "ps.foreground_color"),
+            (back, "Set background color", colors::BACKGROUND),
+            (front, "Set foreground color", colors::FOREGROUND),
         ] {
             let button = ui.interact(at, ui.id().with(window), Sense::click());
             let button = button.labeled(egui::WidgetType::Button, tr(name));

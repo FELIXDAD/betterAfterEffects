@@ -8,7 +8,7 @@ use std::time::{Duration, Instant};
 
 use bae_blocks::{OpenBlocks, Record};
 use bae_model::{BlockName, PrimPath, Tiles, Value};
-use bae_photo::compose::steps::{self, Channel};
+use bae_photo::compose::steps::{self, Channel, Kind};
 use bae_photo::query::PhotoInfo;
 use bae_photo::tiles::SIDE;
 use bae_ui::PanelContext;
@@ -185,6 +185,11 @@ fn make(job: &Job, mut read: impl FnMut(BlockName) -> Option<Arc<Record>>) -> Ma
     let level = (scale.log2().floor().max(0.0) as u32).min(6);
     let every = f32::from(1u16 << level);
     let side = i32::from(SIDE);
+    // (A mask is shown as it was painted, without its feather.)
+    let kind = match job.is_mask {
+        true => Kind::Mask(None),
+        false => Kind::Layer,
+    };
     let mut tiles: HashMap<[i32; 2], Vec<u8>> = HashMap::new();
     let mut again = false;
     let mut pixels = Vec::with_capacity(size[0] * size[1]);
@@ -195,14 +200,14 @@ fn make(job: &Job, mut read: impl FnMut(BlockName) -> Option<Arc<Record>>) -> Ma
             let own = [0, 1].map(|i| ((at[i] - job.at[i] as f32) / every).floor() as i32);
             let tile = own.map(|v| v.div_euclid(side));
             let loaded = tiles.entry(tile).or_insert_with(|| {
-                if steps::key(&job.tiles, tile, level).is_none() {
+                if steps::key(&job.tiles, kind, tile, level).is_none() {
                     return Vec::new();
                 }
                 let mode = job.info.mode;
                 let (bytes, missing) = steps::load(
                     &job.tiles,
                     mode,
-                    job.is_mask,
+                    kind,
                     tile,
                     level,
                     Channel::Byte,

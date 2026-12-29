@@ -85,6 +85,7 @@ impl Layers {
             let above = active.as_ref().map(|l| &l.path);
             let name = crate::names::new_layer(cx.stage, photo);
             let new = json!({"within": within, "above": above, "name": name});
+            self.list.state.lock().select_new_after(cx.stage);
             cx.invoke_with("photo.create_layer", new);
         }
         if foot
@@ -94,6 +95,7 @@ impl Layers {
             let above = active.as_ref().map(|l| &l.path);
             let name = crate::names::new_group(cx.stage, photo);
             let new = json!({"within": within, "above": above, "name": name, "kind": "group"});
+            self.list.state.lock().select_new_after(cx.stage);
             cx.invoke_with("photo.create_layer", new);
         }
         let not_yet = tr("Not done yet");

@@ -195,7 +195,7 @@ impl Read<'_> {
                 background: true,
                 ..Looks::default()
             },
-            pixels: Some(self.tiles(rect, &planes, format)?),
+            pixels: Some(self.tiles(rect, &planes, format, false)?),
             mask: None,
             board: None,
             layers: Vec::new(),
@@ -220,11 +220,20 @@ impl Read<'_> {
             rec.rect,
             &planes,
             tiles::format(self.mode, header.depth as u8),
+            false,
         )
     }
 
     /// `planes`: of each channel its samples, the high byte first. Nothing: all of it is there.
-    fn tiles(&self, rect: Rect, planes: &[Option<&[u8]>], format: TileFormat) -> Result<Pixels> {
+    /// `around`: so is what is beside `rect` in its tiles. (A mask is in a file only as far as
+    /// somebody painted on it.)
+    fn tiles(
+        &self,
+        rect: Rect,
+        planes: &[Option<&[u8]>],
+        format: TileFormat,
+        around: bool,
+    ) -> Result<Pixels> {
         let (wide, high) = rect.size()?;
         let bytes = usize::from(format.bytes);
         let alpha = planes.len() > 1;
@@ -238,7 +247,10 @@ impl Read<'_> {
             }
         };
         let one = |[x, y]: [usize; 2]| {
-            let mut pixels = vec![0; SIDE_ * SIDE_ * size];
+            let mut pixels = match around {
+                true => full(bytes).repeat(SIDE_ * SIDE_ * planes.len()),
+                false => vec![0; SIDE_ * SIDE_ * size],
+            };
             let (left, top) = (x * SIDE_, y * SIDE_);
             let count = SIDE_.min(wide - left);
             let mut some = !alpha;
@@ -291,7 +303,7 @@ impl Read<'_> {
         let plane = rec.decode_channel(found.channel, header.depth, header.version)?;
         let format = tiles::mask_format(header.depth as u8);
         Ok(Some(Mask {
-            pixels: self.tiles(found.rect, &[Some(&plane)], format)?,
+            pixels: self.tiles(found.rect, &[Some(&plane)], format, found.outside)?,
             outside: found.outside,
             enabled: found.flags & LayerMask::FLAG_DISABLED == 0,
             linked: found.flags & LayerMask::FLAG_RELATIVE == 0,

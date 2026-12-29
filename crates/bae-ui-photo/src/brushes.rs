@@ -22,6 +22,8 @@ pub const HARDNESS: &str = "photo.brush_hardness";
 pub const DIGIT: &str = "photo.opacity_digit";
 /// What opens from the option bar.
 pub const PICKER: &str = "ps.brush_picker";
+/// The panel.
+pub const SETTINGS: &str = "ps.brush_settings";
 
 /// How a tool that paints is set. Each has its own.
 #[derive(Clone, Debug, PartialEq)]

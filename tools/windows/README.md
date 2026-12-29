@@ -25,6 +25,7 @@ python tools/windows/run_all.py path/to/bae.exe out paste_keys # 只跑一个
 | `saved_art.py` | .ai 素材跟着文件变：Illustrator 那样存一次、直接写进去、换三十次素材、关掉工程再打开、退出，每一步都限时 |
 | `quiet_scripts.py` | 脚本向系统查东西时桌面上不冒出黑窗口（BAE 开着、最小化各一遍），浮动面板四边有线 |
 | `own_folders.py` | 没装 AE 的电脑：插件、脚本、面板放进 `bae.exe` 旁边的文件夹，菜单里有、用得上；放错地方的有提示，点一下打开文件夹；同一个包再解压覆盖一次，放的东西都在。然后装上两个假的 AE（2025、2026），两个版本的插件和脚本都找得到，2026 卸载剩下空文件夹时 2025 的照样找到。要 `rustc`（用 `test_plug_in.rs` 现编插件），会在 `C:\Program Files\Adobe` 里建文件夹，跑完删掉；那里已经有 AE 的电脑上不建，这一段跳过。安装包用环境变量 `BAE_PACKAGE` 给，不给就跳过再解压一次 |
+| `photo_route.py` | BPS 的一件小事从头做到尾：从欢迎页打开 `.psd`，改图层、选、画、擦，历史记录来回，存回 `.psd`，存工程，退出，两个都再打开看是不是一样；没做的工具和命令按下去有没有说。参数是 `bps.exe 输出文件夹 图片.psd`，单独跑，不在总入口里 |
 | `test_plug_in.rs` | `own_folders.py` 用的 AE 插件：把图层涂成一种颜色 |
 | `walk_bai.py` | BAI 的窗口从头用到尾：新建、画、挪、打字、上色、剪开、图层换次序、参考线，存成工程和 `.ai`，退出再打开 `.ai`，共 40 步，约 8 分钟。参数是 `bai.exe 输出文件夹`；打试用包时自动跑（`trial.yml`） |
 | `bae_window.py` | 公用部分，不是测试 |

@@ -120,7 +120,9 @@ fn open_warnings(report: &ImportReport) -> Option<String> {
         .map(|e| e.what.as_str())
         .collect();
     let mut effects: Vec<&str> = Vec::new();
-    for e in report.of(EntryKind::Effect) {
+    // (A program that does not load AE's plug-ins says that itself: there is nothing to install.)
+    let loads = bae_platform::product().ae_plug_ins;
+    for e in report.of(EntryKind::Effect).filter(|_| loads) {
         if !effects.contains(&e.what.as_str()) {
             effects.push(&e.what);
         }

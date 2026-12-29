@@ -1802,9 +1802,11 @@ dependencies = [
 name = "bps"
 version = "0.2.5"
 dependencies = [
+ "bae-model",
  "bae-platform",
  "bae-shell",
  "bae-ui-photo",
+ "serde_json",
  "tempfile",
 ]
 

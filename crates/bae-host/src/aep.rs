@@ -721,6 +721,10 @@ fn unwritable_text(what: &aep::Unwritable) -> String {
             tr("the effect “{effect}” (After Effects keeps it in a form BAE cannot write yet)")
                 .replace("{effect}", e)
         }
+        Unwritable::NoPlugIn(e) if !bae_platform::product().ae_plug_ins => {
+            tr("the effect “{effect}” (this program does not load After Effects plug-ins: save the project in BAE)")
+                .replace("{effect}", e)
+        }
         Unwritable::NoPlugIn(e) => {
             tr("the effect “{effect}” (its plug-in is not on this computer, so its parameters cannot be saved)")
                 .replace("{effect}", e)

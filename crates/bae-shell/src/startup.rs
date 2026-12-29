@@ -113,7 +113,9 @@ pub fn run(mut app: App, dirs: AppDirs) -> ExitCode {
     crate::folders::begin(menus, dirs.clone(), added);
     if !global.safe_mode && cli::loads_plugins(&invocation, &registry) {
         bae_plugin::load_installed(&app);
-        bae_aex::load_installed(&mut app, is_subcommand);
+        if bae_platform::product().ae_plug_ins {
+            bae_aex::load_installed(&mut app, is_subcommand);
+        }
     }
     let packages = app
         .resource::<bae_plugin::PluginRuntime>()

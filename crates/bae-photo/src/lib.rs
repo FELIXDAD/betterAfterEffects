@@ -21,6 +21,7 @@ pub mod compose;
 pub mod paint;
 pub mod query;
 pub mod select;
+mod soft;
 pub mod stack;
 pub mod tiles;
 

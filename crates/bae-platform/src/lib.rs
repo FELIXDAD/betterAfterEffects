@@ -39,7 +39,9 @@ pub use awake::KeepAwake;
 
 pub use cli::{CliSubcommand, GlobalOptions, Invocation};
 pub use dirs::{AppDirs, OwnFolder, PluginDir, PluginScope};
-pub use product::{BAE, BAI, BPR, BPS, PRODUCTS, Product, product, set_product, trial};
+pub use product::{
+    BAE, BAI, BPR, BPS, NO_AE_PLUG_INS, PRODUCTS, Product, product, set_product, trial,
+};
 pub use settings::{SettingsFile, VersionedSettings};
 pub use single_instance::SingleInstance;
 

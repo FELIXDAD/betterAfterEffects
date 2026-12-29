@@ -11,8 +11,10 @@
 //! [`run_file_command`] / [`confirm_quit`], so they cannot drift apart.
 
 use bae_app::App;
+use bae_effects::registries::EffectRegistries;
 #[cfg(windows)]
 use bae_model::PrimPath;
+use bae_model::PrimType;
 use bae_model::Stage;
 use bae_ui::{Craft, Invocation};
 use serde_json::{Map, Value};
@@ -261,6 +263,14 @@ pub fn open_read_project(
     if bae_host::files::leaves_alone(path) {
         workspace.alert(crate::ui::PendingAlert::new(copied(path)));
     }
+    if !bae_platform::product().ae_plug_ins {
+        let effects = app.resource::<EffectRegistries>();
+        let knows = |name: &str| effects.is_some_and(|e| e.def(name).is_some());
+        let names = of_ae_plug_ins(doc.stage(), &knows);
+        if !names.is_empty() {
+            workspace.alert(crate::ui::PendingAlert::new(not_loaded(path, &names)));
+        }
+    }
     tracing::info!("opened {}", path.display());
 }
 
@@ -270,6 +280,43 @@ fn copied(path: &std::path::Path) -> bae_ui::dialog::Alert {
     let text = crate::i18n::tr("{name} is here to be tried and leaves BAE projects as they are. A copy of “{file}” is open; Save asks for a place of its own.")
         .replace("{name}", bae_platform::product().name)
         .replace("{file}", &file.to_string_lossy());
+    bae_ui::dialog::Alert::ok(bae_ui::dialog::AlertKind::Info, text)
+}
+
+/// The effects in a project that AE's plug-ins make, each once by its match name. `knows`: those
+/// the program has itself.
+fn of_ae_plug_ins(stage: &Stage, knows: &dyn Fn(&str) -> bool) -> Vec<String> {
+    let mut names = std::collections::BTreeSet::new();
+    for path in stage.traverse() {
+        let Some(prim) = stage.prim(&path).filter(|p| p.is_a(&PrimType::EFFECT)) else {
+            continue;
+        };
+        let name = prim.value("match_name").and_then(|v| v.as_str());
+        // (With a slash it is of a plug-in for BAE, and these are loaded.)
+        let of_ae = |name: &&str| {
+            !name.contains('/') && !knows(name) && bae_model::effect::left_out(name).is_none()
+        };
+        names.extend(name.filter(of_ae).map(str::to_owned));
+    }
+    names.into_iter().collect()
+}
+
+/// How many of them are named.
+const NAMED: usize = 5;
+
+/// What a program that does not load AE's plug-ins says of a project that has effects of theirs.
+fn not_loaded(path: &std::path::Path, names: &[String]) -> bae_ui::dialog::Alert {
+    let file = path.file_name().unwrap_or(path.as_os_str());
+    let mut named = names[..names.len().min(NAMED)].join(", ");
+    if names.len() > NAMED {
+        named.push_str(", …");
+    }
+    let has = crate::i18n::tr(
+        "“{file}” has effects of After Effects plug-ins: {names}. Their settings stay as they are.",
+    )
+    .replace("{file}", &file.to_string_lossy())
+    .replace("{names}", &named);
+    let text = format!("{has}\n\n{}", crate::i18n::tr(bae_platform::NO_AE_PLUG_INS));
     bae_ui::dialog::Alert::ok(bae_ui::dialog::AlertKind::Info, text)
 }
 
@@ -403,6 +450,45 @@ mod tests {
         quit.store(true, told);
         assert_eq!(next(), Ok(("Vendor Glow", false)));
         scan.join().unwrap();
+    }
+
+    /// Where AE's plug-ins are not loaded: their effects are named, not those the program has
+    /// itself or a plug-in for BAE makes, and nobody is told to install anything.
+    #[test]
+    fn effects_of_ae_plug_ins_are_named() {
+        let (_, mut doc) = app_and_doc();
+        for (path, name) in [
+            ("/a", "Vendor Glow"),
+            ("/b", "Vendor Glow"),
+            ("/c", "ADBE Gaussian Blur 2"),
+            ("/d", "com.example.pack/spark"),
+            ("/e", "Another"),
+        ] {
+            let new = json!({"path": path, "prim_type": "Effect"});
+            run(&mut doc, "prim.create", new);
+            let value = json!({"type": "string", "value": name});
+            let set = json!({"path": path, "attr": "match_name", "value": value});
+            run(&mut doc, "attr.set", set);
+        }
+        let names = of_ae_plug_ins(doc.stage(), &|name| name == "ADBE Gaussian Blur 2");
+        assert_eq!(names, ["Another", "Vendor Glow"]);
+        let said = not_loaded(std::path::Path::new("/x/Film.bae"), &names).message;
+        for part in [
+            "Film.bae",
+            "Another, Vendor Glow",
+            bae_platform::NO_AE_PLUG_INS,
+        ] {
+            assert!(said.contains(part), "{said}");
+        }
+        assert!(!said.to_lowercase().contains("install") && !said.contains("missing"));
+        let loads = |p: &bae_platform::Product| p.ae_plug_ins;
+        let all = [
+            &bae_platform::BAE,
+            &bae_platform::BAI,
+            &bae_platform::BPR,
+            &bae_platform::BPS,
+        ];
+        assert_eq!(all.map(loads), [true, false, true, false]);
     }
 
     fn active(app: &App) -> Option<String> {

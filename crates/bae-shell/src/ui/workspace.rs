@@ -1143,8 +1143,19 @@ impl Workspace {
         } else {
             NOT_POSSIBLE
         };
-        let title = info.unwrap_or_else(|| inv.id.clone());
-        let name = tr(&title).trim_end_matches(['.', '…']);
+        // (Nobody made it, but the menus have its name.)
+        let named = || {
+            let menus = app.get_registry::<bae_ui::MenuItemSpec>()?.snapshot();
+            let craft = self.workbench.craft_id();
+            let mut items = menus.iter().map(|e| e.item());
+            let item = items.find(|item| {
+                item.action == inv.id && bae_ui::craft::has(item.workspace.as_deref(), craft)
+            })?;
+            Some(item.display_title().to_owned())
+        };
+        let title = info.map(|title| tr(&title).to_owned()).or_else(named);
+        let title = title.unwrap_or_else(|| tr(&inv.id).to_owned());
+        let name = title.trim_end_matches(['.', '…']);
         let log = why.replace("{name}", &inv.id);
         Some((tr(why).replace("{name}", name), log))
     }
