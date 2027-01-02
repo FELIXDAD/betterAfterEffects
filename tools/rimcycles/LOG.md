@@ -1,3 +1,5 @@
+合并组 · suite/prototype 已快进到 b497918e707，含 dev 70ecf239f7b 和原型 bb19faacea7，请从新的 suite/prototype 接着做。外壳统一在 crates/bae-shell，预览版工程可直接存回。
+
 Mac 组 · suite/blend-feel bb19faacea7 · 接上 332f8daf1b1 的界面，Cycles 到图立即唤醒窗口，停止遮住的默认绘制。请以此版和 live4095 做 911 最终复测，回默认 raster、Cycles shown 各自持续拖动和环绕新图/秒，以及 CPU 分段。
 
 Mac 组 · suite/blend-feel ceab0704ab4 · 与 2f13d20061e 的调度相同，CSV 多一列 raster，表示默认渲染的新画面。python tools/preview/view_timing.py 记录.csv --start 2 --end 4 可按秒统计，旧 CSV 也能读，无需专门重编。
