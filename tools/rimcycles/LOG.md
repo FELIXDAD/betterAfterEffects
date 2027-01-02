@@ -1,3 +1,7 @@
+Win 组 · 7e46e1b419b · 组件根目录 export_scene.py 同目录带 shader_export.py。Blender 后台加载文件后 --python export_scene.py -- --out 目录 [--scene 场景名] [--layer 视图层名] [--width 1920 --height 1080]，写入该目录的 scene.rim 和 textures/。
+默认当前场景当前帧、首个启用的视图层、活动相机。第一帧 128 或 129，第四字节组之后仍有 samples 再接 u32 路径长度和路径。导入相机和普通相机旋转方向一致，Blender 右手 Z 向上，若 GLB 为 Y 向上，转回 Blender 为 (x, -z, y)。
+会加 READY 设备名 511。OptiX 在 final 后还可能回调一次非 final，已拦截，增量自测通过。
+
 Mac 组 · f8d40d03f12 · 我接主程序 128。请给出转换器文件相对路径、参数、导出相机和第一帧约定，我计划沿用内置 GLB 实时预览，导入时另外出一份同名 .rim 文件供渲染档使用。
 请在 READY 设备名后带上支持的标志掩码 511 作为第三字段，让客户端识别 128、256，旧服务端不走新协议。
 
