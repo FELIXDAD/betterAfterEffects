@@ -118,7 +118,10 @@ pub(crate) fn run(app: &bae_app::App, dirs: &bae_platform::AppDirs) -> ExitCode 
 fn category(name: &str) -> &'static str {
     let name = name.to_lowercase();
     for (group, aliases) in [
-        ("车漆", &["车漆", "顶漆", "车身漆", "body", "paint"][..]),
+        (
+            "车漆",
+            &["车漆", "顶漆", "车身漆", "车身", "body", "paint"][..],
+        ),
         ("玻璃", &["玻璃", "车窗", "后窗", "glass"]),
         ("轮胎", &["轮胎", "tyre", "tire"]),
         ("中心锁", &["中心锁", "hub", "lock"]),
@@ -129,6 +132,9 @@ fn category(name: &str) -> &'static str {
             &[
                 "导光条",
                 "大灯",
+                "前灯",
+                "车灯",
+                "车牌",
                 "灯罩",
                 "空白车牌",
                 "plate",
@@ -155,11 +161,8 @@ struct Car {
 impl Car {
     fn import(b: &mut Builder<'_>, path: &Path, yaw: f64) -> Result<Self> {
         let source = model::load(path).map_err(anyhow::Error::msg)?;
-        let [lo, hi] = source.bounds();
-        let length = f64::from((hi[0] - lo[0]) * source.size);
-        ensure!(length > 0. && hi[1] > lo[1], "empty car geometry");
-        let scale = 4572. * 0.33 / length;
-        let height = f64::from((hi[1] - lo[1]) * source.size) * scale;
+        ensure!(!source.parts.is_empty(), "empty car geometry");
+        let scale = 330.;
         let mut palette: Json = serde_json::from_str(PALETTE)?;
         let custom = path.with_file_name("三渲二.json");
         if custom.is_file() {
@@ -213,10 +216,7 @@ impl Car {
                 ("width".into(), Value::Int(1000)),
                 ("height".into(), Value::Int(1000)),
                 ("model:top_in_layer".into(), Value::Bool(false)),
-                (
-                    "model:anchor".into(),
-                    Value::Vec3(source.centre.map(|x| f64::from(x) * model::UNIT_PIXELS)),
-                ),
+                ("model:anchor".into(), Value::Vec3([0.; 3])),
                 ("cycles:package".into(), Value::Bool(true)),
             ]
             .into(),
@@ -232,7 +232,7 @@ impl Car {
         }
         Ok(Self {
             asset,
-            position: [X, FLOOR - height * 0.5, 0.],
+            position: [X, FLOOR, 0.],
             scale: scale * 100. / model::UNIT_PIXELS,
             yaw,
             colors,
@@ -245,6 +245,7 @@ impl Car {
             json!({"comp":comp,"kind":"footage","name":"911","source":self.asset}),
         )?["path"]
             .clone();
+        b.set(&car, "transform:anchor_point", vec3([0.; 3]))?;
         b.set(&car, "transform:position", vec3(self.position))?;
         b.set(&car, "transform:scale", vec3([self.scale; 3]))?;
         b.set(&car, "transform:rotation_y", float(self.yaw))?;
@@ -326,25 +327,24 @@ fn linked(b: &mut Builder<'_>, car: &Car) -> Result<()> {
     // lower track supplies the car, not a pre-rendered plate.
     b.run("key.paste_many",json!({"items":[track(&subject,"transform:opacity",
         [(0.,0.),(4.,0.),(4.5,100.),(7.5,100.),(8.,0.),(12.,0.)].into_iter().map(|(t,v)|key(t,float(v))).collect())]}))?;
-    let linked = camera(b, &wrap)?;
-    let attrs = [
-        ("transform:position", "transform.position"),
-        ("transform:point_of_interest", "transform.pointOfInterest"),
-        ("transform:orientation", "transform.orientation"),
-        ("transform:rotation_x", "transform.xRotation"),
-        ("transform:rotation_y", "transform.yRotation"),
-        ("transform:rotation", "transform.zRotation"),
-        ("camera:zoom", "cameraOption.zoom"),
+    b.run("scene.link_camera", json!({"scene":subject,"camera":cam}))?;
+    // The local glTF axes are metres, Y up, Z towards the viewer. Keep the
+    // authored origin (ground centre) even when swapping the proxy for a rig.
+    let pin = [
+        -1.25,
+        0.78,
+        if car.yaw.rem_euclid(360.) == 0. {
+            0.83
+        } else {
+            -0.83
+        },
     ];
-    let edits:Vec<_>=attrs.into_iter().map(|(a,p)|json!({"path":linked,"attr":a,"source":format!("comp(\"911 影棚\").layer(\"机位\").{p}")})).collect();
-    b.run("attr.set_expressions", json!({"items":edits}))?;
+    let local = [pin[0], -pin[1], -pin[2]].map(|m| m * model::UNIT_PIXELS);
     let anchor = b.run(
-        "layer.create",
-        json!({"kind":"null","comp":studio,"name":"跟踪点"}),
+        "scene.place_point",
+        json!({"parent":body,"name":"跟踪点","position":local}),
     )?["path"]
         .clone();
-    b.set(&anchor, "three_d", flag(true))?;
-    b.set(&anchor, "transform:position", vec3([1320., 540., -280.]))?;
     let title=b.run("layer.create",json!({"kind":"text","name":"标注文字","text":"911","comp":wrap,"position":[1360.,425.],"font_size":54.,"color":[1.,1.,1.,1.]}))?["path"].clone();
     let board=b.run("drawing.create",json!({"name":"标注","layer":"标注线","artboards":[{"name":"标注","origin":[0.,0.],"size":[320.,240.]}]}))?;
     let line=b.run("art.create",json!({"within":board["layer"],"objects":[{"kind":"path","name":"引线","outline":[{"anchors":[[160.,120.],[210.,70.],[300.,70.]]}],"set":{"fill:kind":{"type":"enum","value":"none"},"stroke:kind":{"type":"enum","value":"color"},"stroke:color":{"type":"color","value":[1.,1.,1.,1.]},"stroke:width":float(2.)}}]}))?;
@@ -354,15 +354,12 @@ fn linked(b: &mut Builder<'_>, car: &Car) -> Result<()> {
         json!({"name":"标注点","size":[10,10],"background":{"color":[1.,1.,1.]}}),
     )?;
     let dot = layer(b, &wrap, "footage", "标注点", &photo["path"])?;
-    let mut follow = Vec::new();
-    for (p, offset) in [(&title, [54, -64]), (&guide, [0, 0]), (&dot, [0, 0])] {
-        let src = format!(
-            "var s=comp(\"911 影棚\").layer(\"跟踪点\"); var p=s.toComp(s.anchorPoint); [p[0]+{},p[1]+{}]",
-            offset[0], offset[1]
-        );
-        follow.push(json!({"path":p,"attr":"transform:position","source":src}));
+    for (p, offset) in [(&title, [54., -64.]), (&guide, [0., 0.]), (&dot, [0., 0.])] {
+        b.run(
+            "scene.follow_point",
+            json!({"scene":subject,"point":anchor,"layer":p,"offset":offset}),
+        )?;
     }
-    b.run("attr.set_expressions", json!({"items":follow}))?;
     let seq=b.run("sequence.create",json!({"name":"911 成片","width":1920,"height":1080,"frame_rate":{"num":30,"den":1},"video_tracks":2,"audio_tracks":0}))?;
     let mut clips = vec![];
     for (i, (name, src)) in [("911 影棚", &studio), ("911 包装", &wrap)]

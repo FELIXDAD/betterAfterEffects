@@ -102,7 +102,7 @@ fn animate(value: &Json, out: &mut Json, frame: f64) {
 
 pub fn paint_attr(name: &str) -> Option<&'static str> {
     match name {
-        "01  车漆" | "Body" | "车漆" => Some("model:body_color"),
+        "01  车漆" | "Body" | "车漆" | "车身" => Some("model:body_color"),
         "02  顶漆" | "顶漆" => Some("model:roof_color"),
         _ => None,
     }
