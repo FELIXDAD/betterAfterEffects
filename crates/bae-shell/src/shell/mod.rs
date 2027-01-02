@@ -416,6 +416,29 @@ const MAX_DEVICE_RECOVERIES: u32 = 3;
 /// each program runs once, and all of them at the same time.
 const INSTANCE: &str = "bae-gui";
 
+// Keep preview builds independent while sharing settings. Both the lock and
+// the launch-forwarding channel must use the same build-specific name.
+fn instance_name(suite: bool, commit: &str) -> String {
+    if suite
+        && let Some(prefix) = commit.get(..9)
+        && prefix.bytes().all(|c| c.is_ascii_hexdigit())
+    {
+        return format!("{INSTANCE}-{prefix}");
+    }
+    INSTANCE.to_owned()
+}
+
+#[test]
+fn only_suite_instances_are_per_commit() {
+    assert_eq!(instance_name(false, "0123456789"), INSTANCE);
+    assert_eq!(instance_name(true, ""), INSTANCE);
+    assert_eq!(instance_name(true, "0123456789"), "bae-gui-012345678");
+    assert_ne!(
+        instance_name(true, "0123456789"),
+        instance_name(true, "abcde12345")
+    );
+}
+
 /// Runs the GUI until the window closes. Returns the process exit code.
 pub fn run(mut app: App, global: &GlobalOptions, prefs: Arc<bae_prefs::PrefsStore>) -> ExitCode {
     // The UI's system fonts load while the window and GPU are being set up.
@@ -424,8 +447,9 @@ pub fn run(mut app: App, global: &GlobalOptions, prefs: Arc<bae_prefs::PrefsStor
     let dirs = app.resource::<AppDirs>().cloned();
 
     // One GUI per user, except for smoke tests (CI, or next to a running instance).
+    let name = instance_name(bae_platform::is_suite(), env!("BAE_BUILD_SHA"));
     let mut instance = match (&dirs, global.smoke_test) {
-        (Some(dirs), None) => match SingleInstance::acquire(&dirs.state, INSTANCE) {
+        (Some(dirs), None) => match SingleInstance::acquire(&dirs.state, &name) {
             Ok(guard) => Some(guard),
             Err(SingleInstanceError::AlreadyRunning { pid }) => {
                 // AE's single instance: the running one opens the projects
@@ -437,7 +461,7 @@ pub fn run(mut app: App, global: &GlobalOptions, prefs: Arc<bae_prefs::PrefsStor
                     .collect::<std::io::Result<Vec<_>>>()
                     .and_then(|paths| {
                         let paths = crate::elsewhere::with_show(paths, global.show.as_deref());
-                        bae_platform::single_instance::forward(&dirs.state, INSTANCE, &paths)
+                        bae_platform::single_instance::forward(&dirs.state, &name, &paths)
                     });
                 return match forwarded {
                     Ok(()) => ExitCode::SUCCESS,
