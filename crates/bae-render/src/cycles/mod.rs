@@ -3,7 +3,7 @@
 mod cache;
 mod client;
 pub use cache::{Pending, Stream, View};
-pub(crate) use cache::{composite, resolve};
+pub(crate) use cache::{composite, prefetch, resolve};
 mod scene;
 
 use client::Client;

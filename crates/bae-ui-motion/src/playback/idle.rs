@@ -55,6 +55,13 @@ impl Plan {
         })
     }
 
+    pub(super) fn forward(self) -> Self {
+        Self {
+            order: Order::FromCurrent,
+            ..self
+        }
+    }
+
     /// One frame by ordinal, so long compositions never allocate a list of times.
     pub(super) fn frame(self, n: i64) -> Option<i64> {
         let count = self.last - self.first + 1;

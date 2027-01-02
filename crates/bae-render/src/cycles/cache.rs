@@ -8,7 +8,7 @@ use crate::{
 };
 use bae_anim::EvaluatedComp;
 use bae_gpu::wgpu;
-use bae_model::{Stage, Time};
+use bae_model::{PrimPath, Stage, Time};
 use parking_lot::{Condvar, Mutex};
 use rustc_hash::FxHashMap;
 use std::collections::VecDeque;
@@ -39,6 +39,22 @@ impl Key {
             samples: scene.samples,
             linear,
         }
+    }
+
+    fn preview(scene: &Scene, linear: bool) -> (Self, Self) {
+        let full = Self {
+            samples: scene.samples.max(32),
+            ..Self::new(scene, linear)
+        };
+        let quick = Settings::preview(scene, true);
+        (
+            full,
+            Self {
+                size: [quick.width, quick.height],
+                samples: quick.samples,
+                ..full
+            },
+        )
     }
 
     fn hash64(self) -> u64 {
@@ -293,6 +309,7 @@ impl Pending {
 struct Job {
     key: Key,
     scene: Arc<Scene>,
+    disk: Key,
     ticket: Arc<Ticket>,
     idle: bool,
     moving: bool,
@@ -323,6 +340,9 @@ impl Queue {
         Ok(())
     }
     fn save(&mut self, frame: Arc<Frame>) {
+        if let Some(i) = self.ready.iter().position(|f| f.key == frame.key) {
+            self.bytes -= self.ready.remove(i).unwrap().data.len();
+        }
         self.bytes += frame.data.len();
         self.ready.push_front(frame);
         while self.bytes > BUDGET && self.ready.len() > 1 {
@@ -363,7 +383,7 @@ pub(super) fn viewport(job: super::ViewportJob) -> std::io::Result<()> {
     Ok(())
 }
 
-fn request(scene: Arc<Scene>, key: Key, view: Option<&View>) -> Arc<Ticket> {
+fn request(scene: Arc<Scene>, key: Key, disk: Key, view: Option<&View>) -> Arc<Ticket> {
     let mut queue = CACHE.lock();
     let idle = view.is_some_and(|v| v.idle);
     let moving = view.is_some_and(|v| v.moving);
@@ -389,6 +409,7 @@ fn request(scene: Arc<Scene>, key: Key, view: Option<&View>) -> Arc<Ticket> {
     queue.busy.insert(key, ticket.clone());
     let job = Job {
         key,
+        disk,
         scene,
         ticket: ticket.clone(),
         idle,
@@ -453,9 +474,7 @@ fn worker() {
         };
         let result = if job.ticket.stale() {
             Err("Cycles frame superseded".into())
-        } else if !job.moving
-            && let Some(frame) = job.key.read()
-        {
+        } else if let Some(frame) = job.disk.read() {
             Ok(frame)
         } else {
             render(&mut client, device, &job)
@@ -549,6 +568,64 @@ fn render(client: &mut Client, device: &str, job: &Job) -> Answer {
     result.ok_or_else(|| "Cycles frame incomplete".into())
 }
 
+/// Traverses the evaluated tree, including edited clip time maps and nested
+/// precomps. Speculation never blocks a playback lane or draws 2D layers.
+pub(crate) fn prefetch(
+    stage: &Stage,
+    ec: &EvaluatedComp,
+    assets: &AssetFiles,
+    view: &View,
+) -> Vec<Pending> {
+    struct Pass<'a> {
+        stage: &'a Stage,
+        assets: &'a AssetFiles,
+        view: &'a View,
+        linear: bool,
+        pending: Vec<Pending>,
+    }
+    impl Pass<'_> {
+        fn visit(&mut self, ec: &EvaluatedComp, instance: Option<&PrimPath>) {
+            if self.view.stale() {
+                return;
+            }
+            if super::selected(self.stage, &ec.path, instance) {
+                let camera = crate::anim::active_camera(ec, crate::LayerSwitchUse::CURRENT)
+                    .unwrap_or_else(|| {
+                        crate::Camera::default_for(ec.width, ec.height, ec.pixel_aspect)
+                    });
+                if let Some(scene) = Scene::evaluate(self.stage, ec, camera, self.assets, false) {
+                    let (full, quick) = Key::preview(&scene, self.linear);
+                    let key = if self.view.moving { quick } else { full };
+                    let cached = CACHE.lock().lookup(full).is_some();
+                    if !cached {
+                        let ticket = request(scene, key, full, Some(self.view));
+                        self.pending.push(Pending(ticket.state.clone()));
+                    }
+                }
+            }
+            for layer in &ec.layers {
+                if layer.visible
+                    && let bae_anim::LayerSource::Comp {
+                        nested: Some(child),
+                        ..
+                    } = &layer.source
+                {
+                    self.visit(child, Some(&layer.path));
+                }
+            }
+        }
+    }
+    let mut pass = Pass {
+        stage,
+        assets,
+        view,
+        linear: crate::input::project_working_space(stage).linearize,
+        pending: Vec::new(),
+    };
+    pass.visit(ec, None);
+    pass.pending
+}
+
 pub(crate) fn composite(
     stage: &Stage,
     ec: &EvaluatedComp,
@@ -556,18 +633,16 @@ pub(crate) fn composite(
     rc: &mut RenderComp,
     view: Option<&View>,
     pending: &mut Vec<Pending>,
+    provisional: &mut bool,
 ) -> Result<(), RenderError> {
     let camera = rc.view_camera();
     let Some(scene) = Scene::evaluate(stage, ec, camera, assets, view.is_none()) else {
         return Ok(());
     };
-    let full = Key::new(&scene, rc.working_space.linearize);
-    let preview = Settings::preview(&scene, true);
-    let quick = Key {
-        size: [preview.width, preview.height],
-        samples: 1,
-        ..full
-    };
+    let (mut full, quick) = Key::preview(&scene, rc.working_space.linearize);
+    if view.is_none() {
+        full.samples = scene.samples;
+    }
     let moving = view.is_some_and(|v| v.moving);
     let key = if moving { quick } else { full };
     // Nothing from another frame, camera, material or project revision may
@@ -576,7 +651,7 @@ pub(crate) fn composite(
     let frame = if let Some(frame) = cached {
         frame
     } else {
-        let ticket = request(scene.clone(), key, view);
+        let ticket = request(scene.clone(), key, full, view);
         if view.is_none() {
             ticket.wait().map_err(RenderError::Other)?
         } else {
@@ -589,6 +664,7 @@ pub(crate) fn composite(
                 Some(Ok(frame)) => frame,
                 Some(Err(_)) => return Ok(()),
                 None => {
+                    *provisional = true;
                     pending.push(Pending(ticket.state.clone()));
                     let Some(frame) = CACHE.lock().lookup(quick) else {
                         return Ok(());
@@ -598,6 +674,7 @@ pub(crate) fn composite(
             }
         }
     };
+    *provisional |= frame.key != full;
     let i = scene.layers[0];
     let path = rc.layers[i].path.clone();
     for &j in &scene.layers[1..] {

@@ -50,3 +50,18 @@ pub fn menu(ui: &mut Ui, cx: &mut PanelContext<'_>, path: &PrimPath) -> bool {
     ui.separator();
     true
 }
+
+pub fn notice(painter: &egui::Painter, rect: egui::Rect) {
+    let label = painter.layout_no_wrap(
+        tr(FALLBACK).to_owned(),
+        egui::FontId::proportional(12.),
+        egui::Color32::WHITE,
+    );
+    let at = rect.left_bottom() + egui::vec2(12., -label.size().y - 12.);
+    painter.rect_filled(
+        egui::Rect::from_min_size(at, label.size()).expand(4.),
+        3.,
+        egui::Color32::from_black_alpha(170),
+    );
+    painter.galley(at, label, egui::Color32::WHITE);
+}

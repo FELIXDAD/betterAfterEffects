@@ -340,6 +340,9 @@ impl MonitorPanel {
             }
             let all = Rect::from_min_max(pos2(0.0, 0.0), pos2(1.0, 1.0));
             p.image(picture, frame, all, Color32::WHITE);
+            if screen.cycles_missing() {
+                bae_ui_panels::cycles::notice(&p, frame.intersect(room));
+            }
         }
         if session.deck == Deck::Program {
             bae_ui::suite::canvas(ui, picture_start, frame.intersect(room), image.is_some());

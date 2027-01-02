@@ -667,23 +667,48 @@ fn run_lane(
                 version.stage.clone(),
                 shared.state.lock().unwrap().soon(time),
             );
-            let view = {
+            let (view, moving, ahead) = {
                 let state = shared.state.lock().unwrap();
                 let moving = state.demand.as_ref().is_some_and(|d| !d.stands_still());
                 let idle = state
                     .demand
                     .as_ref()
                     .is_some_and(|d| d.at != time && !moving);
-                state.cycles.view(moving, idle)
+                let stream = if idle {
+                    &state.cycles_idle
+                } else {
+                    &state.cycles
+                };
+                let ahead = state.demand.as_ref().filter(|_| moving).and_then(|d| {
+                    let next = d
+                        .rate
+                        .frame_to_time(d.rate.time_to_frame(time) + 4 * stride);
+                    (next >= d.range.start && next < d.range.end).then_some(next)
+                });
+                (stream.view(moving, idle), moving, ahead)
             };
-            local.anim.follow_cycles(view);
+            local.anim.follow_cycles(view.clone());
             let prepared = local.frame(version, epoch, time, stride).and_then(|job| {
-                if !local.anim.cycles_pending().is_empty() {
+                if local.anim.cycles_active() || local.anim.cycles_missing() {
                     let mut state = shared.state.lock().unwrap();
                     if state.epoch == epoch {
-                        state
-                            .tracing_frames
-                            .insert(time, local.anim.cycles_pending().to_vec());
+                        state.cycles_active |= local.anim.cycles_active();
+                        state.cycles_missing = local.anim.cycles_missing();
+                        if local.anim.cycles_provisional() {
+                            state
+                                .tracing_frames
+                                .insert(time, (moving, local.anim.cycles_pending().to_vec()));
+                        } else {
+                            state.tracing_frames.remove(&time);
+                        }
+                    }
+                    drop(state);
+                    if local.anim.cycles_active()
+                        && let Some(next) = ahead
+                    {
+                        local
+                            .anim
+                            .prefetch_cycles(&job.stage, &scene.key.path, next, view);
                     }
                 }
                 // Superseded meanwhile: no graph for it.

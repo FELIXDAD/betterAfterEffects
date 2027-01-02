@@ -4,7 +4,7 @@
 use std::collections::VecDeque;
 use std::path::PathBuf;
 use std::sync::{Arc, Condvar, Mutex, MutexGuard, PoisonError};
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
 use bae_anim::AttrOverride;
 use bae_app::Registry;
@@ -79,12 +79,17 @@ struct State {
     spare: Vec<OutputTarget>,
     repaint: Option<egui::Context>,
     quit: bool,
+    cycles_missing: bool,
+    idle_after: Option<Instant>,
+    visible: Option<Instant>,
+    next_idle: Option<Time>,
     /// Pictures that were left out since it plays.
     late: u32,
 }
 
 struct Shared {
     cycles: bae_render::cycles::Stream,
+    idle: bae_render::cycles::Stream,
     state: Mutex<State>,
     wake: Condvar,
 }
@@ -106,6 +111,7 @@ impl Screen {
     pub fn new(gpu: Arc<GpuContext>, registry: Arc<ViewportTextureRegistry>, kit: Kit) -> Self {
         let shared = Arc::new(Shared {
             cycles: Default::default(),
+            idle: Default::default(),
             state: Mutex::default(),
             wake: Condvar::new(),
         });
@@ -127,7 +133,10 @@ impl Screen {
 
     /// Says what is to be seen now; nothing is done where that is on the way already.
     pub fn want(&self, w: &Wanted<'_>, repaint: &egui::Context) {
+        let active = repaint.input(|i| !i.raw.events.is_empty() || i.pointer.any_down());
+        let now = Instant::now();
         let mut state = self.shared.lock();
+        state.visible = Some(now);
         let known = state.scene.as_ref().is_some_and(|s| {
             s.revision == w.stage.revision()
                 && s.path == *w.path
@@ -147,7 +156,14 @@ impl Screen {
         }
         let still = w.speed == 0.0;
         let jump = !still && (state.at.0 - w.at.0).abs() > w.frame.0.abs() * 4;
-        if !known || state.speed != w.speed || jump || (still && state.at != w.at) {
+        let changed = !known || state.speed != w.speed || jump || (still && state.at != w.at);
+        if active || changed {
+            self.shared.idle.invalidate();
+            state.idle_after = Some(now + Duration::from_millis(650));
+            state.next_idle = None;
+        }
+        if changed {
+            state.cycles_missing = false;
             self.shared.cycles.invalidate();
             while let Some(old) = state.ready.pop_front() {
                 state.spare.push(old.target);
@@ -203,6 +219,10 @@ impl Screen {
         }
         let handle = self.registry.display_handle(self.id)?;
         Some(egui::TextureId::User(handle))
+    }
+
+    pub(super) fn cycles_missing(&self) -> bool {
+        self.shared.lock().cycles_missing
     }
 
     pub(super) fn program_texture(&self) -> Option<wgpu::Texture> {
@@ -326,6 +346,7 @@ impl Posters {
 impl Drop for Screen {
     fn drop(&mut self) {
         self.shared.cycles.invalidate();
+        self.shared.idle.invalidate();
         self.shared.lock().quit = true;
         self.shared.wake.notify_all();
         self.registry.remove(self.id);
@@ -370,6 +391,7 @@ impl Painter {
 
     fn run(mut self, shared: &Shared) {
         let mut state = shared.lock();
+        let mut warming: Vec<bae_render::cycles::Pending> = Vec::new();
         loop {
             if state.quit {
                 return;
@@ -399,12 +421,61 @@ impl Painter {
                         .0;
                     continue;
                 }
+                // The program monitor also serves grading. Posters do not
+                // renew the visibility lease, nor should hidden monitors.
+                if state.speed == 0.
+                    && self.anim.cycles_active()
+                    && state.frame.0 > 0
+                    && state
+                        .visible
+                        .is_some_and(|t| t.elapsed() < Duration::from_millis(1500))
+                    && let Some(scene) = state.scene.clone()
+                    && scene.step <= 4
+                    && scene.held.is_empty()
+                    && let Some((_, stage)) = &self.stage
+                {
+                    if state.next_idle.is_none() {
+                        warming.clear();
+                    }
+                    let next = state.next_idle.unwrap_or(state.at + state.frame);
+                    if next < state.end {
+                        let delay = state
+                            .idle_after
+                            .map(|t| t.saturating_duration_since(Instant::now()))
+                            .unwrap_or_default();
+                        if !delay.is_zero() || warming.iter().any(|t| !t.finished()) {
+                            state = shared
+                                .wake
+                                .wait_timeout(state, delay.max(Duration::from_millis(40)))
+                                .unwrap_or_else(PoisonError::into_inner)
+                                .0;
+                            continue;
+                        }
+                        let view = shared.idle.view(false, true);
+                        state.next_idle = Some(next + state.frame);
+                        if let Some(ctx) = &state.repaint {
+                            ctx.request_repaint_after(Duration::from_millis(500));
+                        }
+                        drop(state);
+                        warming = self.anim.prefetch_cycles(stage, &scene.path, next, view);
+                        state = shared.lock();
+                        continue;
+                    }
+                }
                 let waited = shared.wake.wait(state);
                 state = waited.unwrap_or_else(PoisonError::into_inner);
                 continue;
             };
             let (turn, plays) = (state.turn, state.speed != 0.0);
             self.anim.follow_cycles(shared.cycles.view(plays, false));
+            let ahead = Time(
+                time.0
+                    + state.frame.0
+                        * AHEAD as i64
+                        * (state.speed.abs().round().max(1.) * state.speed.signum()) as i64,
+            );
+            let speculate = (plays && ahead >= Time::ZERO && ahead < state.end)
+                .then(|| (ahead, shared.cycles.view(true, false)));
             let spare = state.spare.pop();
             drop(state);
             let drawn = self.follow(&scene).and_then(|()| {
@@ -426,9 +497,18 @@ impl Painter {
                 }
                 Ok(None)
             });
+            if self.anim.cycles_active()
+                && let Some((next, view)) = speculate
+                && let Some((_, stage)) = &self.stage
+            {
+                self.anim.prefetch_cycles(stage, &scene.path, next, view);
+            }
             self.last = Some((turn, time));
             state = shared.lock();
             state.finished = Some(turn);
+            if state.turn == turn {
+                state.cycles_missing = self.anim.cycles_missing();
+            }
             match drawn {
                 Ok(Some(target)) => {
                     let drawn = Drawn {

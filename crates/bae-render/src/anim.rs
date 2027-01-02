@@ -143,6 +143,9 @@ pub enum ProxyUse {
 #[derive(Debug)]
 pub struct AnimEvaluator {
     cycles_pending: Vec<crate::cycles::Pending>,
+    cycles_active: bool,
+    cycles_missing: bool,
+    cycles_provisional: bool,
     cycles_view: Option<crate::cycles::View>,
     cycles_stream: crate::cycles::Stream,
     #[cfg(feature = "media")]
@@ -206,6 +209,9 @@ impl AnimEvaluator {
     pub fn new(base_dir: Option<PathBuf>) -> Self {
         Self {
             cycles_pending: Vec::new(),
+            cycles_active: false,
+            cycles_missing: false,
+            cycles_provisional: false,
             cycles_view: None,
             cycles_stream: Default::default(),
             #[cfg(feature = "media")]
@@ -249,6 +255,30 @@ impl AnimEvaluator {
         self.cycles_view = Some(view);
     }
 
+    pub fn cycles_missing(&self) -> bool {
+        self.cycles_missing
+    }
+    pub fn cycles_active(&self) -> bool {
+        self.cycles_active
+    }
+    pub fn cycles_provisional(&self) -> bool {
+        self.cycles_provisional
+    }
+
+    /// Prepares path-traced source pixels only. The actual frame will independently
+    /// derive its key from the scene as evaluated at presentation time.
+    pub fn prefetch_cycles(
+        &mut self,
+        stage: &Stage,
+        path: &PrimPath,
+        time: Time,
+        view: crate::cycles::View,
+    ) -> Vec<crate::cycles::Pending> {
+        if let Ok(ec) = self.inner.evaluate_comp(stage, path, time) {
+            return crate::cycles::prefetch(stage, &ec, &self.assets, &view);
+        }
+        Vec::new()
+    }
     pub fn cycles_pending(&self) -> &[crate::cycles::Pending] {
         &self.cycles_pending
     }
@@ -459,6 +489,9 @@ impl AnimEvaluator {
     ) -> Result<RenderComp, RenderError> {
         if depth == 0 {
             self.cycles_pending.clear();
+            self.cycles_active = false;
+            self.cycles_missing = false;
+            self.cycles_provisional = false;
         }
         self.convert_nested(stage, ec, depth, &[], None)
     }
@@ -565,7 +598,11 @@ impl AnimEvaluator {
         }
         if (depth > 0 || self.cycles_view.is_some() || self.purpose == RenderPurpose::Final)
             && crate::cycles::selected(stage, &ec.path, instance.first().map(|(layer, _)| *layer))
-            && crate::cycles::program().is_some()
+            && {
+                let installed = crate::cycles::program().is_some();
+                self.cycles_missing |= !installed;
+                installed
+            }
         {
             let wait = self.purpose == RenderPurpose::Final && !crate::is_interactive_thread();
             let fallback = self.cycles_stream.view(true, false);
@@ -574,6 +611,7 @@ impl AnimEvaluator {
             } else {
                 Some(self.cycles_view.as_ref().unwrap_or(&fallback))
             };
+            self.cycles_active = true;
             crate::cycles::composite(
                 stage,
                 ec,
@@ -581,6 +619,7 @@ impl AnimEvaluator {
                 &mut rc,
                 view,
                 &mut self.cycles_pending,
+                &mut self.cycles_provisional,
             )?;
         }
         crate::sequence::assemble(&mut rc, ec);
