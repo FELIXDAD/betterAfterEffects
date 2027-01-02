@@ -92,6 +92,59 @@ fn at(stage: &Stage, path: &str, seconds: f64) -> EvaluatedComp {
         .unwrap()
 }
 
+#[test]
+fn live_documents_in_source_monitor_and_sequence() {
+    let mut stage = project();
+    edit(&mut stage, |tx| {
+        create(
+            tx,
+            "/photo",
+            PrimType::PHOTO,
+            &[("width", Value::Int(480)), ("height", Value::Int(360))],
+        );
+        create(tx, "/photo/group", PrimType::PHOTO_LAYER, &[]);
+        create(tx, "/art", PrimType::DRAWING, &[]);
+        create(tx, "/art/artboards", PrimType::FOLDER, &[]);
+        create(
+            tx,
+            "/art/artboards/first",
+            PrimType::ARTBOARD,
+            &[("size", Value::Vec2([540., 300.]))],
+        );
+        create(
+            tx,
+            "/art/artboards/other",
+            PrimType::ARTBOARD,
+            &[("size", Value::Vec2([320., 180.]))],
+        );
+        create(tx, "/art/group", PrimType::ART_GROUP, &[]);
+        clip(tx, "/cut/v1/one", "/photo/group", [0., 1., 0.], &[]);
+        clip(tx, "/cut/v1/two", "/art/group", [1., 2., 0.], &[]);
+    });
+    let check = |frame: EvaluatedComp, path: &str, doc: &str, size: [u32; 2]| {
+        let LayerSource::Asset { asset, info, .. } = &frame.layers[0].source else {
+            panic!("no source for {path}")
+        };
+        assert_eq!(*asset, p(path));
+        assert_eq!(info.drawing.as_ref(), Some(&p(doc)));
+        assert_eq!([info.width, info.height], size);
+        assert!(info.has_video && !info.has_audio);
+    };
+    for (path, doc, size) in [
+        ("/photo", "/photo", [480, 360]),
+        ("/photo/group", "/photo", [480, 360]),
+        ("/art", "/art", [540, 300]),
+        ("/art/group", "/art", [540, 300]),
+        ("/art/artboards/other", "/art", [320, 180]),
+    ] {
+        let frame = at(&stage, path, 0.);
+        assert_eq!([frame.width, frame.height], size);
+        check(frame, path, doc, size);
+    }
+    check(at(&stage, "/cut", 0.), "/photo/group", "/photo", [480, 360]);
+    check(at(&stage, "/cut", 1.), "/art/group", "/art", [540, 300]);
+}
+
 fn names(comp: &EvaluatedComp) -> Vec<&str> {
     let seen = comp.layers.iter().filter(|l| l.visible);
     seen.map(|l| l.path.name()).collect()
