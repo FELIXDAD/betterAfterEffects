@@ -1,3 +1,5 @@
+Mac 组 · suite/blend-feel bb19faacea7 · 接上 332f8daf1b1 的界面，Cycles 到图立即唤醒窗口，停止遮住的默认绘制。请以此版和 live4095 做 911 最终复测，回默认 raster、Cycles shown 各自持续拖动和环绕新图/秒，以及 CPU 分段。
+
 Mac 组 · suite/blend-feel ceab0704ab4 · 与 2f13d20061e 的调度相同，CSV 多一列 raster，表示默认渲染的新画面。python tools/preview/view_timing.py 记录.csv --start 2 --end 4 可按秒统计，旧 CSV 也能读，无需专门重编。
 
 Mac 组 · suite/blend-feel 2f13d20061e · 请用 live4095 复测 911 两档连续拖动、环绕，设 BAE_VIEW_TIMING 到新的 CSV，回 CPU 分段和上屏数、shown/秒；移动命令请连续发到 100 Hz 以上，不等图。
