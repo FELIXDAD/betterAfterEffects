@@ -1,0 +1,36 @@
+name: Check local file type fallbacks
+on:
+  push:
+    branches: [tmp/suite-icons-window]
+permissions:
+  contents: read
+jobs:
+  file-icons:
+    strategy:
+      max-parallel: 1
+      fail-fast: false
+      matrix:
+        os: [windows-latest, ubuntu-latest]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 30
+    env:
+      CARGO_PROFILE_DEV_DEBUG: 0
+      CARGO_INCREMENTAL: 0
+    steps:
+      - uses: actions/checkout@v4
+      - if: runner.os == 'Linux'
+        run: sudo apt-get update && sudo apt-get install -y xvfb xauth mesa-vulkan-drivers libxkbcommon-x11-0
+      - name: Build icon window
+        run: cargo build -p bae-ui --example file_icons --message-format short
+      - if: runner.os == 'Windows'
+        timeout-minutes: 2
+        run: .\target\debug\examples\file_icons.exe
+      - if: runner.os == 'Linux'
+        timeout-minutes: 2
+        run: xvfb-run -a ./target/debug/examples/file_icons
+      - uses: actions/upload-artifact@v4
+        with:
+          name: fallback-${{ runner.os }}
+          path: fallback.png
+          if-no-files-found: error
+          retention-days: 1

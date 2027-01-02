@@ -41,7 +41,8 @@ tracing.workspace = true
 # hiding tests that run without fonts (bae_ui::testing::ctx_with_fonts).
 [dev-dependencies]
 egui_kittest.workspace = true
-eframe = { version = "0.36.2", default-features = false, features = ["wgpu_no_default_features"] }
+image = { workspace = true, features = ["png"] }
+eframe = { version = "0.36.2", default-features = false, features = ["wgpu","default_fonts","x11"] }
 wgpu.workspace = true
 
 [lints]
