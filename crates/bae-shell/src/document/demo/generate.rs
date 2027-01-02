@@ -415,7 +415,72 @@ impl Builder<'_> {
         }
         Ok(c)
     }
+    // A local calibration scene for the viewport. No model or palette is
+    // embedded in the binary, and this builder only exists in preview-tour.
+    fn calibration(&mut self, file: &std::path::Path) -> Result<(Json, Json)> {
+        let c = self.comp("Material")?;
+        let source = bae_render::model::load(file).map_err(anyhow::Error::msg)?;
+        self.run("layer.create", json!({"comp":c,"kind":"solid","name":"Sky","size":[1920,1080],"color":[244./255.,241./255.,234./255.,1.]}))?;
+        let floor = self.run(
+            "layer.create_mesh",
+            json!({"comp":c,"shape":"plane","name":"Ground"}),
+        )?;
+        let ground = &floor["path"];
+        let scale = 1508. / f64::from(source.size);
+        let elevation = 780.;
+        let middle = elevation - 1508. * f64::from(source.bounds()[1][1]);
+        self.set(ground, "mesh:width", float(8000.))?;
+        self.set(ground, "mesh:length", float(8000.))?;
+        self.set(ground, "transform:position", vec3([960., elevation, 0.]))?;
+        self.set(ground, "transform:rotation_x", float(-90.))?;
+        let input = bae_motion::ImportFile {
+            path: file.to_string_lossy().into_owned(),
+            name: file
+                .file_name()
+                .map(|name| name.to_string_lossy().into_owned()),
+            markers: vec![],
+            folder: None,
+            attrs: [
+                ("kind".into(), bae_model::Value::Enum("model".into())),
+                ("width".into(), bae_model::Value::Int(1000)),
+                ("height".into(), bae_model::Value::Int(1000)),
+            ]
+            .into(),
+        };
+        let model=self.run("item.import_scene",json!({"file":input,"comp":c,"centre":source.centre,"size":source.size,"unit_pixels":bae_render::model::UNIT_PIXELS}))?;
+        self.set(
+            &model,
+            "transform:scale",
+            vec3([scale * 100. / bae_render::model::UNIT_PIXELS; 3]),
+        )?;
+        self.set(&model, "transform:position", vec3([960., middle, 0.]))?;
+        self.set(
+            &model,
+            "material:casts_shadows",
+            json!({"type":"int","value":1}),
+        )?;
+        let path = std::env::var_os("BETTER_SAMPLE_PALETTE").context("Missing palette")?;
+        let palette: Json = serde_json::from_slice(&std::fs::read(path)?)?;
+        self.set(&model, bae_render::toon::ATTR, text(&palette.to_string()))?;
+        self.set(
+            ground,
+            bae_render::toon::ATTR,
+            text(&json!({"*":palette["Ground"]}).to_string()),
+        )?;
+        self.run("layer.create",json!({"name":"Key","kind":"light","comp":c,"position_3d":[760.,-20.,-500.],"point_of_interest":[960.,780.,0.],
+            "light":{"light_type":"parallel","intensity":100.,"casts_shadows":true}}))?;
+        self.run(
+            "layer.create",
+            json!({"name":"View","kind":"camera","comp":c,"position_3d":[3116.385,249.195,-2156.385],
+            "point_of_interest":[960.,516.,0.],"camera":{"camera_type":"two_node","zoom":3000.}}),
+        )?;
+        Ok((c, model))
+    }
+
     fn scene(&mut self, bg: &Json) -> Result<(Json, Json)> {
+        if let Some(file) = std::env::var_os("BETTER_SAMPLE_MODEL") {
+            return self.calibration(std::path::Path::new(&file));
+        }
         let c = self.comp("三维")?;
         self.footage(&c, "背景", bg, [960., 540.])?;
         let mut cube = Json::Null;
@@ -545,6 +610,7 @@ pub(super) fn build(doc: &mut Document) -> Result<()> {
     let views =
         json!({"logo":logo,"background":edge,"intro":intro,"cube":cube,"icons":icons,"clip":clip});
     b.set(&seq, "preview:demo", text(&views.to_string()))?;
+    doc.walkthrough = super::bookmarks(doc.stage());
     doc.clear_undo();
     doc.mark_saved();
     doc.mark_versions_saved();
