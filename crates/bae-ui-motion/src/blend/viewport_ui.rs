@@ -125,6 +125,10 @@ fn add_popup(ui: &Ui, cx: &mut PanelContext<'_>, origin: egui::Pos2) {
 }
 
 fn shading(ui: &mut Ui, cx: &mut PanelContext<'_>) {
+    let active = common::session(cx.resources).lock().active_comp.clone();
+    let rendered = active.as_ref().is_some_and(|p| {
+        bae_render::cycles::enabled(cx.stage, p) && bae_render::cycles::program().is_some()
+    });
     let colors = [
         Color32::from_rgb(200, 200, 200),
         Color32::from_rgb(170, 170, 170),
@@ -138,14 +142,29 @@ fn shading(ui: &mut Ui, cx: &mut PanelContext<'_>) {
             let (rect, resp) = ui.allocate_exact_size(vec2(18.0, theme::HEADER), Sense::click());
             let p = ui.painter();
             let mid = rect.center();
+            if i == if rendered { 3 } else { 1 } {
+                p.rect_filled(
+                    rect.shrink2(vec2(0., 2.)),
+                    3.,
+                    Color32::from_rgb(55, 101, 149),
+                );
+            }
             if i == 0 {
                 p.circle_stroke(mid, 6.0, Stroke::new(1.2, color));
             } else {
                 p.circle_filled(mid, 6.0, color);
                 p.circle_stroke(mid, 6.0, Stroke::new(1.0, theme::TOP));
             }
+            if i == 3 {
+                super::note_region(ui.ctx(), "cycles", rect);
+                resp.clone().on_hover_text(text("Rendered · Cycles"));
+            }
             if resp.clicked() {
-                widgets::unfinished(cx);
+                if i == 1 || i == 3 {
+                    super::cycles::select(ui, cx, i == 3);
+                } else {
+                    widgets::unfinished(cx);
+                }
             }
         }
     });

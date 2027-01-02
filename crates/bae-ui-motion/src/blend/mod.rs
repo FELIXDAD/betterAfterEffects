@@ -2,6 +2,8 @@
 //! The Blender workspace paints its own chrome; the AE layout keeps the older panels.
 
 mod chrome;
+mod cycles;
+pub(crate) use cycles::Viewport;
 mod keys;
 mod outliner;
 mod properties;
@@ -50,6 +52,16 @@ pub(crate) const ZH: &[(&str, &str)] = &[
     ),
     ("Light object", "灯光"),
     ("Base color", "材质颜色"),
+    ("World color", "世界颜色"),
+    ("Light color", "灯光颜色"),
+    ("Area light", "面光源"),
+    ("Transmission", "透射"),
+    ("Metallic", "金属度"),
+    ("Roughness", "粗糙度"),
+    ("Emission", "自发光"),
+    ("Strength", "强度"),
+    ("Samples", "采样次数"),
+    ("Transparent", "透明背景"),
     ("Transform handles", "变换手柄"),
     ("3D Viewport", "3D 视图"),
     ("Outliner", "大纲视图"),
@@ -71,6 +83,22 @@ pub(crate) const ZH: &[(&str, &str)] = &[
     ("File", "文件"),
     ("Edit", "编辑"),
     ("Render", "渲染"),
+    ("Rendered · Cycles", "渲染 · Cycles"),
+    ("samples", "次采样"),
+    (
+        "Install the optional Cycles component to render this view.",
+        "请安装可选的 Cycles 组件来渲染当前视图。",
+    ),
+    ("Download / installed size", "下载大小 / 安装大小"),
+    (
+        "Preview builds use the component next to the application.",
+        "预览版使用程序旁的配套组件，请将组件放到下列目录。",
+    ),
+    ("Download Cycles", "下载 Cycles"),
+    (
+        "Cycles unavailable. Showing real-time view.",
+        "Cycles 无法启动，正在显示实时画面。",
+    ),
     ("Window", "窗口"),
     ("Help", "帮助"),
     ("View", "视图"),

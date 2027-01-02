@@ -22,6 +22,7 @@ bae-anim.workspace = true
 bae-app.workspace = true
 bae-color.workspace = true
 bae-gpu.workspace = true
+bae-ipc.workspace = true
 bae-media = { workspace = true, optional = true }
 bae-model.workspace = true
 bae-package.workspace = true

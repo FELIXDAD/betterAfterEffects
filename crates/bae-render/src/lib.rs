@@ -42,6 +42,7 @@ mod collapse;
 mod color_pass;
 #[cfg(test)]
 mod compute_pass_tests;
+pub mod cycles;
 mod display_color;
 mod documents;
 pub mod effect;

@@ -946,6 +946,9 @@ impl SourceProviders {
 
     /// Resolves custom content.
     pub fn resolve(&self, content: &CustomContent) -> Result<Arc<dyn LayerSource>, RenderError> {
+        if let Some(frame) = crate::cycles::resolve(content) {
+            return Ok(frame);
+        }
         self.get(&content.provider)
             .ok_or_else(|| RenderError::MissingProvider(content.provider.clone()))?
             .source(content)

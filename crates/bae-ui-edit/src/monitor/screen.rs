@@ -361,12 +361,30 @@ impl Painter {
     }
 
     fn run(mut self, shared: &Shared) {
+        self.anim.follow_cycles();
         let mut state = shared.lock();
         loop {
             if state.quit {
                 return;
             }
             let Some((scene, time)) = self.next(&mut state) else {
+                if state.speed == 0.0 && !self.anim.cycles_pending().is_empty() {
+                    if self
+                        .anim
+                        .cycles_pending()
+                        .iter()
+                        .any(bae_render::cycles::Pending::finished)
+                    {
+                        self.last = None;
+                        continue;
+                    }
+                    state = shared
+                        .wake
+                        .wait_timeout(state, std::time::Duration::from_millis(40))
+                        .unwrap_or_else(PoisonError::into_inner)
+                        .0;
+                    continue;
+                }
                 let waited = shared.wake.wait(state);
                 state = waited.unwrap_or_else(PoisonError::into_inner);
                 continue;

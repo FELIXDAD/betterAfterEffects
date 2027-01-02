@@ -1,0 +1,239 @@
+//! Host for the optional native component. Only the render worker waits for
+//! IPC. Acknowledging a frame hands the mapping back to the component.
+use super::{Image, Scene, Settings};
+use bae_ipc::shm::Shm;
+use std::io::{self, BufRead, BufReader, Write};
+use std::process::{Child, Command, Stdio};
+use std::sync::{Arc, mpsc};
+use std::time::{Duration, Instant};
+
+#[cfg(unix)]
+type Input = std::os::unix::net::UnixStream;
+#[cfg(windows)]
+type Input = std::process::ChildStdin;
+
+const PING: u32 = u32::MAX;
+const ACK: u32 = u32::MAX - 1;
+
+struct Process {
+    child: Child,
+    input: Input,
+    rx: mpsc::Receiver<String>,
+    buffer: Shm,
+    last: Option<Arc<Scene>>,
+    serial: u32,
+    device: String,
+    capabilities: u32,
+}
+
+impl Drop for Process {
+    fn drop(&mut self) {
+        let _ = self.child.kill();
+        let _ = self.child.wait();
+    }
+}
+
+impl Process {
+    fn start(capacity: usize, device: &str) -> io::Result<Self> {
+        let exe = super::program().ok_or_else(|| io::Error::other("rimcycles missing"))?;
+        let buffer = Shm::create(capacity)?;
+        let mut cmd = Command::new(&exe);
+        cmd.current_dir(exe.parent().unwrap())
+            .stdout(Stdio::piped())
+            .stderr(Stdio::inherit())
+            .arg("--serve")
+            .arg(capacity.to_string());
+        #[cfg(unix)]
+        let input = {
+            use std::os::fd::OwnedFd;
+            let (host, child) = Input::pair()?;
+            cmd.stdin(Stdio::from(OwnedFd::from(child))).arg("-");
+            host.set_write_timeout(Some(Duration::from_secs(10)))?;
+            host
+        };
+        #[cfg(windows)]
+        {
+            use std::os::windows::process::CommandExt;
+            cmd.stdin(Stdio::piped())
+                .creation_flags(0x0800_0000)
+                .arg(buffer.name());
+        }
+        let mut child = cmd.arg(device).spawn()?;
+        #[cfg(windows)]
+        let input = child.stdin.take().unwrap();
+        let stdout = child.stdout.take().unwrap();
+        let (tx, rx) = mpsc::channel();
+        let mut process = Self {
+            child,
+            input,
+            rx,
+            buffer,
+            last: None,
+            serial: 0,
+            device: String::new(),
+            capabilities: 0,
+        };
+        std::thread::Builder::new()
+            .name("rimcycles-output".into())
+            .spawn(move || {
+                for line in BufReader::new(stdout).lines().map_while(Result::ok) {
+                    if line.starts_with("RIM1 ") && tx.send(line).is_err() {
+                        break;
+                    }
+                }
+            })?;
+        #[cfg(unix)]
+        process.buffer.send_fd(&process.input)?;
+        let ready = process
+            .rx
+            .recv_timeout(Duration::from_secs(30))
+            .map_err(io::Error::other)?;
+        let mut info = ready
+            .strip_prefix("RIM1 READY ")
+            .ok_or_else(|| io::Error::other(ready.clone()))?
+            .split_whitespace();
+        process.device = info
+            .next()
+            .ok_or_else(|| io::Error::other("missing device"))?
+            .to_owned();
+        process.capabilities = info.next().and_then(|v| v.parse().ok()).unwrap_or(127);
+        Ok(process)
+    }
+
+    fn command(&mut self, code: u32) -> io::Result<()> {
+        self.input.write_all(&code.to_le_bytes())?;
+        self.input.flush()
+    }
+
+    fn render(
+        &mut self,
+        scene: &Arc<Scene>,
+        s: Settings,
+        cancel: &impl Fn() -> bool,
+        receive: &mut impl FnMut(Image),
+    ) -> io::Result<()> {
+        self.serial = self.serial.wrapping_add(1).max(1);
+        let packet = scene.packet(self.last.as_deref(), self.serial, s, self.capabilities);
+        if packet.len() > (512 << 20) + 4 {
+            return Err(io::Error::other("scene message too large"));
+        }
+        self.input.write_all(&packet)?;
+        self.input.flush()?;
+        self.last = Some(scene.clone());
+        let start = Instant::now();
+        let mut last_seen = start;
+        let mut ping = start;
+        loop {
+            if cancel() {
+                return self.command(0);
+            }
+            if last_seen.elapsed() > Duration::from_secs(15)
+                || start.elapsed() > Duration::from_secs(600)
+            {
+                return Err(io::Error::new(io::ErrorKind::TimedOut, "rimcycles timeout"));
+            }
+            if ping.elapsed() >= Duration::from_secs(2) {
+                self.command(PING)?;
+                ping = Instant::now();
+            }
+            let msg = match self.rx.recv_timeout(Duration::from_millis(12)) {
+                Ok(msg) => msg,
+                Err(mpsc::RecvTimeoutError::Timeout) => continue,
+                Err(e) => return Err(io::Error::other(e)),
+            };
+            last_seen = Instant::now();
+            if msg == "RIM1 PONG" {
+                continue;
+            }
+            let mut fields = msg.split_whitespace();
+            if fields.next() != Some("RIM1") || fields.next() != Some("FRAME") {
+                return Err(io::Error::other(msg));
+            }
+            let mut number = || {
+                fields
+                    .next()
+                    .and_then(|v| v.parse::<u32>().ok())
+                    .ok_or_else(|| io::Error::other("invalid frame"))
+            };
+            let serial = number()?;
+            let samples = number()?;
+            let done = number()? == 1;
+            if serial != self.serial {
+                self.command(ACK)?;
+                continue;
+            }
+            let pixels =
+                bytemuck::cast_slice::<u8, [f32; 4]>(&self.buffer.map[..s.bytes()]).to_vec();
+            self.command(ACK)?;
+            receive(Image {
+                size: [s.width, s.height],
+                samples,
+                done,
+                device: self.device.clone(),
+                pixels,
+            });
+            if done {
+                return Ok(());
+            }
+        }
+    }
+}
+
+#[derive(Default)]
+pub(super) struct Client(Option<Process>);
+
+impl Client {
+    /// One fresh process and one full scene retry after a broken connection.
+    /// GPU setup failures fall back to the CPU backend of the same component.
+    pub fn render(
+        &mut self,
+        device: &str,
+        scene: &Arc<Scene>,
+        s: Settings,
+        cancel: impl Fn() -> bool,
+        mut receive: impl FnMut(Image),
+    ) -> io::Result<()> {
+        if s.width == 0
+            || s.height == 0
+            || s.width > 16384
+            || s.height > 16384
+            || s.bytes() > 1 << 30
+        {
+            return Err(io::Error::other("invalid image dimensions"));
+        }
+        for attempt in 0..=1 {
+            if cancel() {
+                return Ok(());
+            }
+            if self
+                .0
+                .as_ref()
+                .is_some_and(|p| p.buffer.map.len() < s.bytes())
+            {
+                self.0 = None;
+            }
+            let result = (|| {
+                if self.0.is_none() {
+                    self.0 = Some(Process::start(
+                        s.bytes().max(1024 * 1024 * 16),
+                        if attempt == 0 { device } else { "CPU" },
+                    )?);
+                }
+                self.0
+                    .as_mut()
+                    .unwrap()
+                    .render(scene, s, &cancel, &mut receive)
+            })();
+            if let Err(e) = result {
+                self.0 = None;
+                tracing::warn!("rimcycles: {e}");
+                if attempt == 1 {
+                    return Err(e);
+                }
+            } else {
+                return Ok(());
+            }
+        }
+        unreachable!()
+    }
+}

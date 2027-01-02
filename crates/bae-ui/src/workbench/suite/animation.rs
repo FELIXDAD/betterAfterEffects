@@ -219,6 +219,16 @@ struct Picture {
 }
 
 impl Picture {
+    // The viewer may publish vector guides before the GPU frame arrives.
+    // Lifting those would pin an empty wireframe for the whole expansion.
+    fn can_lift(&self) -> bool {
+        self.ready
+            && self
+                .items
+                .iter()
+                .any(|s| s.shape.texture_id() != egui::TextureId::default())
+    }
+
     fn at(&self, rect: Rect, alpha: f32) -> Self {
         // The animated aperture may be as flat as a clip. Cover it with the
         // original aspect ratio and crop, preserving round objects and type.
@@ -917,6 +927,7 @@ impl super::Workbench {
         // panel instances, so their renderers and font caches survive the visit.
         let kinds = self.kinds.snapshot();
         let mut host = super::Host {
+            first_panel: None,
             dismissed_coachmarks: None,
             save_requested: &mut false,
             panels: &mut self.panels,
@@ -1032,6 +1043,28 @@ impl Transition {
 }
 
 impl Navigator {
+    /// A drill starts on the exact source frame. Submit the new viewer during
+    /// that pass, then populate side panels on the next pass, before their
+    /// first nonzero opacity. Never defer a pass that has input to dispatch.
+    pub(in crate::workbench) fn first_panel(
+        &self,
+        ui: &Ui,
+        workspace: &str,
+    ) -> Option<&'static str> {
+        if !matches!(self.origin, Some((_, false)))
+            || self.animation.visible.panes.is_empty()
+            || ui.input(|i| !i.events.is_empty() || !i.keys_down.is_empty() || i.pointer.any_down())
+        {
+            return None;
+        }
+        match workspace {
+            "motion" | "blend" | "blender" => Some("composition"),
+            "draw" => Some("canvas"),
+            "photo" => Some("ps.canvas"),
+            _ => None,
+        }
+    }
+
     pub(in crate::workbench) fn use_prelayout(
         &mut self,
         workspace: &str,
@@ -1169,7 +1202,7 @@ impl Navigator {
                 && matches!(motion.origin, Some((_, false)))
                 && motion.from.overlay.is_none()
             {
-                motion.item = dest.image().filter(|p| p.ready).cloned();
+                motion.item = dest.image().filter(|p| p.can_lift()).cloned();
             }
             if ready && motion.handoff.is_none() {
                 motion.handoff = Some(seconds);
@@ -1359,6 +1392,18 @@ mod tests {
         }
         assert!((last.max - end.max).length() < 0.2);
         assert!(flight.picture(&destination, DURATION).is_none());
+    }
+
+    #[test]
+    fn drill_waits_for_a_texture_before_pinning_the_viewer() {
+        let rect = Rect::from_min_size(pos2(20., 10.), vec2(160., 90.));
+        let mut frame = image(rect, 7);
+        assert!(frame.can_lift());
+        frame.ready = false;
+        assert!(!frame.can_lift());
+        frame.ready = true;
+        frame.items[0].shape = Shape::rect_filled(rect, 0., Color32::GRAY);
+        assert!(!frame.can_lift());
     }
 
     #[test]

@@ -248,6 +248,13 @@ mod platform {
         pub map: Mapping,
     }
 
+    impl Shm {
+        /// Name for a native helper opening this same pagefile-backed section.
+        pub fn name(&self) -> &str {
+            &self.name
+        }
+    }
+
     fn wide(name: &str) -> Vec<u16> {
         name.encode_utf16().chain(Some(0)).collect()
     }
