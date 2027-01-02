@@ -11,6 +11,7 @@
 pub mod catalog;
 pub mod colors;
 pub mod columns;
+pub mod cycles;
 pub mod dates;
 pub mod disk_frames;
 pub mod effect_controls;

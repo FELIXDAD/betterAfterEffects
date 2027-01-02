@@ -494,6 +494,9 @@ pub(crate) fn layer_menu(
     layer: &PrimPath,
 ) -> Option<LayerMenuOut> {
     let mut off = Vec::new();
+    if !query::is_locked(cx.stage, layer) {
+        bae_ui_panels::cycles::menu(ui, cx, layer);
+    }
     if query::is_locked(cx.stage, layer) {
         off.push("Rename");
     }

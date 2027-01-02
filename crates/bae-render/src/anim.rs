@@ -783,6 +783,12 @@ impl AnimEvaluator {
         let guide_ok = !l.switches.guide || (depth == 0 && switches.guides);
         let mut out = RenderLayer::new(l.path.clone(), LayerContent::None);
         out.pace = l.pace;
+        if let LayerSource::Asset { asset, info, .. } = &l.source
+            && info.kind == "model"
+            && let Some(view) = stage.prim(asset)
+        {
+            out.paint = crate::model::Paint::from_asset(&view);
+        }
         // Advanced 3D extrudes 3D text and shape layers.
         out.extrusion = match (&l.geometry, ec.advanced_3d, l.switches.three_d) {
             (Some(g), true, true) => g.extrusion_depth,
