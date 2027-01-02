@@ -554,6 +554,7 @@ fn scrolling_four_thousand_sources() {
             },
         ]
     };
+    let mut missed = vec![];
     for view in [View::List, View::Icons] {
         fx.panel.set_view(view);
         for before in [true, false] {
@@ -582,10 +583,26 @@ fn scrolling_four_thousand_sources() {
         for _ in 0..25 {
             fx.frame(vec![]);
         }
-        assert!(fx.written.iter().any(|(s, _)| s.contains("3999")));
+        let last_names = fx
+            .written
+            .iter()
+            .filter(|(s, _)| s.starts_with("Shot"))
+            .map(|(s, _)| s.as_str())
+            .collect::<Vec<_>>();
+        let reached = last_names.iter().any(|s| s.contains("3999"));
+        println!(
+            "SCROLL view={view:?} reached={reached} first={:?} last={:?} pending={:?}",
+            last_names.first(),
+            last_names.last(),
+            fx.panel.scroll_to
+        );
+        if !reached {
+            missed.push(view);
+        }
         fx.panel.scroll_to_item(PrimPath::new("/P0000").unwrap());
         for _ in 0..25 {
             fx.frame(vec![]);
         }
     }
+    assert!(missed.is_empty(), "last row not reached: {missed:?}");
 }

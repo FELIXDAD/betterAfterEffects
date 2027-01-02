@@ -1014,6 +1014,8 @@ impl ProjectPanel {
     ) {
         egui::ScrollArea::vertical()
             .id_salt("project_icons")
+            // A residual wheel delta would cancel an animated reveal.
+            .animated(self.scroll_to.is_none())
             .max_height(height)
             .auto_shrink([false, false])
             .show(ui, |ui| {
@@ -1370,6 +1372,7 @@ impl Panel for ProjectPanel {
                         people: &people,
                     };
                     egui::ScrollArea::vertical()
+                        .animated(self.scroll_to.is_none())
                         .max_height(list_h)
                         .auto_shrink([false, false])
                         .show(ui, |ui| {
