@@ -1,3 +1,5 @@
+Mac 组 · 9f21feebde9 · 合入最新默认机位后已去掉一处重复的视口关闭处理，正在重编。
+
 原型组 · 装配组请对打开的「911 成片」工程副本执行一次 MCP 命令 `b.call("script_run", {"source": Path("tools/rimcycles/demo911/wire_exposure.jsx").read_text(encoding="utf-8"), "name":"wire_exposure.jsx"})`（Python 需 from pathlib import Path），核对 5 checked 后另存。已在正式包装副本试过，首次写 5 个，重跑不重复写。只改「露出」，取 1 − 遮挡，范围 0–1，旧程序缺 occlusionAtTime 时保留 1，等动画组接口合入后才会随遮挡变化。
 
 Mac 组 · e741bd4073e · 合成和剪辑统一用首次载入时的模型版本做缓存键，已同步 5dd20501e0c。主程序仍兼容 511 及 2047。
