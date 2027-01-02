@@ -1429,6 +1429,26 @@ impl Shell {
         }
     }
 
+    fn run_and_show(&mut self, inv: &mut Invocation) -> Outcome {
+        if inv.id != "suite.place" || !bae_platform::is_suite() {
+            return self.run_watched(inv);
+        }
+        let (outcome, output) = self.document.run_with_output(inv);
+        if matches!(outcome, Outcome::Changed) {
+            if let Ok(path) = serde_json::from_value::<bae_model::PrimPath>(output["show"].clone())
+            {
+                self.workspace.show(self.document.stage(), &path, None);
+            }
+            if let Some(monitor) = self.app.resource::<bae_ui::suite::SourceMonitor>()
+                && let Ok(path) =
+                    serde_json::from_value::<bae_model::PrimPath>(output["monitor"].clone())
+            {
+                (monitor.0)(&path);
+            }
+        }
+        outcome
+    }
+
     /// Runs a command id from a menu, shortcut, toolbar or panel: the focused
     /// panel and the workbench first, then the shell's own actions, then the
     /// document (undo/redo and `bae-model` commands).
@@ -1570,7 +1590,7 @@ impl Shell {
             // Edit ▸ Purge: the motion module empties the memory caches; the
             // undo steps and the disk cache belong to the shell.
             "motion.edit.purge" => self.purge(inv.params.get("what").and_then(|w| w.as_str())),
-            _ => match self.run_watched(&mut inv) {
+            _ => match self.run_and_show(&mut inv) {
                 Outcome::Changed => {
                     let notes = self.document.take_edit_notes();
                     if let Some(taken) = self.app.resource::<Arc<crate::agent_feed::TakeOvers>>() {

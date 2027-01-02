@@ -29,6 +29,7 @@ bae-vector.workspace = true
 # PDF stream decompression; the same zlib-rs build bae-model's zip already links.
 flate2.workspace = true
 kurbo.workspace = true
+roxmltree = "0.21.2"
 # The key of PDF files with permissions; what bae-cep uses.
 md5 = "0.7.0"
 # The images in an SVG.

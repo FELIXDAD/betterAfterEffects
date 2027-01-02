@@ -47,6 +47,8 @@ mod pdf;
 #[cfg(feature = "render")]
 pub mod render;
 mod svg;
+mod svg_read;
+pub use svg_read::open_svg;
 mod unlike;
 
 use std::path::Path;

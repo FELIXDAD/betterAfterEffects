@@ -4,6 +4,10 @@ pub mod input;
 pub mod leonardo;
 mod switcher;
 mod toolbar;
+pub(super) mod transfer;
+
+pub type Prepare = Box<dyn FnOnce() -> Result<serde_json::Value, String> + Send>;
+pub struct SourceMonitor(pub Box<dyn Fn(&PrimPath) + Send + Sync>);
 use super::*;
 use crate::Node;
 pub(crate) use animation::{Painted, mark};
@@ -13,6 +17,7 @@ use std::path::{Path, PathBuf};
 
 pub struct Suite {
     pub import: fn(&Resources, PathBuf),
+    pub prepare: fn(&Resources, Vec<PathBuf>, serde_json::Value),
     pub reduce_motion: bool,
     pub viewport: fn(&Context, &mut PanelContext<'_>, &str, bool),
 }
@@ -239,6 +244,7 @@ pub(super) struct Navigator {
     chooser: Option<switcher::Chooser>,
     hover: Option<(usize, f64)>,
     trail: Vec<Parent>,
+    copied: Vec<PrimPath>,
     last: [Option<String>; 6],
     origin: Option<(Rect, bool)>,
 }
@@ -303,6 +309,7 @@ impl Workbench {
     pub fn suite_open(&mut self, path: Option<&Path>) {
         if let Some(nav) = &mut self.suite {
             nav.trail.clear();
+            nav.copied.clear();
             nav.origin = None;
             if let Some(path) = path {
                 self.switch_workspace(face_for(path));
@@ -400,6 +407,7 @@ impl Workbench {
         if self.suite.is_none() || ctx.text_edit_focused() {
             return;
         }
+        self.clipboard(ctx, stage);
         if let Some(index) = input::destination(ctx) {
             self.suite.as_mut().unwrap().chooser = None;
             self.choose(index);

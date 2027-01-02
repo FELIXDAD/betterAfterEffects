@@ -19,7 +19,7 @@ mod live;
 mod names;
 mod objects;
 mod open;
-pub use open::open as open_document;
+pub use open::{open as open_document, prepare_drop};
 mod paint;
 mod same;
 mod save;

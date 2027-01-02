@@ -14,7 +14,7 @@ mod history;
 mod layers;
 mod names;
 mod open;
-pub use open::open as open_document;
+pub use open::{open as open_document, prepare_drop};
 mod painting;
 mod pictures;
 pub use pictures::footage;

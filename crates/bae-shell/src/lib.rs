@@ -16,6 +16,8 @@
 #[cfg(test)]
 mod acceptance;
 mod agent_feed;
+mod suite_drop;
+pub use suite_drop::prepare_drop;
 mod agent_host;
 mod agent_render;
 mod autosave;

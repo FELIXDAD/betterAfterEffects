@@ -71,6 +71,10 @@ impl AppModule for EditUiModule {
         bae_ui_panels::thumbnails::register(app);
         app.insert_resource(session.clone());
         if app.resource::<bae_ui::suite::Suite>().is_some() {
+            let monitor = source.clone();
+            app.insert_resource(bae_ui::suite::SourceMonitor(Box::new(move |path| {
+                monitor.lock().show(path)
+            })));
             leonardo::register(app);
         }
         actions::register(app, habits);

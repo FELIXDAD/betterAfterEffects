@@ -58,6 +58,16 @@ pub fn ask(resources: &Resources) {
     }
 }
 
+pub fn prepare_drop(resources: &Resources, file: PathBuf) -> bae_ui::suite::Prepare {
+    let blocks = resources.get::<OpenBlocks>().and_then(OpenBlocks::get);
+    Box::new(move || {
+        let blocks = blocks.ok_or_else(|| tr("No project").to_owned())?;
+        let opened =
+            command::open_file(&file, &blocks, &mut |_, _| true).map_err(|e| e.to_string())?;
+        Ok(json!({"photo":{"file":file,"read":command::read_ahead(opened)}}))
+    })
+}
+
 pub fn open(resources: &Resources, file: PathBuf) {
     let Some(actions) = resources.get::<Actions>().cloned() else {
         return;

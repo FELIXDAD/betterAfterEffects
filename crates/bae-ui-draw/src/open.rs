@@ -80,6 +80,25 @@ pub fn dropped(ui: &egui::Ui, resources: &Resources) {
     all(resources, known);
 }
 
+pub fn prepare_drop(resources: &Resources, file: PathBuf) -> bae_ui::suite::Prepare {
+    let project = resources.get::<ProjectFile>().and_then(ProjectFile::get);
+    let blocks = resources.get::<OpenBlocks>().cloned();
+    Box::new(move || {
+        let opened = if is(&file, &["svg"]) {
+            bae_interop_ai::open_svg(&std::fs::read_to_string(&file).map_err(|e| e.to_string())?)?
+        } else {
+            let (opened, own) =
+                bae_interop_ai::open_drawing_file(&file).map_err(|e| e.to_string())?;
+            keep(blocks.as_ref(), &opened.fingerprint, &own);
+            opened
+        };
+        let pictures = write_pictures(&opened, &folder(project.as_deref(), &file));
+        Ok(
+            json!({"drawing":{"file":file,"read":bae_interop_ai::read_ahead(opened),"pictures":pictures}}),
+        )
+    })
+}
+
 pub fn open(resources: &Resources, file: PathBuf) {
     let Some(actions) = resources.get::<Actions>().cloned() else {
         return;

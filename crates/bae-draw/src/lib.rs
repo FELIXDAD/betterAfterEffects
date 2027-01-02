@@ -24,7 +24,7 @@ pub mod units;
 
 pub use commands::{
     ColorMode, DrawModule, DrawingOutput, NewArt, NewArtboard, NewKind, NewMask, build,
-    register_commands,
+    new_outline, register_commands,
 };
 
 /// Where new drawings go. (They can be in any folder.)

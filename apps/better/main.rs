@@ -14,6 +14,15 @@ fn main() -> std::process::ExitCode {
                         "blend" => bae_ui_motion::blend::open(resources, path),
                         _ => {}
                     },
+                    prepare: |resources, files, params| {
+                        bae_shell::prepare_drop(
+                            resources,
+                            files,
+                            params,
+                            bae_ui_photo::prepare_drop,
+                            bae_ui_draw::prepare_drop,
+                        )
+                    },
                     reduce_motion: reduce_motion(),
                     viewport: bae_ui_motion::blend::viewport,
                 },
