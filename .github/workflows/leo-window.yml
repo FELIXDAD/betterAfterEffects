@@ -10,7 +10,7 @@ permissions:
 jobs:
   preview:
     runs-on: ubuntu-latest
-    timeout-minutes: 35
+    timeout-minutes: 45
     env:
       CARGO_PROFILE_DEV_DEBUG: 0
       CARGO_INCREMENTAL: 0
@@ -27,6 +27,7 @@ jobs:
           shared-key: leo-window
           cache-on-failure: true
       - run: cargo build -p better --features bae-shell/preview-tour --message-format short
+      - run: cargo test -p bae-ui-edit --lib --message-format short it_stops_behind_the_last_frame
       - name: Localized workspace matrix
         timeout-minutes: 21
         run: xvfb-run -a -s "-screen 0 5300x3060x24" /usr/bin/python3 tools/preview/workspace_matrix.py target/debug/better preview
