@@ -246,7 +246,7 @@ impl ActionHandler for Views {
 
 /// Illustrator's Essentials workspace, with the tools in two columns.
 fn workspace(suite: bool) -> WorkspacePreset {
-    let (tools, dock) = if suite { (42.67, 252.) } else { (86., 280.) };
+    let (tools, dock) = if suite { (39., 250.) } else { (86., 280.) };
     WorkspacePreset::new(
         TITLE,
         KEYMAP,

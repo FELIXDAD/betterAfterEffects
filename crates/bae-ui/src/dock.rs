@@ -1502,7 +1502,9 @@ impl Dock {
             let mins = frame_mins(&root, host);
             let viewers = viewer_frames(&root, host);
             let mut splitters = Vec::new();
-            let gap = if self.blend_chrome {
+            let gap = if crate::suite::leonardo::active(ui.ctx()) {
+                1.0
+            } else if self.blend_chrome {
                 2.0
             } else {
                 metrics::PANEL_GAP
@@ -1657,7 +1659,7 @@ impl Dock {
         }
         if self.suite_paint.is_some()
             && let [only] = frame.tabs.as_slice()
-            && only.kind() == "ps.options"
+            && matches!(only.kind(), "ps.options" | "ps.rail")
         {
             panel_contents(ui, rect, only, host);
             return;

@@ -6,7 +6,10 @@ use egui::{
 };
 
 fn cell(r: &mut Rect, width: f32) -> Rect {
-    let slot = Rect::from_center_size(r.right_center() - vec2(width * 0.5, 0.), vec2(width, 26.));
+    let slot = Rect::from_center_size(
+        r.right_center() - vec2(width * 0.5, 0.),
+        vec2(width, (r.height() - 3.).clamp(18., 26.)),
+    );
     r.max.x -= width + 6.;
     slot
 }

@@ -881,7 +881,11 @@ impl Workbench {
             .is_some()
             .then(|| self.caption(ui, cx.title, modal))
             .flatten();
-        if !leo && caption.is_none() {
+        let inline = self.suite.is_some()
+            && caption.is_none()
+            && cfg!(target_os = "macos")
+            && matches!(self.suite_index(), 1 | 3);
+        if !leo && !inline && caption.is_none() {
             titlebar::show(ui, cx.title, cx.dirty);
         }
 
@@ -889,18 +893,27 @@ impl Workbench {
         // AE 26: the toolbar right under the title bar's line, 40 pt, then a
         // 2 pt black gap above the panels.
         let blender_face = self.active == "blender";
-        let toolbar_h = if blender_face {
+        let toolbar_h = if inline {
+            if self.suite_index() == 1 { 35. } else { 23. }
+        } else if blender_face {
             (32.0 - titlebar::height()).max(0.)
         } else {
             metrics::TOOLBAR_H
         };
-        let toolbar_gap = if blender_face {
+        let toolbar_gap = if blender_face || leo || inline {
             0.0
         } else {
             metrics::TOOLBAR_GAP
         };
         let top = caption.map_or_else(
-            || full.top() + if leo { 0. } else { titlebar::height() },
+            || {
+                full.top()
+                    + if leo || inline {
+                        0.
+                    } else {
+                        titlebar::height()
+                    }
+            },
             |r| r.bottom(),
         );
         let toolbar =
@@ -928,8 +941,39 @@ impl Workbench {
                 .data_mut(|d| d.insert_temp(egui::Id::new("suite.workspace"), self.active.clone()));
             // The Blender face paints one bar over the title and this strip.
             if !blender_face {
-                let center = self.suite_bar(ui, cx.stage, toolbar, caption.is_some());
-                if center.width() > 90. {
+                let mut strip = toolbar;
+                if inline {
+                    // The title, application controls and document path share one row.
+                    strip.min.x += 64.;
+                    let controls = Rect::from_min_size(
+                        pos2(toolbar.left(), toolbar.center().y - 18.),
+                        vec2(64., 36.),
+                    );
+                    titlebar::page_controls(ui, controls, cx.dirty);
+                }
+                let center = self.suite_bar(ui, cx.stage, strip, caption.is_some());
+                if inline && center.width() > 200. {
+                    let handle = ui.interact(
+                        center,
+                        ui.id().with("suite.drag.title"),
+                        egui::Sense::click_and_drag(),
+                    );
+                    if handle.drag_started_by(egui::PointerButton::Primary) {
+                        ui.ctx().send_viewport_cmd(egui::ViewportCommand::StartDrag);
+                    } else if crate::clicks::double_clicked(&handle) {
+                        ui.ctx().send_viewport_cmd(egui::ViewportCommand::Maximized(
+                            !ui.input(|i| i.viewport().maximized.unwrap_or(false)),
+                        ));
+                    }
+                    ui.painter().with_clip_rect(center).text(
+                        pos2(toolbar.center().x, center.center().y),
+                        egui::Align2::CENTER_CENTER,
+                        cx.title,
+                        egui::FontId::proportional(12.),
+                        color::TEXT_STRONG,
+                    );
+                }
+                if !inline && center.width() > 90. {
                     let key = self.keymap_id();
                     if let Some(tb) = self.toolbars.get(&key) {
                         self.module_toolbar(ui, cx, &*tb, &key, center, center.right());

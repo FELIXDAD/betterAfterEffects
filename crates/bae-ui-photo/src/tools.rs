@@ -14,6 +14,55 @@ pub const CHOOSE: &str = "photo.tool";
 /// The panels.
 pub const TOOLS: &str = "ps.tools";
 pub const OPTIONS: &str = "ps.options";
+pub const RAIL: &str = "ps.rail";
+pub struct PanelRail;
+
+impl Panel for PanelRail {
+    fn tab(&self, _: &PanelContext<'_>) -> TabInfo {
+        TabInfo {
+            min_size: vec2(32., 70.),
+            ..TabInfo::new(tr("History"))
+        }
+    }
+
+    fn ui(&mut self, ui: &mut Ui, cx: &mut PanelContext<'_>) {
+        let r = ui.max_rect();
+        let ink = color::ICON;
+        ui.painter().rect_filled(r, 0., color::PANEL);
+        for (i, (label, id)) in [
+            ("History", crate::history::HISTORY),
+            ("Actions", "ps.actions"),
+        ]
+        .into_iter()
+        .enumerate()
+        {
+            let c = r.center_top() + vec2(0., 25. + i as f32 * 27.);
+            let b = Rect::from_center_size(c, vec2(26., 24.));
+            let hit = ui
+                .interact(b, ui.id().with(id), Sense::click())
+                .on_hover_text(tr(label));
+            let p = ui.painter();
+            if hit.hovered() {
+                p.rect_filled(b, 3., color::HOVER);
+            }
+            let stroke = Stroke::new(1.35, ink);
+            if i == 0 {
+                p.circle_stroke(c, 7., stroke);
+                p.line_segment([c - vec2(0., 4.), c], stroke);
+                p.line_segment([c, c + vec2(3., 2.)], stroke);
+            } else {
+                p.add(egui::Shape::convex_polygon(
+                    vec![c + vec2(-4., -7.), c + vec2(7., 0.), c + vec2(-4., 7.)],
+                    ink,
+                    Stroke::NONE,
+                ));
+            }
+            if hit.clicked() {
+                cx.open_panel(id);
+            }
+        }
+    }
+}
 pub const DEFAULT_COLORS: &str = "photo.default_colors";
 pub const SWAP_COLORS: &str = "photo.swap_colors";
 

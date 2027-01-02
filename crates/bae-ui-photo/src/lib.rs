@@ -86,6 +86,11 @@ impl AppModule for PhotoUiModule {
             }
         }
         let suite = app.resource::<bae_ui::suite::Suite>().is_some();
+        if suite {
+            let rail = PanelKind::new("History", |_| Box::new(tools::PanelRail));
+            app.register(tools::RAIL, rail.hidden_from_window_menu())
+                .expect("unique panel rail");
+        }
         if let Err(error) = app.register(WORKSPACE, workspace(suite)) {
             debug_assert!(false, "workspace: {error}");
         }
@@ -190,7 +195,7 @@ impl ActionHandler for Views {
 /// column, at the right colors, properties and layers one below the other.
 fn workspace(suite: bool) -> WorkspacePreset {
     let (tools, dock, options, [colors, props, layers]) = if suite {
-        (41.33, 323.33, 37.33, [165.33, 367.33, 783.33])
+        (39., 321., 35., [163., 357., 763.])
     } else {
         (76.0, 290.0, 36.0, [260.0, 250.0, 480.0])
     };
@@ -212,11 +217,15 @@ fn workspace(suite: bool) -> WorkspacePreset {
             },
         ),
     ]);
-    let middle = Node::row(vec![
+    let mut row = vec![
         (tools, Node::tabs(&[tools::TOOLS])),
-        (1390.0, Node::tabs(&[CANVAS])),
-        (dock, right),
-    ]);
+        (if suite { 1321. } else { 1390. }, Node::tabs(&[CANVAS])),
+    ];
+    if suite {
+        row.push((38., Node::tabs(&[tools::RAIL])));
+    }
+    row.push((dock, right));
+    let middle = Node::row(row);
     let all = Node::column(vec![
         (options, Node::tabs(&[tools::OPTIONS])),
         (960.0, middle),

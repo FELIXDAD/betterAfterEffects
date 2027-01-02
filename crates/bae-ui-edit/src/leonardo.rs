@@ -158,6 +158,14 @@ impl Panel for Grade {
         };
         let mut s = session.lock();
         s.sync(cx.stage);
+        if matches!(self.kind, Kind::Wheels | Kind::Curves) {
+            ui.data_mut(|d| {
+                d.insert_temp(
+                    Id::new("grade.curve.visible"),
+                    matches!(self.kind, Kind::Curves),
+                )
+            });
+        }
         if self.sequence != s.active {
             self.sequence = s.active.clone();
             self.stills.clear();
@@ -409,9 +417,9 @@ impl Grade {
         selected: Option<&Clip>,
     ) {
         let r = ui.max_rect();
-        let (content, toolbar) = r.split_top_bottom_at_y((r.bottom() - 34.).max(r.top()));
+        let (content, toolbar) = r.split_top_bottom_at_y((r.bottom() - 36.).max(r.top()));
         let (clips, tracks) =
-            content.split_top_bottom_at_y(content.top() + content.height() * 0.755);
+            content.split_top_bottom_at_y(content.top() + content.height() * 0.678);
         let p = ui.painter();
         p.rect_filled(clips, 0., skin::BAR);
         p.rect_filled(tracks, 0., skin::DARK);
@@ -564,7 +572,10 @@ impl Grade {
                 ));
             }
         }
-        let w = (toolbar.width() / 20.).min(60.);
+        let w = (toolbar.width() / 20.).min(52.);
+        let curves = ui
+            .data(|d| d.get_temp::<bool>(Id::new("grade.curve.visible")))
+            .unwrap_or(false);
         for (n, (key, text)) in [
             ("raw", "Camera Raw"),
             ("tiles", "Color match"),
@@ -602,7 +613,13 @@ impl Grade {
                 "scope" => Some("grade.scopes"),
                 _ => None,
             };
-            if skin::button(ui, b, key, text, id.is_some()).clicked() {
+            let active = match key {
+                "wheels" => !curves,
+                "curve" => curves,
+                "scope" => true,
+                _ => false,
+            };
+            if skin::button(ui, b, key, text, active).clicked() {
                 if let Some(id) = id {
                     cx.open_panel(bae_ui::PanelId::new(id));
                 } else {
@@ -791,7 +808,7 @@ fn curve(ui: &mut Ui, e: &mut GradeEdit<'_, '_>, channel: &mut usize) {
         }
     }
     let split = if body.width() > 335. {
-        (body.width() * 0.39).clamp(148., 202.)
+        (body.width() * 0.39).clamp(148., 242.)
     } else {
         0.
     };
@@ -1010,22 +1027,15 @@ fn curve(ui: &mut Ui, e: &mut GradeEdit<'_, '_>, channel: &mut usize) {
         p.line_segment([pos([0., v]), pos([1., v])], LINE);
         p.line_segment([pos([v, 0.]), pos([v, 1.])], LINE);
     }
-    let strength = curve_strength(e, *channel);
-    let clip = if *channel == 0 {
-        [0.5, 0.5, 0., 0.]
-    } else {
-        std::array::from_fn(|i| soft_clip(e, i)[*channel - 1])
-    };
+    // The editor always shows the authored curve. Strength and soft clipping
+    // change the picture and scopes, not the position of this line or its handles.
     let samples = bae_effects::lumetri_rgb_samples(&points);
     let line = samples
         .iter()
         .enumerate()
         .map(|(x, y)| {
             let input = x as f64 / 255.;
-            pos([
-                input,
-                bae_effects::lumetri_curve_output(input, *y, strength, clip),
-            ])
+            pos([input, *y])
         })
         .collect();
     p.add(egui::Shape::line(line, Stroke::new(1.6, colors[*channel])));

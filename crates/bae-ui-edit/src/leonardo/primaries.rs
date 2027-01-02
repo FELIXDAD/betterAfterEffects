@@ -306,20 +306,20 @@ pub(super) fn show(ui: &mut Ui, e: &mut GradeEdit<'_, '_>) {
             2,
         );
     }
-    let panel = body.shrink2(vec2(12., 32.));
+    let panel = body.shrink2(vec2(23., 32.));
     if panel.height() <= 59. {
         return;
     }
     let profile = bae_ui::suite::input::profile(4);
     let w = panel.width() / 4.;
-    let diameter = (panel.height() - 65.).min(w - 18.).max(20.);
-    let y = panel.top() + 21. + (panel.height() - 65.) * 0.5;
+    let diameter = (panel.height() - 65.).min(w - 18.).clamp(20., 96.);
+    let y = panel.center().y - 21.;
     for (n, name) in ["Lift", "Gamma", "Gain", "Offset"].into_iter().enumerate() {
         let x = panel.left() + w * (n as f32 + 0.5);
         let center = pos2(x, y);
         let radius = diameter * 0.5;
         let v = read(e, n);
-        let caption = pos2(x, panel.top() + 10.);
+        let caption = pos2(x, (y - diameter * 0.5 - 17.).max(panel.top() + 7.));
         skin::label(
             ui,
             caption,
@@ -460,7 +460,10 @@ pub(super) fn show(ui: &mut Ui, e: &mut GradeEdit<'_, '_>) {
                 }
             }
         }
-        let band = Rect::from_center_size(pos2(x, panel.bottom() - 12.), vec2(w - 20., 17.));
+        let band = Rect::from_center_size(
+            pos2(x, panel.bottom() - 16.),
+            vec2((w - 20.).min(142.), 17.),
+        );
         p.rect_filled(band, 4., skin::BAR);
         let response = ui
             .interact(band, id.with("brightness"), Sense::click_and_drag())

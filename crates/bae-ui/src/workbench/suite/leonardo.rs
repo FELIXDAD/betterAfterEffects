@@ -13,7 +13,7 @@ pub const MUTED: C = C::from_rgb(177, 178, 183);
 pub const RED: C = C::from_rgb(240, 78, 62);
 pub const TOOL: C = C::from_rgb(48, 49, 54);
 pub const TOP_H: f32 = 36.;
-pub const BOTTOM_H: f32 = 42.;
+pub const BOTTOM_H: f32 = 32.;
 
 pub fn label(ui: &Ui, at: Pos2, align: Align2, text: impl ToString, sz: f32, color: C) {
     ui.painter()
@@ -585,13 +585,13 @@ impl Workbench {
                     .hline(cell.x_range(), cell.top() + 1., Stroke::new(2., RED));
             }
             let ink = if active || hit.hovered() { TEXT } else { MUTED };
-            glyph(ui, cell.center() - vec2(0., 7.), icon, ink, 1.);
+            glyph(ui, cell.center() - vec2(0., 5.), icon, ink, 0.88);
             label(
                 ui,
-                cell.center() + vec2(0., 11.),
+                cell.center() + vec2(0., 9.),
                 Align2::CENTER_CENTER,
                 tr(text),
-                11.,
+                10.,
                 ink,
             );
             if hit.clicked() && !self.switch_workspace(id) {

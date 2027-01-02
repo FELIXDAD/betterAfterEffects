@@ -242,7 +242,7 @@ impl Workbench {
         let index = self.suite_index();
         let style = Style::of(index, self.active == "blender");
         let anchor = toolbar.right_center() - vec2(22., 0.);
-        let button = Rect::from_center_size(anchor, vec2(28., 28.));
+        let button = Rect::from_center_size(anchor, vec2(28., toolbar.height().min(28.)));
         let id = Id::new("suite.switcher");
         let hit = ui.interact(button, id, Sense::click());
         let open = self.chooser_open();

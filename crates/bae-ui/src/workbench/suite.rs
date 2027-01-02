@@ -176,13 +176,12 @@ pub fn install(app: &mut bae_app::AppBuilder, suite: Suite) {
                     (552., tabs(&["grade.nodes", "edit_effects"])),
                 ]),
             ),
-            (232., tabs(&["grade.clips"])),
+            (235., tabs(&["grade.clips"])),
             (
-                295.,
+                305.,
                 row(vec![
-                    (44., tabs(&["grade.wheels"])),
-                    (26., tabs(&["grade.curves"])),
-                    (30., tabs(&["grade.scopes"])),
+                    (1., tabs(&["grade.wheels", "grade.curves"])),
+                    (1., tabs(&["grade.scopes"])),
                 ]),
             ),
         ]),
