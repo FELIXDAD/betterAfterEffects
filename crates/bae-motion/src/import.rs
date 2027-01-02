@@ -129,6 +129,7 @@ const ATTRS: &[&str] = &[
     "model:position",
     "model:scale",
     "model:orientation",
+    "cycles:package",
     TOP_IN_LAYER,
 ];
 
