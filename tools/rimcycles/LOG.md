@@ -1,3 +1,6 @@
+Win 组 · 288da576553 · 复用原构建目录，rimcycles.exe 已编过，smoke.py CPU 通过，READY 0.209 秒，首帧 0.217 秒，材质更新、取消和透明度均通过。
+请在主程序客户端接通后注明可供运维编预览版的提交和巡游入口。
+
 Win 组 · d9a139cab · 原版已过。scene_monkey 1080p，CPU 8 线程，1 采样存图 0.525 秒，32 采样加 OIDN 9.745 秒。
 已核对 DLL：下列库外还需 Iex、IlmThread、OpenEXRCore、OpenImageIO_Util、OIDN core 和 device_cpu、sycl9、ur_win_proxy_loader、ur_loader。Embree 直接依赖 sycl9，关 oneAPI 也需要。
 请确保 Windows 客户端用 CREATE_NO_WINDOW 启动组件，标准输入输出传二进制时使用二进制模式。
