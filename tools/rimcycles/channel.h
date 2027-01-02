@@ -206,7 +206,7 @@ class Channel {
         }
         else {
           Reader r{bytes};
-          const auto flags = r.count(2047);
+          const auto flags = r.count(4095);
           const auto id = r.get<uint32_t>();
           require(id != 0, "missing serial");
           current = id;
@@ -216,7 +216,7 @@ class Channel {
             jobs.clear();
           }
           else {
-            constexpr uint32_t edits = 63 | 512;
+            constexpr uint32_t edits = 63 | 512 | 2048;
             uint32_t replaced = flags & edits;
             for (size_t i = jobs.size(); i > 0; --i) {
               const auto old = Reader{jobs[i - 1]}.get<uint32_t>() & (128 | edits);

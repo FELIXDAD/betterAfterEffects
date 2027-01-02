@@ -211,6 +211,7 @@ class Engine {
   std::optional<scene_io::Materials> materials;
   bool imported = false;
   std::vector<Shader *> shaders;
+  std::vector<std::array<float, 11>> surfaces;
   std::vector<Mesh *> meshes;
   std::vector<Object *> objects;
   std::vector<Lamp> lights;
@@ -218,6 +219,7 @@ class Engine {
   void create()
   {
     shaders.clear();
+    surfaces.clear();
     meshes.clear();
     objects.clear();
     lights.clear();
@@ -266,7 +268,7 @@ class Engine {
         params.use_auto_tile = false;
         params.use_resolution_divider = false;
         params.threads = int(std::clamp(std::thread::hardware_concurrency() / 2, 1u, 12u));
-        channel.send("RIM1 READY %s 2047\n", Device::string_from_type(kind).c_str());
+        channel.send("RIM1 READY %s 4095\n", Device::string_from_type(kind).c_str());
         return;
       }
     }
@@ -275,7 +277,7 @@ class Engine {
 
   void render(Reader r)
   {
-    const auto flags = r.count(2047), id = r.get<uint32_t>();
+    const auto flags = r.count(4095), id = r.get<uint32_t>();
     const int width = int(r.count(16384)), height = int(r.count(16384));
     params.samples = int(r.count(65536));
     const bool playback = (flags & 1024) != 0;
@@ -342,6 +344,10 @@ class Engine {
       require(imported, "material overrides require an imported scene");
       materials->update(scene, r);
     }
+    if (flags & 2048) {
+      require(imported, "object overrides require an imported scene");
+      materials->edit_objects(scene, r);
+    }
     if (flags & 2) {
       world(r, scene);
     }
@@ -349,10 +355,18 @@ class Engine {
       const auto count = r.count(100000);
       require(fresh || count == shaders.size(), "material layout changed");
       for (uint32_t i = 0; i < count; ++i) {
+        // The GLB stream sends a complete table. Skip identical shaders even
+        // when a neighbouring slot or a single object changed.
+        const auto values = r.get<std::array<float, 11>>();
         if (fresh) {
           shaders.push_back(scene->create_node<Shader>());
+          surfaces.emplace_back();
         }
-        material(r, scene, shaders[i]);
+        if (fresh || surfaces[i] != values) {
+          surfaces[i] = values;
+          Reader input{{reinterpret_cast<const uint8_t *>(values.data()), sizeof(values)}};
+          material(input, scene, shaders[i]);
+        }
       }
     }
     if (flags & 8) {
@@ -371,8 +385,11 @@ class Engine {
           objects.push_back(scene->create_node<Object>());
           objects.back()->set_geometry(meshes[mesh]);
         }
-        objects[i]->set_tfm(matrix(r));
-        objects[i]->tag_update(scene);
+        const Transform tfm = matrix(r);
+        if (fresh || !(objects[i]->get_tfm() == tfm)) {
+          objects[i]->set_tfm(tfm);
+          objects[i]->tag_update(scene);
+        }
       }
     }
     if (flags & 32) {

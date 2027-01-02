@@ -16,6 +16,8 @@
 #include <fstream>
 #include <array>
 #include <map>
+#include <optional>
+#include "util/transform.h"
 #include <memory>
 
 namespace rim::scene_io {
@@ -48,9 +50,22 @@ template<class T> T *socket(ccl::unique_ptr_vector<T> &sockets, const char *name
 }
 
 using Tint = std::array<float, 3>;
+struct Slot {
+  uint32_t mask = 0;
+  Tint base{};
+  float roughness = 0, metallic = 0, opacity = 1;
+  bool operator==(const Slot &) const = default;
+};
+
+struct Edit {
+  Transform delta = transform_identity();
+  bool hidden = false;
+  std::map<std::pair<std::string, uint32_t>, Slot> slots;
+};
+
 
 inline void graph(Scene *scene, Shader *shader, xml_node description, const fs::path &base,
-                  const Tint *tint = nullptr)
+                  const Tint *tint = nullptr, const Slot *slot = nullptr)
 {
   auto tree = ccl::make_unique<ShaderGraph>();
   std::vector<ShaderNode *> nodes{tree->output()};
@@ -95,6 +110,14 @@ inline void graph(Scene *scene, Shader *shader, xml_node description, const fs::
         throw std::runtime_error("invalid base color control");
       }
     }
+    if (auto *surface = dynamic_cast<PrincipledBsdfNode *>(node); surface && slot) {
+      if ((slot->mask & 1) && !description.attribute("base")) {
+        surface->set_base_color(make_float3(slot->base[0], slot->base[1], slot->base[2]));
+      }
+      if (slot->mask & 2) surface->set_roughness(slot->roughness);
+      if (slot->mask & 4) surface->set_metallic(slot->metallic);
+      if (slot->mask & 8) surface->set_alpha(slot->opacity);
+    }
     nodes.push_back(node);
   }
   for (auto edge : description.children("link")) {
@@ -103,6 +126,15 @@ inline void graph(Scene *scene, Shader *shader, xml_node description, const fs::
             "bad shader node order");
     auto *out = socket<ShaderOutput>(nodes[from]->outputs, edge.attribute("out").value());
     auto *in = socket<ShaderInput>(nodes[to]->inputs, edge.attribute("in").value());
+    if (slot && dynamic_cast<PrincipledBsdfNode *>(nodes[to])) {
+      const auto name = in->socket_type.name;
+      if (((slot->mask & 1) && !description.attribute("base") && name == "base_color") ||
+          ((slot->mask & 2) && name == "roughness") ||
+          ((slot->mask & 4) && name == "metallic") ||
+          ((slot->mask & 8) && name == "alpha")) {
+        continue;
+      }
+    }
     require(!in->link, "duplicate shader input");
     tree->connect(out, in);
     require(in->link, "incompatible shader sockets");
@@ -122,6 +154,26 @@ struct Materials {
   xml_document originals;
   std::map<std::string, Entry> entries;
   std::map<std::string, Tint> active;
+  struct Instance {
+    Object *object;
+    Mesh *mesh;
+    Transform transform;
+    uint visibility;
+    // Shared mesh instances only need private geometry on the first slot edit.
+    std::shared_ptr<std::vector<uint8_t>> shared;
+    struct Binding {
+      Entry original;
+      Shader *local = nullptr;
+      Slot applied{};
+    };
+    std::vector<Binding> bindings;
+  };
+  std::map<std::string, Instance> instances;
+  std::vector<Shader *> shaders;
+  std::map<std::string, Edit> edits;
+  void apply(Scene *scene, Instance &item, const Edit &edit);
+  void edit_objects(Scene *scene, Reader &reader);
+
 
   void update(Scene *scene, Reader &reader)
   {
@@ -142,6 +194,9 @@ struct Materials {
             after == next.end() ? nullptr : &after->second);
     }
     active = std::move(next);
+    for (const auto &[name, edit] : edits) {
+      apply(scene, instances.at(name), edit);
+    }
   }
 };
 
@@ -218,6 +273,87 @@ inline Mesh *geometry(Scene *scene, Reader &r, const std::vector<Shader *> &mate
   return mesh;
 }
 
+inline void Materials::apply(Scene *scene, Instance &item, const Edit &edit)
+{
+  const auto tfm = edit.delta * item.transform;
+  const uint visibility = edit.hidden ? 0u : item.visibility;
+  auto *object = item.object;
+  bool dirty = !(object->get_tfm() == tfm) || object->get_visibility() != visibility;
+  if (dirty) {
+    object->set_tfm(tfm);
+    object->set_visibility(visibility);
+  }
+  std::map<std::string, uint32_t> ordinals;
+  bool rebind = false;
+  ccl::array<Node *> bound;
+  for (auto &binding : item.bindings) {
+    const auto &entry = binding.original;
+    const std::string name = entry.source.attribute("name").value();
+    const auto where = edit.slots.find({name, ordinals[name]++});
+    Slot next = where == edit.slots.end() ? Slot{} : where->second;
+    if (next.mask && !(next.mask & 1) && active.contains(name)) {
+      next.base = active.at(name);
+      next.mask |= 1;
+    }
+    if (binding.applied != next) {
+      rebind |= !binding.applied.mask || !next.mask;
+      if (next.mask) {
+        if (!binding.local) {
+          binding.local = scene->create_node<Shader>();
+        }
+        graph(scene, binding.local, entry.source, folder,
+              (next.mask & 1) ? &next.base : nullptr, &next);
+      }
+      binding.applied = next;
+    }
+    bound.push_back_slow(next.mask ? binding.local : entry.shader);
+  }
+  if (rebind) {
+    if (item.shared) {
+      Reader copy{{item.shared->data(), item.shared->size()}};
+      item.mesh = geometry(scene, copy, shaders);
+      object->set_geometry(item.mesh);
+      item.shared.reset();
+      dirty = true;
+    }
+    item.mesh->set_used_shaders(bound);
+    item.mesh->tag_update(scene, false);
+  }
+  if (dirty) object->tag_update(scene);
+}
+
+inline void Materials::edit_objects(Scene *scene, Reader &r)
+{
+  std::map<std::string, Edit> next;
+  const auto count = r.count(1000000);
+  for (uint32_t i = 0; i < count; ++i) {
+    const auto name = r.path();
+    require(instances.contains(name), "missing instance in scene package");
+    auto [where, inserted] = next.try_emplace(name);
+    require(inserted, "duplicate object override");
+    auto &edit = where->second;
+    edit.hidden = r.count(1) != 0;
+    float a[12];
+    for (auto &v : a) v = r.number();
+    edit.delta = make_transform(a[0], a[1], a[2], a[3], a[4], a[5], a[6], a[7],
+                                a[8], a[9], a[10], a[11]);
+    const auto slots = r.count(65536);
+    for (uint32_t j = 0; j < slots; ++j) {
+      const auto key = std::pair{r.path(), r.count(65535)};
+      const Slot value{r.count(15), {r.number(), r.number(), r.number()},
+                       r.number(), r.number(), r.number()};
+      require(edit.slots.emplace(key, value).second, "duplicate slot override");
+    }
+  }
+  for (const auto &[name, previous] : edits) {
+    if (!next.contains(name)) apply(scene, instances.at(name), {});
+  }
+  for (const auto &[name, edit] : next) {
+    apply(scene, instances.at(name), edit);
+  }
+  edits = std::move(next);
+}
+
 inline void load(Scene *scene, const std::string &path, Materials &materials)
 {
   const auto file = fs::canonical(fs::u8path(path));
@@ -241,7 +377,8 @@ inline void load(Scene *scene, const std::string &path, Materials &materials)
   properties(scene->background, root.child("background"));
   graph(scene, scene->default_background, root.child("world"), file.parent_path());
   materials.folder = file.parent_path();
-  std::vector<Shader *> shaders;
+  std::map<Node *, xml_node> sources;
+  auto &shaders = materials.shaders;
   for (auto material : root.children("shader")) {
     auto *s = scene->create_node<Shader>();
     if (material.attribute("name") && material.attribute("base")) {
@@ -250,18 +387,38 @@ inline void load(Scene *scene, const std::string &path, Materials &materials)
     }
     graph(scene, s, material, file.parent_path());
     shaders.push_back(s);
+    sources.emplace(s, material);
   }
   std::vector<Mesh *> meshes;
   const auto count = r.count(100000);
+  std::vector<size_t> users(count);
+  for (auto inst : root.children("instance")) {
+    ++users.at(inst.attribute("mesh").as_uint());
+  }
+  std::vector<std::shared_ptr<std::vector<uint8_t>>> shared(count);
   for (uint32_t i = 0; i < count; ++i) {
+    const size_t start = r.offset;
     meshes.push_back(geometry(scene, r, shaders));
+    if (users[i] > 1 && root.attribute("objects")) {
+      shared[i] = std::make_shared<std::vector<uint8_t>>(data.get() + start, data.get() + r.offset);
+    }
   }
   require(r.offset == size, "trailing geometry data");
   for (auto instance : root.children("instance")) {
     auto *object = scene->create_node<Object>();
-    object->set_geometry(meshes.at(instance.attribute("mesh").as_uint()));
+    const size_t index = instance.attribute("mesh").as_uint();
+    auto *mesh = meshes.at(index);
+    object->set_geometry(mesh);
     properties(object, instance.child("object"));
     object->tag_update(scene);
+    if (auto name = instance.attribute("name")) {
+      Materials::Instance item{object, mesh, object->get_tfm(), object->get_visibility(),
+                               shared[index], {}};
+      for (Node *shader : mesh->get_used_shaders()) {
+        item.bindings.push_back({{static_cast<Shader *>(shader), sources.at(shader)}});
+      }
+      materials.instances.emplace(name.value(), std::move(item));
+    }
   }
   for (auto lamp : root.children("lamp")) {
     Light *light = nullptr;
