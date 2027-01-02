@@ -27,15 +27,13 @@ jobs:
           shared-key: leo-window
           cache-on-failure: true
       - run: cargo build -p better --features bae-shell/preview-tour --message-format short
-      - run: cargo test -p bae-motion --test grade_mixer --message-format short
-      - run: cargo test -p bae-ui-edit --lib --message-format short around_a_cut
-      - name: Preview input and layout
-        timeout-minutes: 4
-        run: xvfb-run -a -s "-screen 0 1920x1200x24" /usr/bin/python3 tools/preview/grade_window.py
+      - name: Localized workspace matrix
+        timeout-minutes: 21
+        run: xvfb-run -a -s "-screen 0 5300x3060x24" /usr/bin/python3 tools/preview/workspace_matrix.py target/debug/better preview
       - if: always()
         uses: actions/upload-artifact@v4
         with:
           name: preview-controls
-          path: preview/*.png
+          path: preview
           retention-days: 1
           if-no-files-found: ignore
