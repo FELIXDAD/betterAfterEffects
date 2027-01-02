@@ -1,0 +1,5138 @@
+{
+  "source": {
+    "application": "Blender",
+    "version": "5.1.0",
+    "buildHash": "adfe2921d5f3",
+    "buildCommitDate": "2026-03-16",
+    "locale": "en_US",
+    "platform": "macOS",
+    "date": "2027-01-01",
+    "method": "blender --background --factory-startup --python。没有打开窗口，没有保存偏好，没有加载用户启动文件。"
+  },
+  "fonts": {
+    "panel_title": {
+      "points": 11.0,
+      "shadow": 3,
+      "pointsMin": 6.0,
+      "pointsMax": 32.0
+    },
+    "widget": {
+      "points": 11.0,
+      "shadow": 1,
+      "pointsMin": 6.0,
+      "pointsMax": 32.0
+    },
+    "tooltip": {
+      "points": 11.0,
+      "shadow": 1,
+      "pointsMin": 6.0,
+      "pointsMax": 32.0
+    }
+  },
+  "ui": {
+    "uiScale": 1.0,
+    "uiLineWidth": "AUTO",
+    "languageAtExport": "en_US",
+    "translationLanguage": "zh_HANS",
+    "translationError": "AttributeError: Calling operator \"bpy.ops.preferences.locale_update\" error, could not be found"
+  },
+  "theme": {
+    "name": "Default",
+    "note": "rgba 是主题里的浮点原值，四舍五入到 6 位小数。没有做色彩空间转换，也没有用取色器对屏幕。",
+    "colors": [
+      {
+        "path": "user_interface.wcol_tool.outline",
+        "subtype": "COLOR_GAMMA",
+        "rgba": [
+          0.239216,
+          0.239216,
+          0.239216,
+          1.0
+        ]
+      },
+      {
+        "path": "user_interface.wcol_tool.outline_sel",
+        "subtype": "COLOR_GAMMA",
+        "rgba": [
+          0.239216,
+          0.239216,
+          0.239216,
+          1.0
+        ]
+      },
+      {
+        "path": "user_interface.wcol_tool.inner",
+        "subtype": "COLOR_GAMMA",
+        "rgba": [
+          0.329412,
+          0.329412,
+          0.329412,
+          1.0
+        ]
+      },
+      {
+        "path": "user_interface.wcol_tool.inner_sel",
+        "subtype": "COLOR_GAMMA",
+        "rgba": [
+          0.278431,
+          0.447059,
+          0.701961,
+          1.0
+        ]
+      },
+      {
+        "path": "user_interface.wcol_tool.item",
+        "subtype": "COLOR_GAMMA",
+        "rgba": [
+          1.0,
+          1.0,
+          1.0,
+          1.0
+        ]
+      },
+      {
+        "path": "user_interface.wcol_tool.text",
+        "subtype": "COLOR_GAMMA",
+        "rgba": [
+          0.901961,
+          0.901961,
+          0.901961
+        ]
+      },
+      {
+        "path": "user_interface.wcol_tool.text_sel",
+        "subtype": "COLOR_GAMMA",
+        "rgba": [
+          1.0,
+          1.0,
+          1.0
+        ]
+      },
+      {
+        "path": "user_interface.wcol_toolbar_item.outline",
+        "subtype": "COLOR_GAMMA",
+        "rgba": [
+          0.239216,
+          0.239216,
+          0.239216,
+          1.0
+        ]
+      },
+      {
+        "path": "user_interface.wcol_toolbar_item.outline_sel",
+        "subtype": "COLOR_GAMMA",
+        "rgba": [
+          0.239216,
+          0.239216,
+          0.239216,
+          1.0
+        ]
+      },
+      {
+        "path": "user_interface.wcol_toolbar_item.inner",
+        "subtype": "COLOR_GAMMA",
+        "rgba": [
+          0.156863,
+          0.156863,
+          0.156863,
+          1.0
+        ]
+      },
+      {
+        "path": "user_interface.wcol_toolbar_item.inner_sel",
+        "subtype": "COLOR_GAMMA",
+        "rgba": [
+          0.278431,
+          0.447059,
+          0.701961,
+          1.0
+        ]
+      },
+      {
+        "path": "user_interface.wcol_toolbar_item.item",
+        "subtype": "COLOR_GAMMA",
+        "rgba": [
+          1.0,
+          1.0,
+          1.0,
+          0.701961
+        ]
+      },
+      {
+        "path": "user_interface.wcol_toolbar_item.text",
+        "subtype": "COLOR_GAMMA",
+        "rgba": [
+          0.901961,
+          0.901961,
+          0.901961
+        ]
+      },
+      {
+        "path": "user_interface.wcol_toolbar_item.text_sel",
+        "subtype": "COLOR_GAMMA",
+        "rgba": [
+          1.0,
+          1.0,
+          1.0
+        ]
+      },
+      {
+        "path": "user_interface.wcol_radio.outline",
+        "subtype": "COLOR_GAMMA",
+        "rgba": [
+          0.239216,
+          0.239216,
+          0.239216,
+          1.0
+        ]
+      },
+      {
+        "path": "user_interface.wcol_radio.outline_sel",
+        "subtype": "COLOR_GAMMA",
+        "rgba": [
+          0.239216,
+          0.239216,
+          0.239216,
+          1.0
+        ]
+      },
+      {
+        "path": "user_interface.wcol_radio.inner",
+        "subtype": "COLOR_GAMMA",
+        "rgba": [
+          0.329412,
+          0.329412,
+          0.329412,
+          1.0
+        ]
+      },
+      {
+        "path": "user_interface.wcol_radio.inner_sel",
+        "subtype": "COLOR_GAMMA",
+        "rgba": [
+          0.278431,
+          0.447059,
+          0.701961,
+          1.0
+        ]
+      },
+      {
+        "path": "user_interface.wcol_radio.item",
+        "subtype": "COLOR_GAMMA",
+        "rgba": [
+          0.145098,
+          0.145098,
+          0.145098,
+          1.0
+        ]
+      },
+      {
+        "path": "user_interface.wcol_radio.text",
+        "subtype": "COLOR_GAMMA",
+        "rgba": [
+          0.901961,
+          0.901961,
+          0.901961
+        ]
+      },
+      {
+        "path": "user_interface.wcol_radio.text_sel",
+        "subtype": "COLOR_GAMMA",
+        "rgba": [
+          1.0,
+          1.0,
+          1.0
+        ]
+      },
+      {
+        "path": "user_interface.wcol_text.outline",
+        "subtype": "COLOR_GAMMA",
+        "rgba": [
+          0.239216,
+          0.239216,
+          0.239216,
+          1.0
+        ]
+      },
+      {
+        "path": "user_interface.wcol_text.outline_sel",
+        "subtype": "COLOR_GAMMA",
+        "rgba": [
+          0.239216,
+          0.239216,
+          0.239216,
+          1.0
+        ]
+      },
+      {
+        "path": "user_interface.wcol_text.inner",
+        "subtype": "COLOR_GAMMA",
+        "rgba": [
+          0.113725,
+          0.113725,
+          0.113725,
+          1.0
+        ]
+      },
+      {
+        "path": "user_interface.wcol_text.inner_sel",
+        "subtype": "COLOR_GAMMA",
+        "rgba": [
+          0.094118,
+          0.094118,
+          0.094118,
+          1.0
+        ]
+      },
+      {
+        "path": "user_interface.wcol_text.item",
+        "subtype": "COLOR_GAMMA",
+        "rgba": [
+          1.0,
+          1.0,
+          1.0,
+          0.2
+        ]
+      },
+      {
+        "path": "user_interface.wcol_text.text",
+        "subtype": "COLOR_GAMMA",
+        "rgba": [
+          0.901961,
+          0.901961,
+          0.901961
+        ]
+      },
+      {
+        "path": "user_interface.wcol_text.text_sel",
+        "subtype": "COLOR_GAMMA",
+        "rgba": [
+          1.0,
+          1.0,
+          1.0
+        ]
+      },
+      {
+        "path": "user_interface.wcol_option.outline",
+        "subtype": "COLOR_GAMMA",
+        "rgba": [
+          0.239216,
+          0.239216,
+          0.239216,
+          1.0
+        ]
+      },
+      {
+        "path": "user_interface.wcol_option.outline_sel",
+        "subtype": "COLOR_GAMMA",
+        "rgba": [
+          0.239216,
+          0.239216,
+          0.239216,
+          1.0
+        ]
+      },
+      {
+        "path": "user_interface.wcol_option.inner",
+        "subtype": "COLOR_GAMMA",
+        "rgba": [
+          0.329412,
+          0.329412,
+          0.329412,
+          1.0
+        ]
+      },
+      {
+        "path": "user_interface.wcol_option.inner_sel",
+        "subtype": "COLOR_GAMMA",
+        "rgba": [
+          0.278431,
+          0.447059,
+          0.701961,
+          1.0
+        ]
+      },
+      {
+        "path": "user_interface.wcol_option.item",
+        "subtype": "COLOR_GAMMA",
+        "rgba": [
+          1.0,
+          1.0,
+          1.0,
+          1.0
+        ]
+      },
+      {
+        "path": "user_interface.wcol_option.text",
+        "subtype": "COLOR_GAMMA",
+        "rgba": [
+          0.901961,
+          0.901961,
+          0.901961
+        ]
+      },
+      {
+        "path": "user_interface.wcol_option.text_sel",
+        "subtype": "COLOR_GAMMA",
+        "rgba": [
+          1.0,
+          1.0,
+          1.0
+        ]
+      },
+      {
+        "path": "user_interface.wcol_toggle.outline",
+        "subtype": "COLOR_GAMMA",
+        "rgba": [
+          0.239216,
+          0.239216,
+          0.239216,
+          1.0
+        ]
+      },
+      {
+        "path": "user_interface.wcol_toggle.outline_sel",
+        "subtype": "COLOR_GAMMA",
+        "rgba": [
+          0.239216,
+          0.239216,
+          0.239216,
+          1.0
+        ]
+      },
+      {
+        "path": "user_interface.wcol_toggle.inner",
+        "subtype": "COLOR_GAMMA",
+        "rgba": [
+          0.329412,
+          0.329412,
+          0.329412,
+          1.0
+        ]
+      },
+      {
+        "path": "user_interface.wcol_toggle.inner_sel",
+        "subtype": "COLOR_GAMMA",
+        "rgba": [
+          0.278431,
+          0.447059,
+          0.701961,
+          1.0
+        ]
+      },
+      {
+        "path": "user_interface.wcol_toggle.item",
+        "subtype": "COLOR_GAMMA",
+        "rgba": [
+          0.145098,
+          0.145098,
+          0.145098,
+          1.0
+        ]
+      },
+      {
+        "path": "user_interface.wcol_toggle.text",
+        "subtype": "COLOR_GAMMA",
+        "rgba": [
+          0.901961,
+          0.901961,
+          0.901961
+        ]
+      },
+      {
+        "path": "user_interface.wcol_toggle.text_sel",
+        "subtype": "COLOR_GAMMA",
+        "rgba": [
+          1.0,
+          1.0,
+          1.0
+        ]
+      },
+      {
+        "path": "user_interface.wcol_num.outline",
+        "subtype": "COLOR_GAMMA",
+        "rgba": [
+          0.239216,
+          0.239216,
+          0.239216,
+          1.0
+        ]
+      },
+      {
+        "path": "user_interface.wcol_num.outline_sel",
+        "subtype": "COLOR_GAMMA",
+        "rgba": [
+          0.239216,
+          0.239216,
+          0.239216,
+          1.0
+        ]
+      },
+      {
+        "path": "user_interface.wcol_num.inner",
+        "subtype": "COLOR_GAMMA",
+        "rgba": [
+          0.329412,
+          0.329412,
+          0.329412,
+          1.0
+        ]
+      },
+      {
+        "path": "user_interface.wcol_num.inner_sel",
+        "subtype": "COLOR_GAMMA",
+        "rgba": [
+          0.133333,
+          0.133333,
+          0.133333,
+          1.0
+        ]
+      },
+      {
+        "path": "user_interface.wcol_num.item",
+        "subtype": "COLOR_GAMMA",
+        "rgba": [
+          0.278431,
+          0.447059,
+          0.701961,
+          1.0
+        ]
+      },
+      {
+        "path": "user_interface.wcol_num.text",
+        "subtype": "COLOR_GAMMA",
+        "rgba": [
+          0.901961,
+          0.901961,
+          0.901961
+        ]
+      },
+      {
+        "path": "user_interface.wcol_num.text_sel",
+        "subtype": "COLOR_GAMMA",
+        "rgba": [
+          1.0,
+          1.0,
+          1.0
+        ]
+      },
+      {
+        "path": "user_interface.wcol_numslider.outline",
+        "subtype": "COLOR_GAMMA",
+        "rgba": [
+          0.239216,
+          0.239216,
+          0.239216,
+          1.0
+        ]
+      },
+      {
+        "path": "user_interface.wcol_numslider.outline_sel",
+        "subtype": "COLOR_GAMMA",
+        "rgba": [
+          0.239216,
+          0.239216,
+          0.239216,
+          1.0
+        ]
+      },
+      {
+        "path": "user_interface.wcol_numslider.inner",
+        "subtype": "COLOR_GAMMA",
+        "rgba": [
+          0.329412,
+          0.329412,
+          0.329412,
+          1.0
+        ]
+      },
+      {
+        "path": "user_interface.wcol_numslider.inner_sel",
+        "subtype": "COLOR_GAMMA",
+        "rgba": [
+          0.133333,
+          0.133333,
+          0.133333,
+          1.0
+        ]
+      },
+      {
+        "path": "user_interface.wcol_numslider.item",
+        "subtype": "COLOR_GAMMA",
+        "rgba": [
+          0.278431,
+          0.447059,
+          0.701961,
+          1.0
+        ]
+      },
+      {
+        "path": "user_interface.wcol_numslider.text",
+        "subtype": "COLOR_GAMMA",
+        "rgba": [
+          0.901961,
+          0.901961,
+          0.901961
+        ]
+      },
+      {
+        "path": "user_interface.wcol_numslider.text_sel",
+        "subtype": "COLOR_GAMMA",
+        "rgba": [
+          1.0,
+          1.0,
+          1.0
+        ]
+      },
+      {
+        "path": "user_interface.wcol_box.outline",
+        "subtype": "COLOR_GAMMA",
+        "rgba": [
+          0.239216,
+          0.239216,
+          0.239216,
+          1.0
+        ]
+      },
+      {
+        "path": "user_interface.wcol_box.outline_sel",
+        "subtype": "COLOR_GAMMA",
+        "rgba": [
+          0.239216,
+          0.239216,
+          0.239216,
+          1.0
+        ]
+      },
+      {
+        "path": "user_interface.wcol_box.inner",
+        "subtype": "COLOR_GAMMA",
+        "rgba": [
+          0.113725,
+          0.113725,
+          0.113725,
+          0.501961
+        ]
+      },
+      {
+        "path": "user_interface.wcol_box.inner_sel",
+        "subtype": "COLOR_GAMMA",
+        "rgba": [
+          0.329412,
+          0.329412,
+          0.329412,
+          1.0
+        ]
+      },
+      {
+        "path": "user_interface.wcol_box.item",
+        "subtype": "COLOR_GAMMA",
+        "rgba": [
+          0.098039,
+          0.098039,
+          0.098039,
+          1.0
+        ]
+      },
+      {
+        "path": "user_interface.wcol_box.text",
+        "subtype": "COLOR_GAMMA",
+        "rgba": [
+          0.901961,
+          0.901961,
+          0.901961
+        ]
+      },
+      {
+        "path": "user_interface.wcol_box.text_sel",
+        "subtype": "COLOR_GAMMA",
+        "rgba": [
+          1.0,
+          1.0,
+          1.0
+        ]
+      },
+      {
+        "path": "user_interface.wcol_curve.outline",
+        "subtype": "COLOR_GAMMA",
+        "rgba": [
+          0.447059,
+          0.447059,
+          0.447059,
+          1.0
+        ]
+      },
+      {
+        "path": "user_interface.wcol_curve.outline_sel",
+        "subtype": "COLOR_GAMMA",
+        "rgba": [
+          0.603922,
+          0.603922,
+          0.603922,
+          1.0
+        ]
+      },
+      {
+        "path": "user_interface.wcol_curve.inner",
+        "subtype": "COLOR_GAMMA",
+        "rgba": [
+          0.329412,
+          0.329412,
+          0.329412,
+          1.0
+        ]
+      },
+      {
+        "path": "user_interface.wcol_curve.inner_sel",
+        "subtype": "COLOR_GAMMA",
+        "rgba": [
+          0.0,
+          0.0,
+          0.0,
+          1.0
+        ]
+      },
+      {
+        "path": "user_interface.wcol_curve.item",
+        "subtype": "COLOR_GAMMA",
+        "rgba": [
+          0.0,
+          0.0,
+          0.0,
+          0.34902
+        ]
+      },
+      {
+        "path": "user_interface.wcol_curve.text",
+        "subtype": "COLOR_GAMMA",
+        "rgba": [
+          0.031373,
+          0.031373,
+          0.031373
+        ]
+      },
+      {
+        "path": "user_interface.wcol_curve.text_sel",
+        "subtype": "COLOR_GAMMA",
+        "rgba": [
+          0.788235,
+          0.788235,
+          0.788235
+        ]
+      },
+      {
+        "path": "user_interface.wcol_menu.outline",
+        "subtype": "COLOR_GAMMA",
+        "rgba": [
+          0.239216,
+          0.239216,
+          0.239216,
+          1.0
+        ]
+      },
+      {
+        "path": "user_interface.wcol_menu.outline_sel",
+        "subtype": "COLOR_GAMMA",
+        "rgba": [
+          0.239216,
+          0.239216,
+          0.239216,
+          1.0
+        ]
+      },
+      {
+        "path": "user_interface.wcol_menu.inner",
+        "subtype": "COLOR_GAMMA",
+        "rgba": [
+          0.156863,
+          0.156863,
+          0.156863,
+          1.0
+        ]
+      },
+      {
+        "path": "user_interface.wcol_menu.inner_sel",
+        "subtype": "COLOR_GAMMA",
+        "rgba": [
+          0.278431,
+          0.447059,
+          0.701961,
+          0.701961
+        ]
+      },
+      {
+        "path": "user_interface.wcol_menu.item",
+        "subtype": "COLOR_GAMMA",
+        "rgba": [
+          0.85098,
+          0.85098,
+          0.85098,
+          1.0
+        ]
+      },
+      {
+        "path": "user_interface.wcol_menu.text",
+        "subtype": "COLOR_GAMMA",
+        "rgba": [
+          0.901961,
+          0.901961,
+          0.901961
+        ]
+      },
+      {
+        "path": "user_interface.wcol_menu.text_sel",
+        "subtype": "COLOR_GAMMA",
+        "rgba": [
+          1.0,
+          1.0,
+          1.0
+        ]
+      },
+      {
+        "path": "user_interface.wcol_pulldown.outline",
+        "subtype": "COLOR_GAMMA",
+        "rgba": [
+          0.239216,
+          0.239216,
+          0.239216,
+          0.0
+        ]
+      },
+      {
+        "path": "user_interface.wcol_pulldown.outline_sel",
+        "subtype": "COLOR_GAMMA",
+        "rgba": [
+          0.239216,
+          0.239216,
+          0.239216,
+          0.0
+        ]
+      },
+      {
+        "path": "user_interface.wcol_pulldown.inner",
+        "subtype": "COLOR_GAMMA",
+        "rgba": [
+          0.133333,
+          0.133333,
+          0.133333,
+          0.0
+        ]
+      },
+      {
+        "path": "user_interface.wcol_pulldown.inner_sel",
+        "subtype": "COLOR_GAMMA",
+        "rgba": [
+          1.0,
+          1.0,
+          1.0,
+          0.101961
+        ]
+      },
+      {
+        "path": "user_interface.wcol_pulldown.item",
+        "subtype": "COLOR_GAMMA",
+        "rgba": [
+          1.0,
+          1.0,
+          1.0,
+          0.560784
+        ]
+      },
+      {
+        "path": "user_interface.wcol_pulldown.text",
+        "subtype": "COLOR_GAMMA",
+        "rgba": [
+          0.85098,
+          0.85098,
+          0.85098
+        ]
+      },
+      {
+        "path": "user_interface.wcol_pulldown.text_sel",
+        "subtype": "COLOR_GAMMA",
+        "rgba": [
+          1.0,
+          1.0,
+          1.0
+        ]
+      },
+      {
+        "path": "user_interface.wcol_menu_back.outline",
+        "subtype": "COLOR_GAMMA",
+        "rgba": [
+          0.141176,
+          0.141176,
+          0.141176,
+          1.0
+        ]
+      },
+      {
+        "path": "user_interface.wcol_menu_back.outline_sel",
+        "subtype": "COLOR_GAMMA",
+        "rgba": [
+          0.141176,
+          0.141176,
+          0.141176,
+          1.0
+        ]
+      },
+      {
+        "path": "user_interface.wcol_menu_back.inner",
+        "subtype": "COLOR_GAMMA",
+        "rgba": [
+          0.094118,
+          0.094118,
+          0.094118,
+          1.0
+        ]
+      },
+      {
+        "path": "user_interface.wcol_menu_back.inner_sel",
+        "subtype": "COLOR_GAMMA",
+        "rgba": [
+          0.278431,
+          0.447059,
+          0.701961,
+          1.0
+        ]
+      },
+      {
+        "path": "user_interface.wcol_menu_back.item",
+        "subtype": "COLOR_GAMMA",
+        "rgba": [
+          0.85098,
+          0.85098,
+          0.85098,
+          1.0
+        ]
+      },
+      {
+        "path": "user_interface.wcol_menu_back.text",
+        "subtype": "COLOR_GAMMA",
+        "rgba": [
+          0.6,
+          0.6,
+          0.6
+        ]
+      },
+      {
+        "path": "user_interface.wcol_menu_back.text_sel",
+        "subtype": "COLOR_GAMMA",
+        "rgba": [
+          1.0,
+          1.0,
+          1.0
+        ]
+      },
+      {
+        "path": "user_interface.wcol_pie_menu.outline",
+        "subtype": "COLOR_GAMMA",
+        "rgba": [
+          0.141176,
+          0.141176,
+          0.141176,
+          1.0
+        ]
+      },
+      {
+        "path": "user_interface.wcol_pie_menu.outline_sel",
+        "subtype": "COLOR_GAMMA",
+        "rgba": [
+          0.141176,
+          0.141176,
+          0.141176,
+          1.0
+        ]
+      },
+      {
+        "path": "user_interface.wcol_pie_menu.inner",
+        "subtype": "COLOR_GAMMA",
+        "rgba": [
+          0.094118,
+          0.094118,
+          0.094118,
+          1.0
+        ]
+      },
+      {
+        "path": "user_interface.wcol_pie_menu.inner_sel",
+        "subtype": "COLOR_GAMMA",
+        "rgba": [
+          0.278431,
+          0.447059,
+          0.701961,
+          1.0
+        ]
+      },
+      {
+        "path": "user_interface.wcol_pie_menu.item",
+        "subtype": "COLOR_GAMMA",
+        "rgba": [
+          0.329412,
+          0.329412,
+          0.329412,
+          1.0
+        ]
+      },
+      {
+        "path": "user_interface.wcol_pie_menu.text",
+        "subtype": "COLOR_GAMMA",
+        "rgba": [
+          0.85098,
+          0.85098,
+          0.85098
+        ]
+      },
+      {
+        "path": "user_interface.wcol_pie_menu.text_sel",
+        "subtype": "COLOR_GAMMA",
+        "rgba": [
+          1.0,
+          1.0,
+          1.0
+        ]
+      },
+      {
+        "path": "user_interface.wcol_tooltip.outline",
+        "subtype": "COLOR_GAMMA",
+        "rgba": [
+          0.141176,
+          0.141176,
+          0.141176,
+          1.0
+        ]
+      },
+      {
+        "path": "user_interface.wcol_tooltip.outline_sel",
+        "subtype": "COLOR_GAMMA",
+        "rgba": [
+          0.141176,
+          0.141176,
+          0.141176,
+          1.0
+        ]
+      },
+      {
+        "path": "user_interface.wcol_tooltip.inner",
+        "subtype": "COLOR_GAMMA",
+        "rgba": [
+          0.113725,
+          0.113725,
+          0.113725,
+          1.0
+        ]
+      },
+      {
+        "path": "user_interface.wcol_tooltip.inner_sel",
+        "subtype": "COLOR_GAMMA",
+        "rgba": [
+          0.278431,
+          0.447059,
+          0.701961,
+          1.0
+        ]
+      },
+      {
+        "path": "user_interface.wcol_tooltip.item",
+        "subtype": "COLOR_GAMMA",
+        "rgba": [
+          0.85098,
+          0.85098,
+          0.85098,
+          1.0
+        ]
+      },
+      {
+        "path": "user_interface.wcol_tooltip.text",
+        "subtype": "COLOR_GAMMA",
+        "rgba": [
+          0.85098,
+          0.85098,
+          0.85098
+        ]
+      },
+      {
+        "path": "user_interface.wcol_tooltip.text_sel",
+        "subtype": "COLOR_GAMMA",
+        "rgba": [
+          1.0,
+          1.0,
+          1.0
+        ]
+      },
+      {
+        "path": "user_interface.wcol_menu_item.outline",
+        "subtype": "COLOR_GAMMA",
+        "rgba": [
+          0.239216,
+          0.239216,
+          0.239216,
+          0.0
+        ]
+      },
+      {
+        "path": "user_interface.wcol_menu_item.outline_sel",
+        "subtype": "COLOR_GAMMA",
+        "rgba": [
+          0.239216,
+          0.239216,
+          0.239216,
+          0.0
+        ]
+      },
+      {
+        "path": "user_interface.wcol_menu_item.inner",
+        "subtype": "COLOR_GAMMA",
+        "rgba": [
+          0.094118,
+          0.094118,
+          0.094118,
+          0.0
+        ]
+      },
+      {
+        "path": "user_interface.wcol_menu_item.inner_sel",
+        "subtype": "COLOR_GAMMA",
+        "rgba": [
+          0.278431,
+          0.447059,
+          0.701961,
+          1.0
+        ]
+      },
+      {
+        "path": "user_interface.wcol_menu_item.item",
+        "subtype": "COLOR_GAMMA",
+        "rgba": [
+          1.0,
+          1.0,
+          1.0,
+          0.560784
+        ]
+      },
+      {
+        "path": "user_interface.wcol_menu_item.text",
+        "subtype": "COLOR_GAMMA",
+        "rgba": [
+          0.866667,
+          0.866667,
+          0.866667
+        ]
+      },
+      {
+        "path": "user_interface.wcol_menu_item.text_sel",
+        "subtype": "COLOR_GAMMA",
+        "rgba": [
+          1.0,
+          1.0,
+          1.0
+        ]
+      },
+      {
+        "path": "user_interface.wcol_scroll.outline",
+        "subtype": "COLOR_GAMMA",
+        "rgba": [
+          0.239216,
+          0.239216,
+          0.239216,
+          1.0
+        ]
+      },
+      {
+        "path": "user_interface.wcol_scroll.outline_sel",
+        "subtype": "COLOR_GAMMA",
+        "rgba": [
+          0.239216,
+          0.239216,
+          0.239216,
+          1.0
+        ]
+      },
+      {
+        "path": "user_interface.wcol_scroll.inner",
+        "subtype": "COLOR_GAMMA",
+        "rgba": [
+          0.133333,
+          0.133333,
+          0.133333,
+          0.0
+        ]
+      },
+      {
+        "path": "user_interface.wcol_scroll.inner_sel",
+        "subtype": "COLOR_GAMMA",
+        "rgba": [
+          1.0,
+          1.0,
+          1.0,
+          1.0
+        ]
+      },
+      {
+        "path": "user_interface.wcol_scroll.item",
+        "subtype": "COLOR_GAMMA",
+        "rgba": [
+          0.329412,
+          0.329412,
+          0.329412,
+          1.0
+        ]
+      },
+      {
+        "path": "user_interface.wcol_scroll.text",
+        "subtype": "COLOR_GAMMA",
+        "rgba": [
+          0.901961,
+          0.901961,
+          0.901961
+        ]
+      },
+      {
+        "path": "user_interface.wcol_scroll.text_sel",
+        "subtype": "COLOR_GAMMA",
+        "rgba": [
+          1.0,
+          1.0,
+          1.0
+        ]
+      },
+      {
+        "path": "user_interface.wcol_progress.outline",
+        "subtype": "COLOR_GAMMA",
+        "rgba": [
+          0.239216,
+          0.239216,
+          0.239216,
+          1.0
+        ]
+      },
+      {
+        "path": "user_interface.wcol_progress.outline_sel",
+        "subtype": "COLOR_GAMMA",
+        "rgba": [
+          0.239216,
+          0.239216,
+          0.239216,
+          1.0
+        ]
+      },
+      {
+        "path": "user_interface.wcol_progress.inner",
+        "subtype": "COLOR_GAMMA",
+        "rgba": [
+          0.133333,
+          0.133333,
+          0.133333,
+          1.0
+        ]
+      },
+      {
+        "path": "user_interface.wcol_progress.inner_sel",
+        "subtype": "COLOR_GAMMA",
+        "rgba": [
+          0.278431,
+          0.447059,
+          0.701961,
+          1.0
+        ]
+      },
+      {
+        "path": "user_interface.wcol_progress.item",
+        "subtype": "COLOR_GAMMA",
+        "rgba": [
+          0.278431,
+          0.447059,
+          0.701961,
+          1.0
+        ]
+      },
+      {
+        "path": "user_interface.wcol_progress.text",
+        "subtype": "COLOR_GAMMA",
+        "rgba": [
+          0.901961,
+          0.901961,
+          0.901961
+        ]
+      },
+      {
+        "path": "user_interface.wcol_progress.text_sel",
+        "subtype": "COLOR_GAMMA",
+        "rgba": [
+          1.0,
+          1.0,
+          1.0
+        ]
+      },
+      {
+        "path": "user_interface.wcol_list_item.outline",
+        "subtype": "COLOR_GAMMA",
+        "rgba": [
+          0.176471,
+          0.176471,
+          0.176471,
+          0.0
+        ]
+      },
+      {
+        "path": "user_interface.wcol_list_item.outline_sel",
+        "subtype": "COLOR_GAMMA",
+        "rgba": [
+          0.176471,
+          0.176471,
+          0.176471,
+          1.0
+        ]
+      },
+      {
+        "path": "user_interface.wcol_list_item.inner",
+        "subtype": "COLOR_GAMMA",
+        "rgba": [
+          1.0,
+          1.0,
+          1.0,
+          0.0
+        ]
+      },
+      {
+        "path": "user_interface.wcol_list_item.inner_sel",
+        "subtype": "COLOR_GAMMA",
+        "rgba": [
+          0.278431,
+          0.447059,
+          0.701961,
+          1.0
+        ]
+      },
+      {
+        "path": "user_interface.wcol_list_item.item",
+        "subtype": "COLOR_GAMMA",
+        "rgba": [
+          1.0,
+          1.0,
+          1.0,
+          0.2
+        ]
+      },
+      {
+        "path": "user_interface.wcol_list_item.text",
+        "subtype": "COLOR_GAMMA",
+        "rgba": [
+          0.8,
+          0.8,
+          0.8
+        ]
+      },
+      {
+        "path": "user_interface.wcol_list_item.text_sel",
+        "subtype": "COLOR_GAMMA",
+        "rgba": [
+          1.0,
+          1.0,
+          1.0
+        ]
+      },
+      {
+        "path": "user_interface.wcol_state.error",
+        "subtype": "COLOR_GAMMA",
+        "rgba": [
+          0.466667,
+          0.066667,
+          0.066667,
+          1.0
+        ]
+      },
+      {
+        "path": "user_interface.wcol_state.warning",
+        "subtype": "COLOR_GAMMA",
+        "rgba": [
+          0.67451,
+          0.529412,
+          0.215686,
+          1.0
+        ]
+      },
+      {
+        "path": "user_interface.wcol_state.info",
+        "subtype": "COLOR_GAMMA",
+        "rgba": [
+          0.156863,
+          0.282353,
+          0.490196,
+          1.0
+        ]
+      },
+      {
+        "path": "user_interface.wcol_state.success",
+        "subtype": "COLOR_GAMMA",
+        "rgba": [
+          0.094118,
+          0.52549,
+          0.145098,
+          1.0
+        ]
+      },
+      {
+        "path": "user_interface.wcol_state.inner_anim",
+        "subtype": "COLOR_GAMMA",
+        "rgba": [
+          0.32549,
+          0.6,
+          0.180392
+        ]
+      },
+      {
+        "path": "user_interface.wcol_state.inner_anim_sel",
+        "subtype": "COLOR_GAMMA",
+        "rgba": [
+          0.219608,
+          0.65098,
+          0.0
+        ]
+      },
+      {
+        "path": "user_interface.wcol_state.inner_key",
+        "subtype": "COLOR_GAMMA",
+        "rgba": [
+          0.701961,
+          0.682353,
+          0.211765
+        ]
+      },
+      {
+        "path": "user_interface.wcol_state.inner_key_sel",
+        "subtype": "COLOR_GAMMA",
+        "rgba": [
+          0.698039,
+          0.592157,
+          0.0
+        ]
+      },
+      {
+        "path": "user_interface.wcol_state.inner_driven",
+        "subtype": "COLOR_GAMMA",
+        "rgba": [
+          0.564706,
+          0.0,
+          0.8
+        ]
+      },
+      {
+        "path": "user_interface.wcol_state.inner_driven_sel",
+        "subtype": "COLOR_GAMMA",
+        "rgba": [
+          0.6,
+          0.0,
+          0.901961
+        ]
+      },
+      {
+        "path": "user_interface.wcol_state.inner_overridden",
+        "subtype": "COLOR_GAMMA",
+        "rgba": [
+          0.0,
+          0.764706,
+          0.764706
+        ]
+      },
+      {
+        "path": "user_interface.wcol_state.inner_overridden_sel",
+        "subtype": "COLOR_GAMMA",
+        "rgba": [
+          0.066667,
+          0.560784,
+          0.560784
+        ]
+      },
+      {
+        "path": "user_interface.wcol_state.inner_changed",
+        "subtype": "COLOR_GAMMA",
+        "rgba": [
+          0.8,
+          0.458824,
+          0.160784
+        ]
+      },
+      {
+        "path": "user_interface.wcol_state.inner_changed_sel",
+        "subtype": "COLOR_GAMMA",
+        "rgba": [
+          0.823529,
+          0.392157,
+          0.0
+        ]
+      },
+      {
+        "path": "user_interface.wcol_tab.outline",
+        "subtype": "COLOR_GAMMA",
+        "rgba": [
+          0.113725,
+          0.113725,
+          0.113725,
+          1.0
+        ]
+      },
+      {
+        "path": "user_interface.wcol_tab.outline_sel",
+        "subtype": "COLOR_GAMMA",
+        "rgba": [
+          0.113725,
+          0.113725,
+          0.113725,
+          1.0
+        ]
+      },
+      {
+        "path": "user_interface.wcol_tab.inner",
+        "subtype": "COLOR_GAMMA",
+        "rgba": [
+          0.113725,
+          0.113725,
+          0.113725,
+          1.0
+        ]
+      },
+      {
+        "path": "user_interface.wcol_tab.inner_sel",
+        "subtype": "COLOR_GAMMA",
+        "rgba": [
+          0.188235,
+          0.188235,
+          0.188235,
+          1.0
+        ]
+      },
+      {
+        "path": "user_interface.wcol_tab.item",
+        "subtype": "COLOR_GAMMA",
+        "rgba": [
+          0.113725,
+          0.113725,
+          0.113725,
+          1.0
+        ]
+      },
+      {
+        "path": "user_interface.wcol_tab.text",
+        "subtype": "COLOR_GAMMA",
+        "rgba": [
+          0.596078,
+          0.596078,
+          0.596078
+        ]
+      },
+      {
+        "path": "user_interface.wcol_tab.text_sel",
+        "subtype": "COLOR_GAMMA",
+        "rgba": [
+          1.0,
+          1.0,
+          1.0
+        ]
+      },
+      {
+        "path": "user_interface.widget_emboss",
+        "subtype": "COLOR_GAMMA",
+        "rgba": [
+          0.0,
+          0.0,
+          0.0,
+          0.14902
+        ]
+      },
+      {
+        "path": "user_interface.editor_border",
+        "subtype": "COLOR_GAMMA",
+        "rgba": [
+          0.086275,
+          0.086275,
+          0.086275
+        ]
+      },
+      {
+        "path": "user_interface.editor_outline",
+        "subtype": "COLOR_GAMMA",
+        "rgba": [
+          1.0,
+          1.0,
+          1.0,
+          0.082353
+        ]
+      },
+      {
+        "path": "user_interface.editor_outline_active",
+        "subtype": "COLOR_GAMMA",
+        "rgba": [
+          1.0,
+          1.0,
+          1.0,
+          0.164706
+        ]
+      },
+      {
+        "path": "user_interface.widget_text_cursor",
+        "subtype": "COLOR_GAMMA",
+        "rgba": [
+          0.443137,
+          0.658824,
+          1.0
+        ]
+      },
+      {
+        "path": "user_interface.panel_header",
+        "subtype": "COLOR_GAMMA",
+        "rgba": [
+          0.239216,
+          0.239216,
+          0.239216,
+          1.0
+        ]
+      },
+      {
+        "path": "user_interface.panel_title",
+        "subtype": "COLOR_GAMMA",
+        "rgba": [
+          0.901961,
+          0.901961,
+          0.901961
+        ]
+      },
+      {
+        "path": "user_interface.panel_text",
+        "subtype": "COLOR_GAMMA",
+        "rgba": [
+          0.901961,
+          0.901961,
+          0.901961
+        ]
+      },
+      {
+        "path": "user_interface.panel_back",
+        "subtype": "COLOR_GAMMA",
+        "rgba": [
+          0.239216,
+          0.239216,
+          0.239216,
+          1.0
+        ]
+      },
+      {
+        "path": "user_interface.panel_sub_back",
+        "subtype": "COLOR_GAMMA",
+        "rgba": [
+          0.0,
+          0.0,
+          0.0,
+          0.121569
+        ]
+      },
+      {
+        "path": "user_interface.panel_outline",
+        "subtype": "COLOR_GAMMA",
+        "rgba": [
+          1.0,
+          1.0,
+          1.0,
+          0.066667
+        ]
+      },
+      {
+        "path": "user_interface.panel_active",
+        "subtype": "COLOR_GAMMA",
+        "rgba": [
+          0.278431,
+          0.447059,
+          0.701961,
+          1.0
+        ]
+      },
+      {
+        "path": "user_interface.transparent_checker_primary",
+        "subtype": "COLOR_GAMMA",
+        "rgba": [
+          0.2,
+          0.2,
+          0.2
+        ]
+      },
+      {
+        "path": "user_interface.transparent_checker_secondary",
+        "subtype": "COLOR_GAMMA",
+        "rgba": [
+          0.14902,
+          0.14902,
+          0.14902
+        ]
+      },
+      {
+        "path": "user_interface.axis_x",
+        "subtype": "COLOR_GAMMA",
+        "rgba": [
+          1.0,
+          0.2,
+          0.321569
+        ]
+      },
+      {
+        "path": "user_interface.axis_y",
+        "subtype": "COLOR_GAMMA",
+        "rgba": [
+          0.545098,
+          0.862745,
+          0.0
+        ]
+      },
+      {
+        "path": "user_interface.axis_z",
+        "subtype": "COLOR_GAMMA",
+        "rgba": [
+          0.156863,
+          0.564706,
+          1.0
+        ]
+      },
+      {
+        "path": "user_interface.axis_w",
+        "subtype": "COLOR_GAMMA",
+        "rgba": [
+          0.929412,
+          0.729412,
+          0.094118
+        ]
+      },
+      {
+        "path": "user_interface.gizmo_hi",
+        "subtype": "COLOR_GAMMA",
+        "rgba": [
+          1.0,
+          1.0,
+          1.0
+        ]
+      },
+      {
+        "path": "user_interface.gizmo_primary",
+        "subtype": "COLOR_GAMMA",
+        "rgba": [
+          0.960784,
+          0.945098,
+          0.301961
+        ]
+      },
+      {
+        "path": "user_interface.gizmo_secondary",
+        "subtype": "COLOR_GAMMA",
+        "rgba": [
+          0.388235,
+          1.0,
+          1.0
+        ]
+      },
+      {
+        "path": "user_interface.gizmo_view_align",
+        "subtype": "COLOR_GAMMA",
+        "rgba": [
+          1.0,
+          1.0,
+          1.0
+        ]
+      },
+      {
+        "path": "user_interface.gizmo_a",
+        "subtype": "COLOR_GAMMA",
+        "rgba": [
+          0.301961,
+          0.658824,
+          0.301961
+        ]
+      },
+      {
+        "path": "user_interface.gizmo_b",
+        "subtype": "COLOR_GAMMA",
+        "rgba": [
+          0.639216,
+          0.207843,
+          0.207843
+        ]
+      },
+      {
+        "path": "user_interface.icon_scene",
+        "subtype": "COLOR_GAMMA",
+        "rgba": [
+          0.8,
+          0.8,
+          0.8,
+          1.0
+        ]
+      },
+      {
+        "path": "user_interface.icon_collection",
+        "subtype": "COLOR_GAMMA",
+        "rgba": [
+          1.0,
+          1.0,
+          1.0,
+          1.0
+        ]
+      },
+      {
+        "path": "user_interface.icon_object",
+        "subtype": "COLOR_GAMMA",
+        "rgba": [
+          0.882353,
+          0.588235,
+          0.345098,
+          1.0
+        ]
+      },
+      {
+        "path": "user_interface.icon_object_data",
+        "subtype": "COLOR_GAMMA",
+        "rgba": [
+          0.0,
+          0.831373,
+          0.639216,
+          1.0
+        ]
+      },
+      {
+        "path": "user_interface.icon_modifier",
+        "subtype": "COLOR_GAMMA",
+        "rgba": [
+          0.454902,
+          0.635294,
+          1.0,
+          1.0
+        ]
+      },
+      {
+        "path": "user_interface.icon_shading",
+        "subtype": "COLOR_GAMMA",
+        "rgba": [
+          0.8,
+          0.4,
+          0.439216,
+          1.0
+        ]
+      },
+      {
+        "path": "user_interface.icon_folder",
+        "subtype": "COLOR_GAMMA",
+        "rgba": [
+          0.8,
+          0.678431,
+          0.388235,
+          1.0
+        ]
+      },
+      {
+        "path": "user_interface.icon_autokey",
+        "subtype": "COLOR_GAMMA",
+        "rgba": [
+          0.670588,
+          0.235294,
+          0.282353,
+          1.0
+        ]
+      },
+      {
+        "path": "regions.channels.back",
+        "subtype": "COLOR_GAMMA",
+        "rgba": [
+          0.113725,
+          0.113725,
+          0.113725
+        ]
+      },
+      {
+        "path": "regions.channels.text",
+        "subtype": "COLOR_GAMMA",
+        "rgba": [
+          0.721569,
+          0.721569,
+          0.721569
+        ]
+      },
+      {
+        "path": "regions.channels.text_selected",
+        "subtype": "COLOR_GAMMA",
+        "rgba": [
+          1.0,
+          0.686275,
+          0.137255
+        ]
+      },
+      {
+        "path": "regions.scrubbing.back",
+        "subtype": "COLOR_GAMMA",
+        "rgba": [
+          0.113725,
+          0.113725,
+          0.113725,
+          1.0
+        ]
+      },
+      {
+        "path": "regions.scrubbing.text",
+        "subtype": "COLOR_GAMMA",
+        "rgba": [
+          0.501961,
+          0.501961,
+          0.501961
+        ]
+      },
+      {
+        "path": "regions.scrubbing.time_marker",
+        "subtype": "COLOR_GAMMA",
+        "rgba": [
+          1.0,
+          1.0,
+          1.0,
+          0.501961
+        ]
+      },
+      {
+        "path": "regions.scrubbing.time_marker_selected",
+        "subtype": "COLOR_GAMMA",
+        "rgba": [
+          1.0,
+          1.0,
+          1.0,
+          1.0
+        ]
+      },
+      {
+        "path": "regions.sidebars.back",
+        "subtype": "COLOR_GAMMA",
+        "rgba": [
+          0.188235,
+          0.188235,
+          0.188235,
+          0.0
+        ]
+      },
+      {
+        "path": "regions.sidebars.tab_back",
+        "subtype": "COLOR_GAMMA",
+        "rgba": [
+          0.094118,
+          0.094118,
+          0.094118,
+          0.0
+        ]
+      },
+      {
+        "path": "common.curves.handle_free",
+        "subtype": "COLOR_GAMMA",
+        "rgba": [
+          0.454902,
+          0.34902,
+          0.0
+        ]
+      },
+      {
+        "path": "common.curves.handle_sel_free",
+        "subtype": "COLOR_GAMMA",
+        "rgba": [
+          1.0,
+          0.764706,
+          0.0
+        ]
+      },
+      {
+        "path": "common.curves.handle_auto",
+        "subtype": "COLOR_GAMMA",
+        "rgba": [
+          0.454902,
+          0.05098,
+          0.0
+        ]
+      },
+      {
+        "path": "common.curves.handle_sel_auto",
+        "subtype": "COLOR_GAMMA",
+        "rgba": [
+          1.0,
+          0.098039,
+          0.0
+        ]
+      },
+      {
+        "path": "common.curves.handle_vect",
+        "subtype": "COLOR_GAMMA",
+        "rgba": [
+          0.137255,
+          0.137255,
+          0.454902
+        ]
+      },
+      {
+        "path": "common.curves.handle_sel_vect",
+        "subtype": "COLOR_GAMMA",
+        "rgba": [
+          0.266667,
+          0.266667,
+          1.0
+        ]
+      },
+      {
+        "path": "common.curves.handle_align",
+        "subtype": "COLOR_GAMMA",
+        "rgba": [
+          0.082353,
+          0.439216,
+          0.0
+        ]
+      },
+      {
+        "path": "common.curves.handle_sel_align",
+        "subtype": "COLOR_GAMMA",
+        "rgba": [
+          0.447059,
+          1.0,
+          0.341176
+        ]
+      },
+      {
+        "path": "common.curves.handle_auto_clamped",
+        "subtype": "COLOR_GAMMA",
+        "rgba": [
+          0.501961,
+          0.188235,
+          0.376471
+        ]
+      },
+      {
+        "path": "common.curves.handle_sel_auto_clamped",
+        "subtype": "COLOR_GAMMA",
+        "rgba": [
+          0.941177,
+          0.564706,
+          0.627451
+        ]
+      },
+      {
+        "path": "common.curves.handle_vertex",
+        "subtype": "COLOR_GAMMA",
+        "rgba": [
+          0.0,
+          0.0,
+          0.0
+        ]
+      },
+      {
+        "path": "common.curves.handle_vertex_select",
+        "subtype": "COLOR_GAMMA",
+        "rgba": [
+          1.0,
+          0.521569,
+          0.0
+        ]
+      },
+      {
+        "path": "view_3d.grid",
+        "subtype": "COLOR_GAMMA",
+        "rgba": [
+          0.329412,
+          0.329412,
+          0.329412,
+          0.501961
+        ]
+      },
+      {
+        "path": "view_3d.grid_major",
+        "subtype": "COLOR_GAMMA",
+        "rgba": [
+          0.329412,
+          0.329412,
+          0.329412,
+          1.0
+        ]
+      },
+      {
+        "path": "view_3d.clipping_border_3d",
+        "subtype": "COLOR_GAMMA",
+        "rgba": [
+          0.247059,
+          0.247059,
+          0.247059,
+          1.0
+        ]
+      },
+      {
+        "path": "view_3d.wire",
+        "subtype": "COLOR_GAMMA",
+        "rgba": [
+          0.0,
+          0.0,
+          0.0
+        ]
+      },
+      {
+        "path": "view_3d.wire_edit",
+        "subtype": "COLOR_GAMMA",
+        "rgba": [
+          0.0,
+          0.0,
+          0.0
+        ]
+      },
+      {
+        "path": "view_3d.gp_wire_edit",
+        "subtype": "COLOR_GAMMA",
+        "rgba": [
+          0.6,
+          0.6,
+          0.6,
+          0.501961
+        ]
+      },
+      {
+        "path": "view_3d.gp_vertex",
+        "subtype": "COLOR_GAMMA",
+        "rgba": [
+          0.0,
+          0.0,
+          0.0
+        ]
+      },
+      {
+        "path": "view_3d.gp_vertex_select",
+        "subtype": "COLOR_GAMMA",
+        "rgba": [
+          1.0,
+          0.521569,
+          0.0
+        ]
+      },
+      {
+        "path": "view_3d.text_grease_pencil",
+        "subtype": "COLOR_GAMMA",
+        "rgba": [
+          0.478431,
+          0.607843,
+          0.078431
+        ]
+      },
+      {
+        "path": "view_3d.object_selected",
+        "subtype": "COLOR_GAMMA",
+        "rgba": [
+          0.929412,
+          0.341176,
+          0.0
+        ]
+      },
+      {
+        "path": "view_3d.object_active",
+        "subtype": "COLOR_GAMMA",
+        "rgba": [
+          1.0,
+          0.627451,
+          0.156863
+        ]
+      },
+      {
+        "path": "view_3d.camera",
+        "subtype": "COLOR_GAMMA",
+        "rgba": [
+          0.0,
+          0.0,
+          0.0
+        ]
+      },
+      {
+        "path": "view_3d.empty",
+        "subtype": "COLOR_GAMMA",
+        "rgba": [
+          0.0,
+          0.0,
+          0.0
+        ]
+      },
+      {
+        "path": "view_3d.light",
+        "subtype": "COLOR_GAMMA",
+        "rgba": [
+          0.0,
+          0.0,
+          0.0,
+          0.313726
+        ]
+      },
+      {
+        "path": "view_3d.speaker",
+        "subtype": "COLOR_GAMMA",
+        "rgba": [
+          0.0,
+          0.0,
+          0.0
+        ]
+      },
+      {
+        "path": "view_3d.vertex",
+        "subtype": "COLOR_GAMMA",
+        "rgba": [
+          0.0,
+          0.0,
+          0.0
+        ]
+      },
+      {
+        "path": "view_3d.vertex_select",
+        "subtype": "COLOR_GAMMA",
+        "rgba": [
+          1.0,
+          0.478431,
+          0.0
+        ]
+      },
+      {
+        "path": "view_3d.edge_select",
+        "subtype": "COLOR_GAMMA",
+        "rgba": [
+          1.0,
+          0.6,
+          0.0
+        ]
+      },
+      {
+        "path": "view_3d.edge_mode_select",
+        "subtype": "COLOR_GAMMA",
+        "rgba": [
+          1.0,
+          0.847059,
+          0.0
+        ]
+      },
+      {
+        "path": "view_3d.face",
+        "subtype": "COLOR_GAMMA",
+        "rgba": [
+          1.0,
+          1.0,
+          1.0,
+          0.007843
+        ]
+      },
+      {
+        "path": "view_3d.face_select",
+        "subtype": "COLOR_GAMMA",
+        "rgba": [
+          1.0,
+          0.639216,
+          0.0,
+          0.2
+        ]
+      },
+      {
+        "path": "view_3d.face_mode_select",
+        "subtype": "COLOR_GAMMA",
+        "rgba": [
+          1.0,
+          0.717647,
+          0.0,
+          0.2
+        ]
+      },
+      {
+        "path": "view_3d.face_back",
+        "subtype": "COLOR_GAMMA",
+        "rgba": [
+          1.0,
+          0.0,
+          0.0,
+          0.701961
+        ]
+      },
+      {
+        "path": "view_3d.face_front",
+        "subtype": "COLOR_GAMMA",
+        "rgba": [
+          0.0,
+          0.0,
+          1.0,
+          0.0
+        ]
+      },
+      {
+        "path": "view_3d.bevel",
+        "subtype": "COLOR_GAMMA",
+        "rgba": [
+          0.0,
+          0.647059,
+          1.0
+        ]
+      },
+      {
+        "path": "view_3d.seam",
+        "subtype": "COLOR_GAMMA",
+        "rgba": [
+          0.858824,
+          0.145098,
+          0.070588
+        ]
+      },
+      {
+        "path": "view_3d.sharp",
+        "subtype": "COLOR_GAMMA",
+        "rgba": [
+          0.0,
+          1.0,
+          1.0
+        ]
+      },
+      {
+        "path": "view_3d.crease",
+        "subtype": "COLOR_GAMMA",
+        "rgba": [
+          0.8,
+          0.0,
+          0.6
+        ]
+      },
+      {
+        "path": "view_3d.freestyle",
+        "subtype": "COLOR_GAMMA",
+        "rgba": [
+          0.498039,
+          1.0,
+          0.498039,
+          0.301961
+        ]
+      },
+      {
+        "path": "view_3d.extra_edge_len",
+        "subtype": "COLOR_GAMMA",
+        "rgba": [
+          0.082353,
+          0.031373,
+          0.023529
+        ]
+      },
+      {
+        "path": "view_3d.extra_edge_angle",
+        "subtype": "COLOR_GAMMA",
+        "rgba": [
+          0.301961,
+          0.301961,
+          0.0
+        ]
+      },
+      {
+        "path": "view_3d.extra_face_angle",
+        "subtype": "COLOR_GAMMA",
+        "rgba": [
+          0.0,
+          0.0,
+          0.8
+        ]
+      },
+      {
+        "path": "view_3d.extra_face_area",
+        "subtype": "COLOR_GAMMA",
+        "rgba": [
+          0.0,
+          0.301961,
+          0.0
+        ]
+      },
+      {
+        "path": "view_3d.editmesh_active",
+        "subtype": "COLOR_GAMMA",
+        "rgba": [
+          1.0,
+          1.0,
+          1.0,
+          0.2
+        ]
+      },
+      {
+        "path": "view_3d.normal",
+        "subtype": "COLOR_GAMMA",
+        "rgba": [
+          0.133333,
+          0.866667,
+          0.866667
+        ]
+      },
+      {
+        "path": "view_3d.vertex_normal",
+        "subtype": "COLOR_GAMMA",
+        "rgba": [
+          0.137255,
+          0.380392,
+          0.866667
+        ]
+      },
+      {
+        "path": "view_3d.split_normal",
+        "subtype": "COLOR_GAMMA",
+        "rgba": [
+          0.866667,
+          0.137255,
+          0.866667
+        ]
+      },
+      {
+        "path": "view_3d.vertex_unreferenced",
+        "subtype": "COLOR_GAMMA",
+        "rgba": [
+          0.0,
+          0.0,
+          0.0
+        ]
+      },
+      {
+        "path": "view_3d.face_retopology",
+        "subtype": "COLOR_GAMMA",
+        "rgba": [
+          0.313726,
+          0.784314,
+          1.0,
+          0.058824
+        ]
+      },
+      {
+        "path": "view_3d.nurb_uline",
+        "subtype": "COLOR_GAMMA",
+        "rgba": [
+          0.564706,
+          0.564706,
+          0.0
+        ]
+      },
+      {
+        "path": "view_3d.nurb_vline",
+        "subtype": "COLOR_GAMMA",
+        "rgba": [
+          0.501961,
+          0.188235,
+          0.376471
+        ]
+      },
+      {
+        "path": "view_3d.nurb_sel_uline",
+        "subtype": "COLOR_GAMMA",
+        "rgba": [
+          0.941177,
+          1.0,
+          0.25098
+        ]
+      },
+      {
+        "path": "view_3d.nurb_sel_vline",
+        "subtype": "COLOR_GAMMA",
+        "rgba": [
+          0.941177,
+          0.564706,
+          0.627451
+        ]
+      },
+      {
+        "path": "view_3d.bone_pose",
+        "subtype": "COLOR_GAMMA",
+        "rgba": [
+          0.313726,
+          0.784314,
+          1.0
+        ]
+      },
+      {
+        "path": "view_3d.bone_pose_active",
+        "subtype": "COLOR_GAMMA",
+        "rgba": [
+          0.54902,
+          1.0,
+          1.0
+        ]
+      },
+      {
+        "path": "view_3d.bone_solid",
+        "subtype": "COLOR_GAMMA",
+        "rgba": [
+          0.698039,
+          0.698039,
+          0.698039
+        ]
+      },
+      {
+        "path": "view_3d.bone_locked_weight",
+        "subtype": "COLOR_GAMMA",
+        "rgba": [
+          1.0,
+          0.0,
+          0.0,
+          0.501961
+        ]
+      },
+      {
+        "path": "view_3d.before_current_frame",
+        "subtype": "COLOR_GAMMA",
+        "rgba": [
+          0.94902,
+          0.180392,
+          0.137255
+        ]
+      },
+      {
+        "path": "view_3d.after_current_frame",
+        "subtype": "COLOR_GAMMA",
+        "rgba": [
+          0.470588,
+          0.94902,
+          0.266667
+        ]
+      },
+      {
+        "path": "view_3d.bundle_solid",
+        "subtype": "COLOR_GAMMA",
+        "rgba": [
+          0.784314,
+          0.784314,
+          0.784314
+        ]
+      },
+      {
+        "path": "view_3d.camera_path",
+        "subtype": "COLOR_GAMMA",
+        "rgba": [
+          0.0,
+          0.0,
+          0.0
+        ]
+      },
+      {
+        "path": "view_3d.camera_passepartout",
+        "subtype": "COLOR_GAMMA",
+        "rgba": [
+          0.0,
+          0.0,
+          0.0
+        ]
+      },
+      {
+        "path": "view_3d.skin_root",
+        "subtype": "COLOR_GAMMA",
+        "rgba": [
+          0.705882,
+          0.301961,
+          0.301961
+        ]
+      },
+      {
+        "path": "view_3d.view_overlay",
+        "subtype": "COLOR_GAMMA",
+        "rgba": [
+          0.0,
+          0.0,
+          0.0
+        ]
+      },
+      {
+        "path": "view_3d.transform",
+        "subtype": "COLOR_GAMMA",
+        "rgba": [
+          1.0,
+          1.0,
+          1.0
+        ]
+      },
+      {
+        "path": "graph_editor.grid",
+        "subtype": "COLOR_GAMMA",
+        "rgba": [
+          0.101961,
+          0.101961,
+          0.101961
+        ]
+      },
+      {
+        "path": "graph_editor.vertex",
+        "subtype": "COLOR_GAMMA",
+        "rgba": [
+          0.0,
+          0.0,
+          0.0
+        ]
+      },
+      {
+        "path": "graph_editor.vertex_select",
+        "subtype": "COLOR_GAMMA",
+        "rgba": [
+          1.0,
+          0.521569,
+          0.0
+        ]
+      },
+      {
+        "path": "graph_editor.vertex_active",
+        "subtype": "COLOR_GAMMA",
+        "rgba": [
+          1.0,
+          1.0,
+          1.0
+        ]
+      },
+      {
+        "path": "file_browser.selected_file",
+        "subtype": "COLOR_GAMMA",
+        "rgba": [
+          0.278431,
+          0.447059,
+          0.701961
+        ]
+      },
+      {
+        "path": "file_browser.row_alternate",
+        "subtype": "COLOR_GAMMA",
+        "rgba": [
+          1.0,
+          1.0,
+          1.0,
+          0.015686
+        ]
+      },
+      {
+        "path": "nla_editor.grid",
+        "subtype": "COLOR_GAMMA",
+        "rgba": [
+          0.164706,
+          0.164706,
+          0.164706
+        ]
+      },
+      {
+        "path": "nla_editor.active_action",
+        "subtype": "COLOR_GAMMA",
+        "rgba": [
+          0.6,
+          0.329412,
+          0.07451,
+          0.4
+        ]
+      },
+      {
+        "path": "nla_editor.active_action_unset",
+        "subtype": "COLOR_GAMMA",
+        "rgba": [
+          0.301961,
+          0.231373,
+          0.090196,
+          0.301961
+        ]
+      },
+      {
+        "path": "nla_editor.strips",
+        "subtype": "COLOR_GAMMA",
+        "rgba": [
+          0.05098,
+          0.05098,
+          0.05098
+        ]
+      },
+      {
+        "path": "nla_editor.strips_selected",
+        "subtype": "COLOR_GAMMA",
+        "rgba": [
+          1.0,
+          0.54902,
+          0.0
+        ]
+      },
+      {
+        "path": "nla_editor.transition_strips",
+        "subtype": "COLOR_GAMMA",
+        "rgba": [
+          0.109804,
+          0.14902,
+          0.188235
+        ]
+      },
+      {
+        "path": "nla_editor.transition_strips_selected",
+        "subtype": "COLOR_GAMMA",
+        "rgba": [
+          0.180392,
+          0.458824,
+          0.858824
+        ]
+      },
+      {
+        "path": "nla_editor.meta_strips",
+        "subtype": "COLOR_GAMMA",
+        "rgba": [
+          0.2,
+          0.14902,
+          0.258824
+        ]
+      },
+      {
+        "path": "nla_editor.meta_strips_selected",
+        "subtype": "COLOR_GAMMA",
+        "rgba": [
+          0.411765,
+          0.129412,
+          0.588235
+        ]
+      },
+      {
+        "path": "nla_editor.sound_strips",
+        "subtype": "COLOR_GAMMA",
+        "rgba": [
+          0.168627,
+          0.239216,
+          0.239216
+        ]
+      },
+      {
+        "path": "nla_editor.sound_strips_selected",
+        "subtype": "COLOR_GAMMA",
+        "rgba": [
+          0.121569,
+          0.478431,
+          0.478431
+        ]
+      },
+      {
+        "path": "nla_editor.tweak",
+        "subtype": "COLOR_GAMMA",
+        "rgba": [
+          0.301961,
+          0.952941,
+          0.101961
+        ]
+      },
+      {
+        "path": "nla_editor.tweak_duplicate",
+        "subtype": "COLOR_GAMMA",
+        "rgba": [
+          0.85098,
+          0.0,
+          0.0
+        ]
+      },
+      {
+        "path": "nla_editor.keyframe_border",
+        "subtype": "COLOR_GAMMA",
+        "rgba": [
+          0.0,
+          0.0,
+          0.0,
+          1.0
+        ]
+      },
+      {
+        "path": "nla_editor.keyframe_border_selected",
+        "subtype": "COLOR_GAMMA",
+        "rgba": [
+          0.0,
+          0.0,
+          0.0,
+          1.0
+        ]
+      },
+      {
+        "path": "dopesheet_editor.grid",
+        "subtype": "COLOR_GAMMA",
+        "rgba": [
+          0.086275,
+          0.086275,
+          0.086275
+        ]
+      },
+      {
+        "path": "dopesheet_editor.keyframe_border",
+        "subtype": "COLOR_GAMMA",
+        "rgba": [
+          0.0,
+          0.0,
+          0.0,
+          1.0
+        ]
+      },
+      {
+        "path": "dopesheet_editor.keyframe_border_selected",
+        "subtype": "COLOR_GAMMA",
+        "rgba": [
+          0.0,
+          0.0,
+          0.0,
+          1.0
+        ]
+      },
+      {
+        "path": "dopesheet_editor.summary",
+        "subtype": "COLOR_GAMMA",
+        "rgba": [
+          0.301961,
+          0.152941,
+          0.152941,
+          0.4
+        ]
+      },
+      {
+        "path": "dopesheet_editor.anim_interpolation_linear",
+        "subtype": "COLOR_GAMMA",
+        "rgba": [
+          0.580392,
+          0.898039,
+          0.458824,
+          0.8
+        ]
+      },
+      {
+        "path": "dopesheet_editor.anim_interpolation_constant",
+        "subtype": "COLOR_GAMMA",
+        "rgba": [
+          0.898039,
+          0.611765,
+          0.482353,
+          0.8
+        ]
+      },
+      {
+        "path": "dopesheet_editor.anim_interpolation_other",
+        "subtype": "COLOR_GAMMA",
+        "rgba": [
+          0.364706,
+          0.729412,
+          0.745098,
+          0.701961
+        ]
+      },
+      {
+        "path": "dopesheet_editor.simulated_frames",
+        "subtype": "COLOR_GAMMA",
+        "rgba": [
+          0.447059,
+          0.117647,
+          0.396078,
+          1.0
+        ]
+      },
+      {
+        "path": "image_editor.grid",
+        "subtype": "COLOR_GAMMA",
+        "rgba": [
+          0.188235,
+          0.188235,
+          0.188235,
+          1.0
+        ]
+      },
+      {
+        "path": "image_editor.vertex",
+        "subtype": "COLOR_GAMMA",
+        "rgba": [
+          0.0,
+          0.0,
+          0.0
+        ]
+      },
+      {
+        "path": "image_editor.vertex_select",
+        "subtype": "COLOR_GAMMA",
+        "rgba": [
+          1.0,
+          0.521569,
+          0.0
+        ]
+      },
+      {
+        "path": "image_editor.face",
+        "subtype": "COLOR_GAMMA",
+        "rgba": [
+          1.0,
+          1.0,
+          1.0,
+          0.039216
+        ]
+      },
+      {
+        "path": "image_editor.face_select",
+        "subtype": "COLOR_GAMMA",
+        "rgba": [
+          1.0,
+          0.521569,
+          0.0,
+          0.235294
+        ]
+      },
+      {
+        "path": "image_editor.face_mode_select",
+        "subtype": "COLOR_GAMMA",
+        "rgba": [
+          0.0,
+          0.0,
+          0.0,
+          0.0
+        ]
+      },
+      {
+        "path": "image_editor.editmesh_active",
+        "subtype": "COLOR_GAMMA",
+        "rgba": [
+          1.0,
+          1.0,
+          1.0,
+          0.25098
+        ]
+      },
+      {
+        "path": "image_editor.wire_edit",
+        "subtype": "COLOR_GAMMA",
+        "rgba": [
+          0.752941,
+          0.752941,
+          0.752941
+        ]
+      },
+      {
+        "path": "image_editor.edge_select",
+        "subtype": "COLOR_GAMMA",
+        "rgba": [
+          1.0,
+          0.521569,
+          0.0
+        ]
+      },
+      {
+        "path": "image_editor.scope_back",
+        "subtype": "COLOR_GAMMA",
+        "rgba": [
+          0.447059,
+          0.447059,
+          0.447059,
+          1.0
+        ]
+      },
+      {
+        "path": "image_editor.preview_stitch_face",
+        "subtype": "COLOR_GAMMA",
+        "rgba": [
+          0.498039,
+          0.498039,
+          0.0,
+          0.2
+        ]
+      },
+      {
+        "path": "image_editor.preview_stitch_edge",
+        "subtype": "COLOR_GAMMA",
+        "rgba": [
+          1.0,
+          0.0,
+          1.0,
+          0.2
+        ]
+      },
+      {
+        "path": "image_editor.preview_stitch_vert",
+        "subtype": "COLOR_GAMMA",
+        "rgba": [
+          0.0,
+          0.0,
+          1.0,
+          0.2
+        ]
+      },
+      {
+        "path": "image_editor.preview_stitch_stitchable",
+        "subtype": "COLOR_GAMMA",
+        "rgba": [
+          0.0,
+          1.0,
+          0.0,
+          1.0
+        ]
+      },
+      {
+        "path": "image_editor.preview_stitch_unstitchable",
+        "subtype": "COLOR_GAMMA",
+        "rgba": [
+          1.0,
+          0.0,
+          0.0,
+          1.0
+        ]
+      },
+      {
+        "path": "image_editor.preview_stitch_active",
+        "subtype": "COLOR_GAMMA",
+        "rgba": [
+          0.882353,
+          0.823529,
+          0.764706,
+          0.137255
+        ]
+      },
+      {
+        "path": "image_editor.uv_shadow",
+        "subtype": "COLOR_GAMMA",
+        "rgba": [
+          0.439216,
+          0.439216,
+          0.439216,
+          1.0
+        ]
+      },
+      {
+        "path": "image_editor.metadatabg",
+        "subtype": "COLOR_GAMMA",
+        "rgba": [
+          0.0,
+          0.0,
+          0.0
+        ]
+      },
+      {
+        "path": "image_editor.metadatatext",
+        "subtype": "COLOR_GAMMA",
+        "rgba": [
+          1.0,
+          1.0,
+          1.0
+        ]
+      },
+      {
+        "path": "sequence_editor.grid",
+        "subtype": "COLOR_GAMMA",
+        "rgba": [
+          0.188235,
+          0.188235,
+          0.188235
+        ]
+      },
+      {
+        "path": "sequence_editor.movie_strip",
+        "subtype": "COLOR_GAMMA",
+        "rgba": [
+          0.384314,
+          0.509804,
+          0.639216
+        ]
+      },
+      {
+        "path": "sequence_editor.movieclip_strip",
+        "subtype": "COLOR_GAMMA",
+        "rgba": [
+          0.560784,
+          0.431373,
+          0.337255
+        ]
+      },
+      {
+        "path": "sequence_editor.image_strip",
+        "subtype": "COLOR_GAMMA",
+        "rgba": [
+          0.54902,
+          0.329412,
+          0.54902
+        ]
+      },
+      {
+        "path": "sequence_editor.scene_strip",
+        "subtype": "COLOR_GAMMA",
+        "rgba": [
+          0.6,
+          0.6,
+          0.6
+        ]
+      },
+      {
+        "path": "sequence_editor.audio_strip",
+        "subtype": "COLOR_GAMMA",
+        "rgba": [
+          0.337255,
+          0.560784,
+          0.427451
+        ]
+      },
+      {
+        "path": "sequence_editor.effect_strip",
+        "subtype": "COLOR_GAMMA",
+        "rgba": [
+          0.482353,
+          0.372549,
+          0.501961
+        ]
+      },
+      {
+        "path": "sequence_editor.transition_strip",
+        "subtype": "COLOR_GAMMA",
+        "rgba": [
+          0.52549,
+          0.478431,
+          0.8
+        ]
+      },
+      {
+        "path": "sequence_editor.color_strip",
+        "subtype": "COLOR_GAMMA",
+        "rgba": [
+          0.6,
+          0.6,
+          0.360784
+        ]
+      },
+      {
+        "path": "sequence_editor.meta_strip",
+        "subtype": "COLOR_GAMMA",
+        "rgba": [
+          0.482353,
+          0.6,
+          0.360784
+        ]
+      },
+      {
+        "path": "sequence_editor.mask_strip",
+        "subtype": "COLOR_GAMMA",
+        "rgba": [
+          0.560784,
+          0.337255,
+          0.337255
+        ]
+      },
+      {
+        "path": "sequence_editor.text_strip",
+        "subtype": "COLOR_GAMMA",
+        "rgba": [
+          0.623529,
+          0.572549,
+          0.435294
+        ]
+      },
+      {
+        "path": "sequence_editor.active_strip",
+        "subtype": "COLOR_GAMMA",
+        "rgba": [
+          1.0,
+          1.0,
+          1.0
+        ]
+      },
+      {
+        "path": "sequence_editor.selected_strip",
+        "subtype": "COLOR_GAMMA",
+        "rgba": [
+          1.0,
+          0.560784,
+          0.05098
+        ]
+      },
+      {
+        "path": "sequence_editor.keyframe_border",
+        "subtype": "COLOR_GAMMA",
+        "rgba": [
+          0.0,
+          0.0,
+          0.0,
+          1.0
+        ]
+      },
+      {
+        "path": "sequence_editor.keyframe_border_selected",
+        "subtype": "COLOR_GAMMA",
+        "rgba": [
+          0.0,
+          0.0,
+          0.0,
+          1.0
+        ]
+      },
+      {
+        "path": "sequence_editor.preview_back",
+        "subtype": "COLOR_GAMMA",
+        "rgba": [
+          0.0,
+          0.0,
+          0.0
+        ]
+      },
+      {
+        "path": "sequence_editor.metadatabg",
+        "subtype": "COLOR_GAMMA",
+        "rgba": [
+          0.0,
+          0.0,
+          0.0
+        ]
+      },
+      {
+        "path": "sequence_editor.metadatatext",
+        "subtype": "COLOR_GAMMA",
+        "rgba": [
+          1.0,
+          1.0,
+          1.0
+        ]
+      },
+      {
+        "path": "sequence_editor.row_alternate",
+        "subtype": "COLOR_GAMMA",
+        "rgba": [
+          1.0,
+          1.0,
+          1.0,
+          0.019608
+        ]
+      },
+      {
+        "path": "sequence_editor.text_strip_cursor",
+        "subtype": "COLOR_GAMMA",
+        "rgba": [
+          0.443137,
+          0.658824,
+          1.0,
+          1.0
+        ]
+      },
+      {
+        "path": "sequence_editor.selected_text",
+        "subtype": "COLOR_GAMMA",
+        "rgba": [
+          1.0,
+          1.0,
+          1.0,
+          0.301961
+        ]
+      },
+      {
+        "path": "properties.match",
+        "subtype": "COLOR_GAMMA",
+        "rgba": [
+          0.278431,
+          0.447059,
+          0.701961
+        ]
+      },
+      {
+        "path": "text_editor.line_numbers",
+        "subtype": "COLOR_GAMMA",
+        "rgba": [
+          0.466667,
+          0.466667,
+          0.466667
+        ]
+      },
+      {
+        "path": "text_editor.line_numbers_background",
+        "subtype": "COLOR_GAMMA",
+        "rgba": [
+          0.113725,
+          0.113725,
+          0.113725
+        ]
+      },
+      {
+        "path": "text_editor.selected_text",
+        "subtype": "COLOR_GAMMA",
+        "rgba": [
+          0.301961,
+          0.301961,
+          0.301961
+        ]
+      },
+      {
+        "path": "text_editor.cursor",
+        "subtype": "COLOR_GAMMA",
+        "rgba": [
+          0.443137,
+          0.658824,
+          1.0
+        ]
+      },
+      {
+        "path": "text_editor.syntax_builtin",
+        "subtype": "COLOR_GAMMA",
+        "rgba": [
+          0.901961,
+          0.180392,
+          0.403922
+        ]
+      },
+      {
+        "path": "text_editor.syntax_symbols",
+        "subtype": "COLOR_GAMMA",
+        "rgba": [
+          1.0,
+          0.45098,
+          0.301961
+        ]
+      },
+      {
+        "path": "text_editor.syntax_special",
+        "subtype": "COLOR_GAMMA",
+        "rgba": [
+          0.407843,
+          0.615686,
+          0.023529
+        ]
+      },
+      {
+        "path": "text_editor.syntax_preprocessor",
+        "subtype": "COLOR_GAMMA",
+        "rgba": [
+          0.611765,
+          0.45098,
+          0.901961
+        ]
+      },
+      {
+        "path": "text_editor.syntax_reserved",
+        "subtype": "COLOR_GAMMA",
+        "rgba": [
+          0.768628,
+          0.458824,
+          0.231373
+        ]
+      },
+      {
+        "path": "text_editor.syntax_comment",
+        "subtype": "COLOR_GAMMA",
+        "rgba": [
+          0.576471,
+          0.576471,
+          0.576471
+        ]
+      },
+      {
+        "path": "text_editor.syntax_string",
+        "subtype": "COLOR_GAMMA",
+        "rgba": [
+          0.901961,
+          0.835294,
+          0.45098
+        ]
+      },
+      {
+        "path": "text_editor.syntax_numbers",
+        "subtype": "COLOR_GAMMA",
+        "rgba": [
+          0.282353,
+          0.85098,
+          0.901961
+        ]
+      },
+      {
+        "path": "node_editor.grid",
+        "subtype": "COLOR_GAMMA",
+        "rgba": [
+          0.188235,
+          0.188235,
+          0.188235
+        ]
+      },
+      {
+        "path": "node_editor.node_outline",
+        "subtype": "COLOR_GAMMA",
+        "rgba": [
+          1.0,
+          1.0,
+          1.0,
+          0.14902
+        ]
+      },
+      {
+        "path": "node_editor.node_selected",
+        "subtype": "COLOR_GAMMA",
+        "rgba": [
+          0.929412,
+          0.341176,
+          0.0
+        ]
+      },
+      {
+        "path": "node_editor.node_active",
+        "subtype": "COLOR_GAMMA",
+        "rgba": [
+          1.0,
+          1.0,
+          1.0
+        ]
+      },
+      {
+        "path": "node_editor.wire",
+        "subtype": "COLOR_GAMMA",
+        "rgba": [
+          0.101961,
+          0.101961,
+          0.101961,
+          1.0
+        ]
+      },
+      {
+        "path": "node_editor.wire_inner",
+        "subtype": "COLOR_GAMMA",
+        "rgba": [
+          0.552941,
+          0.552941,
+          0.552941
+        ]
+      },
+      {
+        "path": "node_editor.wire_select",
+        "subtype": "COLOR_GAMMA",
+        "rgba": [
+          1.0,
+          1.0,
+          1.0,
+          0.701961
+        ]
+      },
+      {
+        "path": "node_editor.node_backdrop",
+        "subtype": "COLOR_GAMMA",
+        "rgba": [
+          0.188235,
+          0.188235,
+          0.188235,
+          1.0
+        ]
+      },
+      {
+        "path": "node_editor.converter_node",
+        "subtype": "COLOR_GAMMA",
+        "rgba": [
+          0.141176,
+          0.384314,
+          0.513726
+        ]
+      },
+      {
+        "path": "node_editor.color_node",
+        "subtype": "COLOR_GAMMA",
+        "rgba": [
+          0.431373,
+          0.431373,
+          0.137255
+        ]
+      },
+      {
+        "path": "node_editor.group_node",
+        "subtype": "COLOR_GAMMA",
+        "rgba": [
+          0.215686,
+          0.278431,
+          0.145098
+        ]
+      },
+      {
+        "path": "node_editor.group_socket_node",
+        "subtype": "COLOR_GAMMA",
+        "rgba": [
+          0.113725,
+          0.113725,
+          0.113725
+        ]
+      },
+      {
+        "path": "node_editor.frame_node",
+        "subtype": "COLOR_GAMMA",
+        "rgba": [
+          0.058824,
+          0.058824,
+          0.058824,
+          0.8
+        ]
+      },
+      {
+        "path": "node_editor.matte_node",
+        "subtype": "COLOR_GAMMA",
+        "rgba": [
+          0.352941,
+          0.219608,
+          0.219608
+        ]
+      },
+      {
+        "path": "node_editor.distor_node",
+        "subtype": "COLOR_GAMMA",
+        "rgba": [
+          0.243137,
+          0.352941,
+          0.356863
+        ]
+      },
+      {
+        "path": "node_editor.input_node",
+        "subtype": "COLOR_GAMMA",
+        "rgba": [
+          0.509804,
+          0.207843,
+          0.298039
+        ]
+      },
+      {
+        "path": "node_editor.output_node",
+        "subtype": "COLOR_GAMMA",
+        "rgba": [
+          0.243137,
+          0.137255,
+          0.164706
+        ]
+      },
+      {
+        "path": "node_editor.filter_node",
+        "subtype": "COLOR_GAMMA",
+        "rgba": [
+          0.254902,
+          0.168627,
+          0.317647
+        ]
+      },
+      {
+        "path": "node_editor.vector_node",
+        "subtype": "COLOR_GAMMA",
+        "rgba": [
+          0.235294,
+          0.235294,
+          0.513726
+        ]
+      },
+      {
+        "path": "node_editor.texture_node",
+        "subtype": "COLOR_GAMMA",
+        "rgba": [
+          0.47451,
+          0.27451,
+          0.113725
+        ]
+      },
+      {
+        "path": "node_editor.shader_node",
+        "subtype": "COLOR_GAMMA",
+        "rgba": [
+          0.168627,
+          0.396078,
+          0.168627
+        ]
+      },
+      {
+        "path": "node_editor.script_node",
+        "subtype": "COLOR_GAMMA",
+        "rgba": [
+          0.12549,
+          0.235294,
+          0.235294
+        ]
+      },
+      {
+        "path": "node_editor.geometry_node",
+        "subtype": "COLOR_GAMMA",
+        "rgba": [
+          0.113725,
+          0.447059,
+          0.368627
+        ]
+      },
+      {
+        "path": "node_editor.attribute_node",
+        "subtype": "COLOR_GAMMA",
+        "rgba": [
+          0.113725,
+          0.145098,
+          0.27451
+        ]
+      },
+      {
+        "path": "node_editor.simulation_zone",
+        "subtype": "COLOR_GAMMA",
+        "rgba": [
+          0.4,
+          0.254902,
+          0.384314,
+          0.2
+        ]
+      },
+      {
+        "path": "node_editor.repeat_zone",
+        "subtype": "COLOR_GAMMA",
+        "rgba": [
+          0.462745,
+          0.317647,
+          0.184314,
+          0.2
+        ]
+      },
+      {
+        "path": "node_editor.foreach_geometry_element_zone",
+        "subtype": "COLOR_GAMMA",
+        "rgba": [
+          0.2,
+          0.321569,
+          0.498039,
+          0.2
+        ]
+      },
+      {
+        "path": "node_editor.closure_zone",
+        "subtype": "COLOR_GAMMA",
+        "rgba": [
+          0.490196,
+          0.490196,
+          0.227451,
+          0.2
+        ]
+      },
+      {
+        "path": "outliner.match",
+        "subtype": "COLOR_GAMMA",
+        "rgba": [
+          0.2,
+          0.498039,
+          0.2
+        ]
+      },
+      {
+        "path": "outliner.selected_highlight",
+        "subtype": "COLOR_GAMMA",
+        "rgba": [
+          0.113725,
+          0.192157,
+          0.301961
+        ]
+      },
+      {
+        "path": "outliner.active",
+        "subtype": "COLOR_GAMMA",
+        "rgba": [
+          0.2,
+          0.301961,
+          0.501961
+        ]
+      },
+      {
+        "path": "outliner.selected_object",
+        "subtype": "COLOR_GAMMA",
+        "rgba": [
+          0.913726,
+          0.415686,
+          0.0
+        ]
+      },
+      {
+        "path": "outliner.active_object",
+        "subtype": "COLOR_GAMMA",
+        "rgba": [
+          1.0,
+          0.686275,
+          0.160784
+        ]
+      },
+      {
+        "path": "outliner.edited_object",
+        "subtype": "COLOR_GAMMA",
+        "rgba": [
+          0.0,
+          0.501961,
+          0.384314,
+          0.4
+        ]
+      },
+      {
+        "path": "outliner.row_alternate",
+        "subtype": "COLOR_GAMMA",
+        "rgba": [
+          1.0,
+          1.0,
+          1.0,
+          0.015686
+        ]
+      },
+      {
+        "path": "info.info_selected",
+        "subtype": "COLOR_GAMMA",
+        "rgba": [
+          0.231373,
+          0.337255,
+          0.537255
+        ]
+      },
+      {
+        "path": "info.info_selected_text",
+        "subtype": "COLOR_GAMMA",
+        "rgba": [
+          1.0,
+          1.0,
+          1.0
+        ]
+      },
+      {
+        "path": "info.info_error_text",
+        "subtype": "COLOR_GAMMA",
+        "rgba": [
+          1.0,
+          1.0,
+          1.0
+        ]
+      },
+      {
+        "path": "info.info_warning_text",
+        "subtype": "COLOR_GAMMA",
+        "rgba": [
+          1.0,
+          1.0,
+          1.0
+        ]
+      },
+      {
+        "path": "info.info_info_text",
+        "subtype": "COLOR_GAMMA",
+        "rgba": [
+          1.0,
+          1.0,
+          1.0
+        ]
+      },
+      {
+        "path": "info.info_debug",
+        "subtype": "COLOR_GAMMA",
+        "rgba": [
+          0.419608,
+          0.196078,
+          0.576471,
+          1.0
+        ]
+      },
+      {
+        "path": "info.info_debug_text",
+        "subtype": "COLOR_GAMMA",
+        "rgba": [
+          1.0,
+          1.0,
+          1.0
+        ]
+      },
+      {
+        "path": "info.info_property",
+        "subtype": "COLOR_GAMMA",
+        "rgba": [
+          0.137255,
+          0.4,
+          0.4,
+          1.0
+        ]
+      },
+      {
+        "path": "info.info_property_text",
+        "subtype": "COLOR_GAMMA",
+        "rgba": [
+          1.0,
+          1.0,
+          1.0
+        ]
+      },
+      {
+        "path": "info.info_operator",
+        "subtype": "COLOR_GAMMA",
+        "rgba": [
+          0.137255,
+          0.321569,
+          0.4,
+          1.0
+        ]
+      },
+      {
+        "path": "info.info_operator_text",
+        "subtype": "COLOR_GAMMA",
+        "rgba": [
+          1.0,
+          1.0,
+          1.0
+        ]
+      },
+      {
+        "path": "preferences.match",
+        "subtype": "COLOR_GAMMA",
+        "rgba": [
+          0.278431,
+          0.447059,
+          0.701961
+        ]
+      },
+      {
+        "path": "console.line_output",
+        "subtype": "COLOR_GAMMA",
+        "rgba": [
+          0.443137,
+          0.658824,
+          1.0
+        ]
+      },
+      {
+        "path": "console.line_input",
+        "subtype": "COLOR_GAMMA",
+        "rgba": [
+          0.94902,
+          0.94902,
+          0.94902
+        ]
+      },
+      {
+        "path": "console.line_info",
+        "subtype": "COLOR_GAMMA",
+        "rgba": [
+          0.584314,
+          0.839216,
+          0.0
+        ]
+      },
+      {
+        "path": "console.line_error",
+        "subtype": "COLOR_GAMMA",
+        "rgba": [
+          1.0,
+          0.301961,
+          0.517647
+        ]
+      },
+      {
+        "path": "console.cursor",
+        "subtype": "COLOR_GAMMA",
+        "rgba": [
+          0.443137,
+          0.658824,
+          1.0
+        ]
+      },
+      {
+        "path": "console.select",
+        "subtype": "COLOR_GAMMA",
+        "rgba": [
+          1.0,
+          1.0,
+          1.0,
+          0.188235
+        ]
+      },
+      {
+        "path": "clip_editor.grid",
+        "subtype": "COLOR_GAMMA",
+        "rgba": [
+          0.094118,
+          0.094118,
+          0.094118,
+          1.0
+        ]
+      },
+      {
+        "path": "clip_editor.marker_outline",
+        "subtype": "COLOR_GAMMA",
+        "rgba": [
+          0.0,
+          0.0,
+          0.0
+        ]
+      },
+      {
+        "path": "clip_editor.marker",
+        "subtype": "COLOR_GAMMA",
+        "rgba": [
+          0.501961,
+          0.501961,
+          0.0
+        ]
+      },
+      {
+        "path": "clip_editor.active_marker",
+        "subtype": "COLOR_GAMMA",
+        "rgba": [
+          1.0,
+          1.0,
+          1.0
+        ]
+      },
+      {
+        "path": "clip_editor.selected_marker",
+        "subtype": "COLOR_GAMMA",
+        "rgba": [
+          1.0,
+          1.0,
+          0.0
+        ]
+      },
+      {
+        "path": "clip_editor.disabled_marker",
+        "subtype": "COLOR_GAMMA",
+        "rgba": [
+          0.498039,
+          0.0,
+          0.0
+        ]
+      },
+      {
+        "path": "clip_editor.locked_marker",
+        "subtype": "COLOR_GAMMA",
+        "rgba": [
+          0.498039,
+          0.498039,
+          0.498039
+        ]
+      },
+      {
+        "path": "clip_editor.path_before",
+        "subtype": "COLOR_GAMMA",
+        "rgba": [
+          1.0,
+          0.0,
+          0.0
+        ]
+      },
+      {
+        "path": "clip_editor.path_after",
+        "subtype": "COLOR_GAMMA",
+        "rgba": [
+          0.0,
+          0.0,
+          1.0
+        ]
+      },
+      {
+        "path": "clip_editor.path_keyframe_before",
+        "subtype": "COLOR_GAMMA",
+        "rgba": [
+          1.0,
+          0.768628,
+          0.768628
+        ]
+      },
+      {
+        "path": "clip_editor.path_keyframe_after",
+        "subtype": "COLOR_GAMMA",
+        "rgba": [
+          0.768628,
+          0.768628,
+          1.0
+        ]
+      },
+      {
+        "path": "clip_editor.metadatabg",
+        "subtype": "COLOR_GAMMA",
+        "rgba": [
+          0.0,
+          0.0,
+          0.0
+        ]
+      },
+      {
+        "path": "clip_editor.metadatatext",
+        "subtype": "COLOR_GAMMA",
+        "rgba": [
+          1.0,
+          1.0,
+          1.0
+        ]
+      },
+      {
+        "path": "spreadsheet.row_alternate",
+        "subtype": "COLOR_GAMMA",
+        "rgba": [
+          1.0,
+          1.0,
+          1.0,
+          0.015686
+        ]
+      },
+      {
+        "path": "bone_color_sets[0].normal",
+        "subtype": "COLOR_GAMMA",
+        "rgba": [
+          0.603922,
+          0.0,
+          0.0
+        ]
+      },
+      {
+        "path": "bone_color_sets[0].select",
+        "subtype": "COLOR_GAMMA",
+        "rgba": [
+          0.741176,
+          0.066667,
+          0.066667
+        ]
+      },
+      {
+        "path": "bone_color_sets[0].active",
+        "subtype": "COLOR_GAMMA",
+        "rgba": [
+          0.968628,
+          0.039216,
+          0.039216
+        ]
+      },
+      {
+        "path": "bone_color_sets[1].normal",
+        "subtype": "COLOR_GAMMA",
+        "rgba": [
+          0.968628,
+          0.25098,
+          0.094118
+        ]
+      },
+      {
+        "path": "bone_color_sets[1].select",
+        "subtype": "COLOR_GAMMA",
+        "rgba": [
+          0.964706,
+          0.411765,
+          0.07451
+        ]
+      },
+      {
+        "path": "bone_color_sets[1].active",
+        "subtype": "COLOR_GAMMA",
+        "rgba": [
+          0.980392,
+          0.6,
+          0.0
+        ]
+      },
+      {
+        "path": "bone_color_sets[2].normal",
+        "subtype": "COLOR_GAMMA",
+        "rgba": [
+          0.117647,
+          0.568627,
+          0.035294
+        ]
+      },
+      {
+        "path": "bone_color_sets[2].select",
+        "subtype": "COLOR_GAMMA",
+        "rgba": [
+          0.34902,
+          0.717647,
+          0.043137
+        ]
+      },
+      {
+        "path": "bone_color_sets[2].active",
+        "subtype": "COLOR_GAMMA",
+        "rgba": [
+          0.513726,
+          0.937255,
+          0.113725
+        ]
+      },
+      {
+        "path": "bone_color_sets[3].normal",
+        "subtype": "COLOR_GAMMA",
+        "rgba": [
+          0.039216,
+          0.211765,
+          0.580392
+        ]
+      },
+      {
+        "path": "bone_color_sets[3].select",
+        "subtype": "COLOR_GAMMA",
+        "rgba": [
+          0.211765,
+          0.403922,
+          0.87451
+        ]
+      },
+      {
+        "path": "bone_color_sets[3].active",
+        "subtype": "COLOR_GAMMA",
+        "rgba": [
+          0.368627,
+          0.756863,
+          0.937255
+        ]
+      },
+      {
+        "path": "bone_color_sets[4].normal",
+        "subtype": "COLOR_GAMMA",
+        "rgba": [
+          0.662745,
+          0.160784,
+          0.305882
+        ]
+      },
+      {
+        "path": "bone_color_sets[4].select",
+        "subtype": "COLOR_GAMMA",
+        "rgba": [
+          0.756863,
+          0.254902,
+          0.415686
+        ]
+      },
+      {
+        "path": "bone_color_sets[4].active",
+        "subtype": "COLOR_GAMMA",
+        "rgba": [
+          0.941177,
+          0.364706,
+          0.568627
+        ]
+      },
+      {
+        "path": "bone_color_sets[5].normal",
+        "subtype": "COLOR_GAMMA",
+        "rgba": [
+          0.262745,
+          0.047059,
+          0.470588
+        ]
+      },
+      {
+        "path": "bone_color_sets[5].select",
+        "subtype": "COLOR_GAMMA",
+        "rgba": [
+          0.329412,
+          0.227451,
+          0.639216
+        ]
+      },
+      {
+        "path": "bone_color_sets[5].active",
+        "subtype": "COLOR_GAMMA",
+        "rgba": [
+          0.529412,
+          0.392157,
+          0.835294
+        ]
+      },
+      {
+        "path": "bone_color_sets[6].normal",
+        "subtype": "COLOR_GAMMA",
+        "rgba": [
+          0.141176,
+          0.470588,
+          0.352941
+        ]
+      },
+      {
+        "path": "bone_color_sets[6].select",
+        "subtype": "COLOR_GAMMA",
+        "rgba": [
+          0.235294,
+          0.584314,
+          0.47451
+        ]
+      },
+      {
+        "path": "bone_color_sets[6].active",
+        "subtype": "COLOR_GAMMA",
+        "rgba": [
+          0.435294,
+          0.713726,
+          0.670588
+        ]
+      },
+      {
+        "path": "bone_color_sets[7].normal",
+        "subtype": "COLOR_GAMMA",
+        "rgba": [
+          0.294118,
+          0.439216,
+          0.486275
+        ]
+      },
+      {
+        "path": "bone_color_sets[7].select",
+        "subtype": "COLOR_GAMMA",
+        "rgba": [
+          0.415686,
+          0.52549,
+          0.568627
+        ]
+      },
+      {
+        "path": "bone_color_sets[7].active",
+        "subtype": "COLOR_GAMMA",
+        "rgba": [
+          0.607843,
+          0.760784,
+          0.803922
+        ]
+      },
+      {
+        "path": "bone_color_sets[8].normal",
+        "subtype": "COLOR_GAMMA",
+        "rgba": [
+          0.956863,
+          0.788235,
+          0.047059
+        ]
+      },
+      {
+        "path": "bone_color_sets[8].select",
+        "subtype": "COLOR_GAMMA",
+        "rgba": [
+          0.933333,
+          0.760784,
+          0.211765
+        ]
+      },
+      {
+        "path": "bone_color_sets[8].active",
+        "subtype": "COLOR_GAMMA",
+        "rgba": [
+          0.952941,
+          1.0,
+          0.0
+        ]
+      },
+      {
+        "path": "bone_color_sets[9].normal",
+        "subtype": "COLOR_GAMMA",
+        "rgba": [
+          0.117647,
+          0.12549,
+          0.141176
+        ]
+      },
+      {
+        "path": "bone_color_sets[9].select",
+        "subtype": "COLOR_GAMMA",
+        "rgba": [
+          0.282353,
+          0.298039,
+          0.337255
+        ]
+      },
+      {
+        "path": "bone_color_sets[9].active",
+        "subtype": "COLOR_GAMMA",
+        "rgba": [
+          1.0,
+          1.0,
+          1.0
+        ]
+      },
+      {
+        "path": "bone_color_sets[10].normal",
+        "subtype": "COLOR_GAMMA",
+        "rgba": [
+          0.435294,
+          0.184314,
+          0.415686
+        ]
+      },
+      {
+        "path": "bone_color_sets[10].select",
+        "subtype": "COLOR_GAMMA",
+        "rgba": [
+          0.596078,
+          0.270588,
+          0.745098
+        ]
+      },
+      {
+        "path": "bone_color_sets[10].active",
+        "subtype": "COLOR_GAMMA",
+        "rgba": [
+          0.827451,
+          0.188235,
+          0.839216
+        ]
+      },
+      {
+        "path": "bone_color_sets[11].normal",
+        "subtype": "COLOR_GAMMA",
+        "rgba": [
+          0.423529,
+          0.556863,
+          0.133333
+        ]
+      },
+      {
+        "path": "bone_color_sets[11].select",
+        "subtype": "COLOR_GAMMA",
+        "rgba": [
+          0.498039,
+          0.690196,
+          0.133333
+        ]
+      },
+      {
+        "path": "bone_color_sets[11].active",
+        "subtype": "COLOR_GAMMA",
+        "rgba": [
+          0.733333,
+          0.937255,
+          0.356863
+        ]
+      },
+      {
+        "path": "bone_color_sets[12].normal",
+        "subtype": "COLOR_GAMMA",
+        "rgba": [
+          0.552941,
+          0.552941,
+          0.552941
+        ]
+      },
+      {
+        "path": "bone_color_sets[12].select",
+        "subtype": "COLOR_GAMMA",
+        "rgba": [
+          0.690196,
+          0.690196,
+          0.690196
+        ]
+      },
+      {
+        "path": "bone_color_sets[12].active",
+        "subtype": "COLOR_GAMMA",
+        "rgba": [
+          0.870588,
+          0.870588,
+          0.870588
+        ]
+      },
+      {
+        "path": "bone_color_sets[13].normal",
+        "subtype": "COLOR_GAMMA",
+        "rgba": [
+          0.513726,
+          0.262745,
+          0.14902
+        ]
+      },
+      {
+        "path": "bone_color_sets[13].select",
+        "subtype": "COLOR_GAMMA",
+        "rgba": [
+          0.545098,
+          0.345098,
+          0.066667
+        ]
+      },
+      {
+        "path": "bone_color_sets[13].active",
+        "subtype": "COLOR_GAMMA",
+        "rgba": [
+          0.741176,
+          0.415686,
+          0.066667
+        ]
+      },
+      {
+        "path": "bone_color_sets[14].normal",
+        "subtype": "COLOR_GAMMA",
+        "rgba": [
+          0.031373,
+          0.192157,
+          0.054902
+        ]
+      },
+      {
+        "path": "bone_color_sets[14].select",
+        "subtype": "COLOR_GAMMA",
+        "rgba": [
+          0.109804,
+          0.262745,
+          0.043137
+        ]
+      },
+      {
+        "path": "bone_color_sets[14].active",
+        "subtype": "COLOR_GAMMA",
+        "rgba": [
+          0.203922,
+          0.384314,
+          0.168627
+        ]
+      },
+      {
+        "path": "bone_color_sets[15].normal",
+        "subtype": "COLOR_GAMMA",
+        "rgba": [
+          0.0,
+          0.0,
+          0.0
+        ]
+      },
+      {
+        "path": "bone_color_sets[15].select",
+        "subtype": "COLOR_GAMMA",
+        "rgba": [
+          0.0,
+          0.0,
+          0.0
+        ]
+      },
+      {
+        "path": "bone_color_sets[15].active",
+        "subtype": "COLOR_GAMMA",
+        "rgba": [
+          0.0,
+          0.0,
+          0.0
+        ]
+      },
+      {
+        "path": "bone_color_sets[16].normal",
+        "subtype": "COLOR_GAMMA",
+        "rgba": [
+          0.0,
+          0.0,
+          0.0
+        ]
+      },
+      {
+        "path": "bone_color_sets[16].select",
+        "subtype": "COLOR_GAMMA",
+        "rgba": [
+          0.0,
+          0.0,
+          0.0
+        ]
+      },
+      {
+        "path": "bone_color_sets[16].active",
+        "subtype": "COLOR_GAMMA",
+        "rgba": [
+          0.0,
+          0.0,
+          0.0
+        ]
+      },
+      {
+        "path": "bone_color_sets[17].normal",
+        "subtype": "COLOR_GAMMA",
+        "rgba": [
+          0.0,
+          0.0,
+          0.0
+        ]
+      },
+      {
+        "path": "bone_color_sets[17].select",
+        "subtype": "COLOR_GAMMA",
+        "rgba": [
+          0.0,
+          0.0,
+          0.0
+        ]
+      },
+      {
+        "path": "bone_color_sets[17].active",
+        "subtype": "COLOR_GAMMA",
+        "rgba": [
+          0.0,
+          0.0,
+          0.0
+        ]
+      },
+      {
+        "path": "bone_color_sets[18].normal",
+        "subtype": "COLOR_GAMMA",
+        "rgba": [
+          0.0,
+          0.0,
+          0.0
+        ]
+      },
+      {
+        "path": "bone_color_sets[18].select",
+        "subtype": "COLOR_GAMMA",
+        "rgba": [
+          0.0,
+          0.0,
+          0.0
+        ]
+      },
+      {
+        "path": "bone_color_sets[18].active",
+        "subtype": "COLOR_GAMMA",
+        "rgba": [
+          0.0,
+          0.0,
+          0.0
+        ]
+      },
+      {
+        "path": "bone_color_sets[19].normal",
+        "subtype": "COLOR_GAMMA",
+        "rgba": [
+          0.0,
+          0.0,
+          0.0
+        ]
+      },
+      {
+        "path": "bone_color_sets[19].select",
+        "subtype": "COLOR_GAMMA",
+        "rgba": [
+          0.0,
+          0.0,
+          0.0
+        ]
+      },
+      {
+        "path": "bone_color_sets[19].active",
+        "subtype": "COLOR_GAMMA",
+        "rgba": [
+          0.0,
+          0.0,
+          0.0
+        ]
+      },
+      {
+        "path": "collection_color[0].color",
+        "subtype": "COLOR_GAMMA",
+        "rgba": [
+          0.886275,
+          0.376471,
+          0.356863
+        ]
+      },
+      {
+        "path": "collection_color[1].color",
+        "subtype": "COLOR_GAMMA",
+        "rgba": [
+          0.945098,
+          0.639216,
+          0.333333
+        ]
+      },
+      {
+        "path": "collection_color[2].color",
+        "subtype": "COLOR_GAMMA",
+        "rgba": [
+          0.945098,
+          0.862745,
+          0.333333
+        ]
+      },
+      {
+        "path": "collection_color[3].color",
+        "subtype": "COLOR_GAMMA",
+        "rgba": [
+          0.482353,
+          0.8,
+          0.482353
+        ]
+      },
+      {
+        "path": "collection_color[4].color",
+        "subtype": "COLOR_GAMMA",
+        "rgba": [
+          0.364706,
+          0.713726,
+          0.917647
+        ]
+      },
+      {
+        "path": "collection_color[5].color",
+        "subtype": "COLOR_GAMMA",
+        "rgba": [
+          0.552941,
+          0.34902,
+          0.854902
+        ]
+      },
+      {
+        "path": "collection_color[6].color",
+        "subtype": "COLOR_GAMMA",
+        "rgba": [
+          0.776471,
+          0.45098,
+          0.721569
+        ]
+      },
+      {
+        "path": "collection_color[7].color",
+        "subtype": "COLOR_GAMMA",
+        "rgba": [
+          0.478431,
+          0.329412,
+          0.254902
+        ]
+      },
+      {
+        "path": "strip_color[0].color",
+        "subtype": "COLOR_GAMMA",
+        "rgba": [
+          0.8,
+          0.352941,
+          0.321569
+        ]
+      },
+      {
+        "path": "strip_color[1].color",
+        "subtype": "COLOR_GAMMA",
+        "rgba": [
+          0.8,
+          0.541176,
+          0.282353
+        ]
+      },
+      {
+        "path": "strip_color[2].color",
+        "subtype": "COLOR_GAMMA",
+        "rgba": [
+          0.701961,
+          0.639216,
+          0.247059
+        ]
+      },
+      {
+        "path": "strip_color[3].color",
+        "subtype": "COLOR_GAMMA",
+        "rgba": [
+          0.360784,
+          0.6,
+          0.360784
+        ]
+      },
+      {
+        "path": "strip_color[4].color",
+        "subtype": "COLOR_GAMMA",
+        "rgba": [
+          0.317647,
+          0.623529,
+          0.8
+        ]
+      },
+      {
+        "path": "strip_color[5].color",
+        "subtype": "COLOR_GAMMA",
+        "rgba": [
+          0.552941,
+          0.34902,
+          0.854902
+        ]
+      },
+      {
+        "path": "strip_color[6].color",
+        "subtype": "COLOR_GAMMA",
+        "rgba": [
+          0.776471,
+          0.45098,
+          0.721569
+        ]
+      },
+      {
+        "path": "strip_color[7].color",
+        "subtype": "COLOR_GAMMA",
+        "rgba": [
+          0.6,
+          0.411765,
+          0.321569
+        ]
+      },
+      {
+        "path": "strip_color[8].color",
+        "subtype": "COLOR_GAMMA",
+        "rgba": [
+          0.501961,
+          0.501961,
+          0.501961
+        ]
+      }
+    ],
+    "values": [
+      {
+        "path": "name",
+        "value": "Default"
+      },
+      {
+        "path": "filepath",
+        "value": ""
+      },
+      {
+        "path": "theme_area",
+        "value": "USER_INTERFACE"
+      },
+      {
+        "path": "user_interface.wcol_tool.show_shaded",
+        "value": false
+      },
+      {
+        "path": "user_interface.wcol_tool.shadetop",
+        "value": 0
+      },
+      {
+        "path": "user_interface.wcol_tool.shadedown",
+        "value": 0
+      },
+      {
+        "path": "user_interface.wcol_tool.roundness",
+        "value": 0.4
+      },
+      {
+        "path": "user_interface.wcol_toolbar_item.show_shaded",
+        "value": false
+      },
+      {
+        "path": "user_interface.wcol_toolbar_item.shadetop",
+        "value": 0
+      },
+      {
+        "path": "user_interface.wcol_toolbar_item.shadedown",
+        "value": 0
+      },
+      {
+        "path": "user_interface.wcol_toolbar_item.roundness",
+        "value": 0.4
+      },
+      {
+        "path": "user_interface.wcol_radio.show_shaded",
+        "value": false
+      },
+      {
+        "path": "user_interface.wcol_radio.shadetop",
+        "value": 0
+      },
+      {
+        "path": "user_interface.wcol_radio.shadedown",
+        "value": 0
+      },
+      {
+        "path": "user_interface.wcol_radio.roundness",
+        "value": 0.4
+      },
+      {
+        "path": "user_interface.wcol_text.show_shaded",
+        "value": false
+      },
+      {
+        "path": "user_interface.wcol_text.shadetop",
+        "value": 0
+      },
+      {
+        "path": "user_interface.wcol_text.shadedown",
+        "value": 0
+      },
+      {
+        "path": "user_interface.wcol_text.roundness",
+        "value": 0.4
+      },
+      {
+        "path": "user_interface.wcol_option.show_shaded",
+        "value": false
+      },
+      {
+        "path": "user_interface.wcol_option.shadetop",
+        "value": 0
+      },
+      {
+        "path": "user_interface.wcol_option.shadedown",
+        "value": 0
+      },
+      {
+        "path": "user_interface.wcol_option.roundness",
+        "value": 0.4
+      },
+      {
+        "path": "user_interface.wcol_toggle.show_shaded",
+        "value": false
+      },
+      {
+        "path": "user_interface.wcol_toggle.shadetop",
+        "value": 0
+      },
+      {
+        "path": "user_interface.wcol_toggle.shadedown",
+        "value": 0
+      },
+      {
+        "path": "user_interface.wcol_toggle.roundness",
+        "value": 0.4
+      },
+      {
+        "path": "user_interface.wcol_num.show_shaded",
+        "value": false
+      },
+      {
+        "path": "user_interface.wcol_num.shadetop",
+        "value": 0
+      },
+      {
+        "path": "user_interface.wcol_num.shadedown",
+        "value": 0
+      },
+      {
+        "path": "user_interface.wcol_num.roundness",
+        "value": 0.4
+      },
+      {
+        "path": "user_interface.wcol_numslider.show_shaded",
+        "value": false
+      },
+      {
+        "path": "user_interface.wcol_numslider.shadetop",
+        "value": 0
+      },
+      {
+        "path": "user_interface.wcol_numslider.shadedown",
+        "value": 0
+      },
+      {
+        "path": "user_interface.wcol_numslider.roundness",
+        "value": 0.4
+      },
+      {
+        "path": "user_interface.wcol_box.show_shaded",
+        "value": false
+      },
+      {
+        "path": "user_interface.wcol_box.shadetop",
+        "value": 0
+      },
+      {
+        "path": "user_interface.wcol_box.shadedown",
+        "value": 0
+      },
+      {
+        "path": "user_interface.wcol_box.roundness",
+        "value": 0.4
+      },
+      {
+        "path": "user_interface.wcol_curve.show_shaded",
+        "value": false
+      },
+      {
+        "path": "user_interface.wcol_curve.shadetop",
+        "value": 0
+      },
+      {
+        "path": "user_interface.wcol_curve.shadedown",
+        "value": 0
+      },
+      {
+        "path": "user_interface.wcol_curve.roundness",
+        "value": 0.4
+      },
+      {
+        "path": "user_interface.wcol_menu.show_shaded",
+        "value": false
+      },
+      {
+        "path": "user_interface.wcol_menu.shadetop",
+        "value": 0
+      },
+      {
+        "path": "user_interface.wcol_menu.shadedown",
+        "value": 0
+      },
+      {
+        "path": "user_interface.wcol_menu.roundness",
+        "value": 0.4
+      },
+      {
+        "path": "user_interface.wcol_pulldown.show_shaded",
+        "value": false
+      },
+      {
+        "path": "user_interface.wcol_pulldown.shadetop",
+        "value": 0
+      },
+      {
+        "path": "user_interface.wcol_pulldown.shadedown",
+        "value": 0
+      },
+      {
+        "path": "user_interface.wcol_pulldown.roundness",
+        "value": 0.4
+      },
+      {
+        "path": "user_interface.wcol_menu_back.show_shaded",
+        "value": false
+      },
+      {
+        "path": "user_interface.wcol_menu_back.shadetop",
+        "value": 0
+      },
+      {
+        "path": "user_interface.wcol_menu_back.shadedown",
+        "value": 0
+      },
+      {
+        "path": "user_interface.wcol_menu_back.roundness",
+        "value": 0.4
+      },
+      {
+        "path": "user_interface.wcol_pie_menu.show_shaded",
+        "value": false
+      },
+      {
+        "path": "user_interface.wcol_pie_menu.shadetop",
+        "value": 0
+      },
+      {
+        "path": "user_interface.wcol_pie_menu.shadedown",
+        "value": 0
+      },
+      {
+        "path": "user_interface.wcol_pie_menu.roundness",
+        "value": 0.4
+      },
+      {
+        "path": "user_interface.wcol_tooltip.show_shaded",
+        "value": false
+      },
+      {
+        "path": "user_interface.wcol_tooltip.shadetop",
+        "value": 0
+      },
+      {
+        "path": "user_interface.wcol_tooltip.shadedown",
+        "value": 0
+      },
+      {
+        "path": "user_interface.wcol_tooltip.roundness",
+        "value": 0.4
+      },
+      {
+        "path": "user_interface.wcol_menu_item.show_shaded",
+        "value": false
+      },
+      {
+        "path": "user_interface.wcol_menu_item.shadetop",
+        "value": 0
+      },
+      {
+        "path": "user_interface.wcol_menu_item.shadedown",
+        "value": 0
+      },
+      {
+        "path": "user_interface.wcol_menu_item.roundness",
+        "value": 0.4
+      },
+      {
+        "path": "user_interface.wcol_scroll.show_shaded",
+        "value": false
+      },
+      {
+        "path": "user_interface.wcol_scroll.shadetop",
+        "value": 0
+      },
+      {
+        "path": "user_interface.wcol_scroll.shadedown",
+        "value": 0
+      },
+      {
+        "path": "user_interface.wcol_scroll.roundness",
+        "value": 1.0
+      },
+      {
+        "path": "user_interface.wcol_progress.show_shaded",
+        "value": false
+      },
+      {
+        "path": "user_interface.wcol_progress.shadetop",
+        "value": 0
+      },
+      {
+        "path": "user_interface.wcol_progress.shadedown",
+        "value": 0
+      },
+      {
+        "path": "user_interface.wcol_progress.roundness",
+        "value": 0.4
+      },
+      {
+        "path": "user_interface.wcol_list_item.show_shaded",
+        "value": false
+      },
+      {
+        "path": "user_interface.wcol_list_item.shadetop",
+        "value": 0
+      },
+      {
+        "path": "user_interface.wcol_list_item.shadedown",
+        "value": 0
+      },
+      {
+        "path": "user_interface.wcol_list_item.roundness",
+        "value": 0.4
+      },
+      {
+        "path": "user_interface.wcol_state.blend",
+        "value": 0.5
+      },
+      {
+        "path": "user_interface.wcol_tab.show_shaded",
+        "value": false
+      },
+      {
+        "path": "user_interface.wcol_tab.shadetop",
+        "value": 0
+      },
+      {
+        "path": "user_interface.wcol_tab.shadedown",
+        "value": 0
+      },
+      {
+        "path": "user_interface.wcol_tab.roundness",
+        "value": 0.4
+      },
+      {
+        "path": "user_interface.menu_shadow_fac",
+        "value": 0.2
+      },
+      {
+        "path": "user_interface.menu_shadow_width",
+        "value": 6
+      },
+      {
+        "path": "user_interface.icon_alpha",
+        "value": 1.0
+      },
+      {
+        "path": "user_interface.icon_saturation",
+        "value": 0.5
+      },
+      {
+        "path": "user_interface.panel_roundness",
+        "value": 0.4
+      },
+      {
+        "path": "user_interface.transparent_checker_size",
+        "value": 8
+      },
+      {
+        "path": "user_interface.icon_border_intensity",
+        "value": 0.0
+      },
+      {
+        "path": "common.curves.handle_vertex_size",
+        "value": 5
+      },
+      {
+        "path": "view_3d.edge_width",
+        "value": 1
+      },
+      {
+        "path": "view_3d.gp_vertex_size",
+        "value": 3
+      },
+      {
+        "path": "view_3d.vertex_size",
+        "value": 3
+      },
+      {
+        "path": "view_3d.facedot_size",
+        "value": 3
+      },
+      {
+        "path": "view_3d.outline_width",
+        "value": 1
+      },
+      {
+        "path": "view_3d.object_origin_size",
+        "value": 6
+      },
+      {
+        "path": "graph_editor.vertex_size",
+        "value": 6
+      },
+      {
+        "path": "dopesheet_editor.keyframe_scale_factor",
+        "value": 1.0
+      },
+      {
+        "path": "image_editor.vertex_size",
+        "value": 3
+      },
+      {
+        "path": "image_editor.facedot_size",
+        "value": 3
+      },
+      {
+        "path": "image_editor.edge_width",
+        "value": 1
+      },
+      {
+        "path": "node_editor.noodle_curving",
+        "value": 4
+      },
+      {
+        "path": "node_editor.grid_levels",
+        "value": 3
+      },
+      {
+        "path": "node_editor.dash_alpha",
+        "value": 0.5
+      },
+      {
+        "path": "bone_color_sets[0].show_colored_constraints",
+        "value": false
+      },
+      {
+        "path": "bone_color_sets[1].show_colored_constraints",
+        "value": false
+      },
+      {
+        "path": "bone_color_sets[2].show_colored_constraints",
+        "value": false
+      },
+      {
+        "path": "bone_color_sets[3].show_colored_constraints",
+        "value": false
+      },
+      {
+        "path": "bone_color_sets[4].show_colored_constraints",
+        "value": false
+      },
+      {
+        "path": "bone_color_sets[5].show_colored_constraints",
+        "value": false
+      },
+      {
+        "path": "bone_color_sets[6].show_colored_constraints",
+        "value": false
+      },
+      {
+        "path": "bone_color_sets[7].show_colored_constraints",
+        "value": false
+      },
+      {
+        "path": "bone_color_sets[8].show_colored_constraints",
+        "value": false
+      },
+      {
+        "path": "bone_color_sets[9].show_colored_constraints",
+        "value": false
+      },
+      {
+        "path": "bone_color_sets[10].show_colored_constraints",
+        "value": false
+      },
+      {
+        "path": "bone_color_sets[11].show_colored_constraints",
+        "value": false
+      },
+      {
+        "path": "bone_color_sets[12].show_colored_constraints",
+        "value": false
+      },
+      {
+        "path": "bone_color_sets[13].show_colored_constraints",
+        "value": false
+      },
+      {
+        "path": "bone_color_sets[14].show_colored_constraints",
+        "value": false
+      },
+      {
+        "path": "bone_color_sets[15].show_colored_constraints",
+        "value": false
+      },
+      {
+        "path": "bone_color_sets[16].show_colored_constraints",
+        "value": false
+      },
+      {
+        "path": "bone_color_sets[17].show_colored_constraints",
+        "value": false
+      },
+      {
+        "path": "bone_color_sets[18].show_colored_constraints",
+        "value": false
+      },
+      {
+        "path": "bone_color_sets[19].show_colored_constraints",
+        "value": false
+      }
+    ]
+  }
+}
