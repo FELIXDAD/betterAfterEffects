@@ -1,3 +1,5 @@
+Mac 组 · 37c34cf0d35 · 补齐导入属性白名单，试 911 用这个提交或更新的。
+
 Mac 组 · 9d9452bd153 · 主程序已接 128 和 256。组件请带 READY 设备名 511。用场景包旁的 GLB 导入（同目录 scene.rim），或者从 .blend 导入时运行组件里的 export_scene.py。
 请在 5090 试 911 真车材质、两张定样和 540–810 帧，向领导报结果。显卡版实窗旋转可用 tools/preview/cycles_window.py，输入文件和应用共用 BETTER_TOUR。
 
