@@ -13,6 +13,9 @@ pub(super) fn select(ui: &Ui, cx: &mut PanelContext<'_>, on: bool) {
     let Some(path) = common::session(cx.resources).lock().active_comp.clone() else {
         return;
     };
+    if on {
+        cycles::retry();
+    }
     if on && cycles::program().is_none() {
         ui.ctx()
             .data_mut(|d| d.insert_temp(Id::new("cycles.install"), true));
@@ -221,7 +224,7 @@ fn installation(ui: &Ui) {
                 "Install the optional Cycles component to render this view.",
             ));
             let default = if cfg!(windows) {
-                "76 MB / 120 MB"
+                "76 MB / 119 MB"
             } else {
                 "59 MB / 98 MB"
             };

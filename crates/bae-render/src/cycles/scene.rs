@@ -417,18 +417,11 @@ impl Scene {
         Some(Arc::new(scene))
     }
 
-    pub(super) fn packet(
-        &self,
-        prev: Option<&Self>,
-        serial: u32,
-        settings: Settings,
-        capabilities: u32,
-    ) -> Vec<u8> {
+    pub(super) fn packet(&self, prev: Option<&Self>, serial: u32, settings: Settings) -> Vec<u8> {
         let full = prev.is_none_or(|p| p.layout != self.layout);
-        let mut flags = if settings.final_only { 64 } else { 0 };
-        flags |= capabilities & 256;
+        let mut flags: u32 = 256 | if settings.final_only { 64 } else { 0 };
         if settings.moving {
-            flags |= capabilities & 1024;
+            flags |= 1024;
         }
         let mut out = Fields::default();
         for n in [
@@ -441,17 +434,8 @@ impl Scene {
         ] {
             out.int(n)
         }
-        // An older helper cannot tint an imported shader. Use our translated
-        // GLB in that case, and reload the native scene on undo.
-        let native = |s: &Self| {
-            capabilities & 128 != 0
-                && (capabilities & 512 != 0 || s.paint == model::Paint::default())
-                && s.external.is_some()
-        };
-        if native(self)
-            && let Some((path, camera)) = &self.external
-        {
-            let previous = prev.filter(|s| native(s)).and_then(|s| s.external.as_ref());
+        if let Some((path, camera)) = &self.external {
+            let previous = prev.and_then(|s| s.external.as_ref());
             if previous.is_none_or(|(p, _)| p != path) {
                 flags |= 128;
                 let name = path.to_string_lossy();
@@ -467,7 +451,7 @@ impl Scene {
             } else {
                 prev.map(|p| p.paint).unwrap_or_default()
             };
-            if capabilities & 512 != 0 && self.paint != previous_color {
+            if self.paint != previous_color {
                 flags |= 512;
                 out.int(
                     (0..model::PAINT_NAMES.len())
@@ -483,7 +467,7 @@ impl Scene {
                 }
             }
         } else {
-            let full = full || prev.is_some_and(native);
+            let full = full || prev.is_some_and(|s| s.external.is_some());
             fn fields(s: &Scene) -> [&Fields; 5] {
                 [&s.camera, &s.world, &s.materials, &s.objects, &s.lights]
             }
@@ -526,7 +510,7 @@ mod tests {
         Arc::get_mut(&mut painted).unwrap().paint =
             model::Paint::from_srgb([Some([0.5, 0., 1.]), None]);
         let quick = Settings::preview(&painted, true);
-        let bytes = painted.packet(Some(&original), 9, quick, 2047);
+        let bytes = painted.packet(Some(&original), 9, quick);
         let word =
             |bytes: &[u8], at: usize| u32::from_le_bytes(bytes[at..at + 4].try_into().unwrap());
         assert_eq!(word(&bytes, 4), 64 | 256 | 512 | 1024);
@@ -536,12 +520,12 @@ mod tests {
         assert_eq!(bytes.len(), 32 + n + 12);
         assert!((f32::from_bits(word(&bytes, 32 + n)) - 0.21404114).abs() < 0.00001);
         assert_eq!(word(&bytes, 32 + n + 8), 1f32.to_bits());
-        let next = painted.packet(Some(&painted), 10, quick, 2047);
+        let next = painted.packet(Some(&painted), 10, quick);
         assert_eq!(next.len(), 24);
-        let undo = original.packet(Some(&painted), 11, quick, 2047);
+        let undo = original.packet(Some(&painted), 11, quick);
         assert_eq!(undo.len(), 28);
         assert_eq!(word(&undo, 24), 0);
-        let old = original.packet(Some(&original), 12, quick, 511);
-        assert_eq!(word(&old, 4), 64 | 256);
+        let still = original.packet(Some(&original), 12, Settings::preview(&original, false));
+        assert_eq!(word(&still, 4), 256);
     }
 }

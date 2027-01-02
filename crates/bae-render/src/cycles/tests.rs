@@ -23,7 +23,7 @@ fn scene(stage: &Stage, ec: &EvaluatedComp, camera: Camera) -> Arc<Scene> {
 }
 
 fn flags(current: &Scene, prev: Option<&Scene>) -> u32 {
-    let packet = current.packet(prev, 77, Settings::preview(current, false), 127);
+    let packet = current.packet(prev, 77, Settings::preview(current, false));
     let word = |i: usize| u32::from_le_bytes(packet[i..i + 4].try_into().unwrap());
     assert_eq!(word(0) as usize, packet.len() - 4);
     assert_eq!(word(8), 77);
@@ -74,8 +74,8 @@ fn instances_share_geometry_and_scrubs_use_low_resolution() {
     assert_eq!((fast.width, fast.height, fast.samples), (1280, 720, 1));
     assert_eq!((full.width, full.height), (1920, 1080));
     assert_eq!(
-        b.packet(None, 1, full, 127).len(),
-        a.packet(None, 1, full, 127).len() + 52
+        b.packet(None, 1, full).len(),
+        a.packet(None, 1, full).len() + 52
     );
 }
 
@@ -101,7 +101,7 @@ fn transparent_preview_uses_straight_alpha() {
         samples: 1,
         done: true,
         device: "CPU".into(),
-        half:Vec::new(),
+        half: Vec::new(),
         pixels: vec![[0., 0., 0., 0.], [0.125, 0., 0., 0.5]],
     };
     assert_eq!(frame.display(), [0, 0, 0, 0, 137, 0, 0, 128]);

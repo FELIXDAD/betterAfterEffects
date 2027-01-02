@@ -80,6 +80,7 @@ struct State {
     repaint: Option<egui::Context>,
     quit: bool,
     cycles_missing: bool,
+    cycles_active: bool,
     idle_after: Option<Instant>,
     visible: Option<Instant>,
     next_idle: Option<Time>,
@@ -164,6 +165,7 @@ impl Screen {
         }
         if changed {
             state.cycles_missing = false;
+            state.cycles_active = false;
             self.shared.cycles.invalidate();
             while let Some(old) = state.ready.pop_front() {
                 state.spare.push(old.target);
@@ -222,7 +224,8 @@ impl Screen {
     }
 
     pub(super) fn cycles_missing(&self) -> bool {
-        self.shared.lock().cycles_missing
+        let state = self.shared.lock();
+        state.cycles_missing || (state.cycles_active && bae_render::cycles::notice().is_some())
     }
 
     pub(super) fn program_texture(&self) -> Option<wgpu::Texture> {
@@ -508,6 +511,7 @@ impl Painter {
             state.finished = Some(turn);
             if state.turn == turn {
                 state.cycles_missing = self.anim.cycles_missing();
+                state.cycles_active = self.anim.cycles_active();
             }
             match drawn {
                 Ok(Some(target)) => {

@@ -1,6 +1,6 @@
 //! Host for the optional native component. Only the render worker waits for
 //! IPC. Acknowledging a frame hands the mapping back to the component.
-use super::{Image, Scene, Settings};
+use super::{Image, Notice, Scene, Settings, status};
 use bae_ipc::shm::Shm;
 use std::io::{self, BufRead, BufReader, Write};
 use std::process::{Child, Command, Stdio};
@@ -31,7 +31,6 @@ struct Process {
     last: Option<Arc<Scene>>,
     serial: u32,
     device: String,
-    capabilities: u32,
 }
 
 impl Drop for Process {
@@ -44,6 +43,8 @@ impl Drop for Process {
 impl Process {
     fn start(capacity: usize, device: &str) -> io::Result<Self> {
         let exe = super::program().ok_or_else(|| io::Error::other("rimcycles missing"))?;
+        #[cfg(windows)]
+        status::check_windows_files(exe.parent().unwrap())?;
         let buffer = Shm::create(capacity)?;
         let mut cmd = Command::new(&exe);
         cmd.current_dir(exe.parent().unwrap())
@@ -79,13 +80,12 @@ impl Process {
             last: None,
             serial: 0,
             device: String::new(),
-            capabilities: 0,
         };
         std::thread::Builder::new()
             .name("rimcycles-output".into())
             .spawn(move || {
                 for line in BufReader::new(stdout).lines().map_while(Result::ok) {
-                    if line.starts_with("RIM1 ") && tx.send(line).is_err() {
+                    if line.starts_with("RIM") && tx.send(line).is_err() {
                         break;
                     }
                 }
@@ -95,16 +95,9 @@ impl Process {
         let ready = process
             .rx
             .recv_timeout(Duration::from_secs(30))
-            .map_err(io::Error::other)?;
-        let mut info = ready
-            .strip_prefix("RIM1 READY ")
-            .ok_or_else(|| io::Error::other(ready.clone()))?
-            .split_whitespace();
-        process.device = info
-            .next()
-            .ok_or_else(|| io::Error::other("missing device"))?
-            .to_owned();
-        process.capabilities = info.next().and_then(|v| v.parse().ok()).unwrap_or(127);
+            .map_err(|e| io::Error::new(io::ErrorKind::InvalidData, e))?;
+        process.device = status::handshake(&ready)?.to_owned();
+        status::started(&process.device);
         Ok(process)
     }
 
@@ -121,7 +114,7 @@ impl Process {
         receive: &mut impl FnMut(Image),
     ) -> io::Result<()> {
         self.serial = self.serial.wrapping_add(1).max(1);
-        let packet = scene.packet(self.last.as_deref(), self.serial, s, self.capabilities);
+        let packet = scene.packet(self.last.as_deref(), self.serial, s);
         if packet.len() > (512 << 20) + 4 {
             return Err(io::Error::other("scene message too large"));
         }
@@ -170,7 +163,7 @@ impl Process {
                 self.command(ACK)?;
                 continue;
             }
-            let (pixels, half) = if s.moving && self.capabilities & 1024 != 0 {
+            let (pixels, half) = if s.moving {
                 (
                     Vec::new(),
                     top_down(&self.buffer.map[..s.bytes() / 2], s.width),
@@ -201,8 +194,8 @@ impl Process {
 pub(super) struct Client(Option<Process>);
 
 impl Client {
-    /// One fresh process and one full scene retry after a broken connection.
-    /// GPU setup failures fall back to the CPU backend of the same component.
+    /// Retry device initialization on CPU, but leave exhausted devices and
+    /// incomplete installations on the editor's default renderer.
     pub fn render(
         &mut self,
         device: &str,
@@ -222,6 +215,9 @@ impl Client {
         for attempt in 0..=1 {
             if cancel() {
                 return Ok(());
+            }
+            if status::blocked() {
+                return Err(io::Error::other("Cycles suspended"));
             }
             if self
                 .0
@@ -245,6 +241,15 @@ impl Client {
             if let Err(e) = result {
                 self.0 = None;
                 tracing::warn!("rimcycles: {e}");
+                let issue = match e.kind() {
+                    io::ErrorKind::OutOfMemory => Some(Notice::Memory),
+                    io::ErrorKind::NotFound | io::ErrorKind::InvalidData => Some(Notice::Reinstall),
+                    _ => status::failure(&e.to_string()),
+                };
+                if let Some(issue) = issue {
+                    status::record(issue);
+                    return Err(e);
+                }
                 if attempt == 1 {
                     return Err(e);
                 }

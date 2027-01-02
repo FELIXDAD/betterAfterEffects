@@ -1241,7 +1241,8 @@ impl PlaybackPreview {
     }
 
     pub(super) fn cycles_missing(&self) -> bool {
-        self.shared.state.lock().unwrap().cycles_missing
+        let state = self.shared.state.lock().unwrap();
+        state.cycles_missing || (state.cycles_active && bae_render::cycles::notice().is_some())
     }
 
     /// Changes the idle range and order, or pauses speculative rendering.

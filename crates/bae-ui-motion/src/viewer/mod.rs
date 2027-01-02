@@ -3157,7 +3157,9 @@ impl Panel for CompositionViewer {
         if blend_view {
             self.cycles.controls(ui, cx, area, blender, rendered);
         }
-        if (blend_view && !rendered && bae_render::cycles::enabled(cx.stage, &info.path))
+        if (blend_view
+            && (!rendered || bae_render::cycles::notice().is_some())
+            && bae_render::cycles::enabled(cx.stage, &info.path))
             || self
                 .gpu
                 .as_ref()
