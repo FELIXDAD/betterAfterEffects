@@ -174,12 +174,12 @@ class Channel {
         }
         else {
           Reader r{bytes};
-          const auto flags = r.count(127);
+          const auto flags = r.count(511);
           const auto id = r.get<uint32_t>();
           require(id != 0, "missing serial");
           current = id;
           // A complete scene supersedes all queued edits. Deltas are ordered.
-          if ((flags & 63) == 63) {
+          if ((flags & 63) == 63 || (flags & 128)) {
             jobs.clear();
           }
           require(jobs.size() < 256, "too many queued edits");

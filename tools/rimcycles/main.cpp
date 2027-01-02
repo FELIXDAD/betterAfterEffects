@@ -1,5 +1,6 @@
 // Standalone Cycles 5.3 host. All scene values are supplied by the editor.
 #include "channel.h"
+#include "scene_io.h"
 #include "device/device.h"
 #include "scene/background.h"
 #include "scene/camera.h"
@@ -171,7 +172,8 @@ struct Output final : OutputDriver {
 
   bool send(const Tile &tile, bool final)
   {
-    if (!channel.active(id) || (!final && final_only)) {
+    // Cycles may issue a display update after writing the final tile.
+    if (delivered || !channel.active(id) || (!final && final_only)) {
       return false;
     }
     const size_t row = size_t(tile.size.x) * 4;
@@ -201,6 +203,7 @@ class Engine {
   SessionParams params;
   ccl::unique_ptr<Session> session;
   Output *output = nullptr;
+  bool imported = false;
   std::vector<Shader *> shaders;
   std::vector<Mesh *> meshes;
   std::vector<Object *> objects;
@@ -255,7 +258,7 @@ class Engine {
         params.use_auto_tile = false;
         params.use_resolution_divider = false;
         params.threads = int(std::clamp(std::thread::hardware_concurrency() / 2, 1u, 12u));
-        channel.send("RIM1 READY %s\n", Device::string_from_type(kind).c_str());
+        channel.send("RIM1 READY %s 511\n", Device::string_from_type(kind).c_str());
         return;
       }
     }
@@ -264,17 +267,26 @@ class Engine {
 
   void render(Reader r)
   {
-    const auto flags = r.count(127), id = r.get<uint32_t>();
+    const auto flags = r.count(511), id = r.get<uint32_t>();
     const int width = int(r.count(16384)), height = int(r.count(16384));
     params.samples = int(r.count(65536));
     require(width && height && params.samples && size_t(width) * height * 16 <= channel.map.capacity,
             "invalid resolution or samples");
-    const bool fresh = (flags & 63) == 63;
+    const bool load_scene = (flags & 128) != 0;
+    const bool fresh = (flags & 63) == 63 || load_scene;
+    require(!(load_scene || (!fresh && imported)) || !(flags & 62),
+            "imported scenes only accept camera updates");
     require(fresh || (session && !(flags & 8)), "expected full scene");
     if (fresh) {
       create();
+      imported = load_scene;
     }
     Scene *scene = session->scene.get();
+    if (load_scene) {
+      scene_io::load(scene, r.path());
+    }
+    scene->integrator->set_use_denoise((flags & 256) != 0);
+    scene->integrator->set_denoise_use_gpu(false);
     output->id = id;
     output->samples = params.samples;
     output->final_only = (flags & 64) != 0;
@@ -289,7 +301,9 @@ class Engine {
     }
     camera->set_full_width(width);
     camera->set_full_height(height);
-    camera->compute_auto_viewplane();
+    if (!imported || (flags & 1)) {
+      camera->compute_auto_viewplane();
+    }
     camera->need_flags_update = true;
     camera->need_device_update = true;
     if (flags & 2) {
