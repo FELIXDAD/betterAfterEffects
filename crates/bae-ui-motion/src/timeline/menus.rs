@@ -493,6 +493,7 @@ pub(crate) fn layer_menu(
     session: &SharedSession,
     layer: &PrimPath,
 ) -> Option<LayerMenuOut> {
+    crate::scene_link::layer_menu(ui, cx, session, layer);
     let mut off = Vec::new();
     if !query::is_locked(cx.stage, layer) {
         bae_ui_panels::cycles::menu(ui, cx, layer);

@@ -27,11 +27,32 @@ pub(super) fn frame(
     view: &View,
     editing: bool,
 ) {
+    let hit_id = resp.id.with("scene_surface");
     if resp.secondary_clicked()
         && key.is_none()
         && let Some(pos) = resp.interact_pointer_pos()
     {
         *under = super::select_tool::layers_at(cx.stage, comp, view, pos).collect();
+        resp.ctx
+            .data_mut(|d| d.remove::<bae_render::model::surface::Hit>(hit_id));
+        if matches!(
+            bae_ui::suite::workspace(&resp.ctx).as_deref(),
+            Some("blend" | "blender")
+        ) && let Some((camera, size)) = view.camera
+        {
+            let (origin, dir) = super::gizmo3d::ray(&camera, size, view.to_comp(pos));
+            if let Some(hit) = bae_render::model::surface::pick(
+                cx.stage,
+                comp,
+                &|p| crate::import::footage_file(cx.stage, p),
+                origin,
+                dir,
+            ) {
+                under.retain(|p| *p != hit.layer);
+                under.insert(0, hit.layer.clone());
+                resp.ctx.data_mut(|d| d.insert_temp(hit_id, hit));
+            }
+        }
         // AE selects the layer it opens the menu for.
         if let Some(top) = under.first() {
             let mut s = session.lock();
@@ -47,10 +68,22 @@ pub(super) fn frame(
             crate::timeline::key_menu(ui, cx, session, k);
             return;
         }
+        if let Some(hit) = ui.data(|d| d.get_temp::<bae_render::model::surface::Hit>(hit_id)) {
+            if ui.button(tr("Place Tracking Point")).clicked() {
+                cx.invoke_with(
+                    "scene.place_point",
+                    serde_json::json!({"parent":hit.layer,"position":hit.position}),
+                );
+                ui.close();
+                return;
+            }
+            ui.separator();
+        }
         let Some(top) = under.first().cloned() else {
             context_menu::show(ui, cx, VIEWER_BLANK);
             return;
         };
+        crate::scene_link::layer_menu(ui, cx, session, &top);
         // A text layer with a Type tool: AE's text menu.
         let typing = crate::tools::shared(cx.resources)
             .lock()

@@ -3018,11 +3018,20 @@ fn remapped(layer: &CompiledLayer, remap: &Prop, cx: &Cx<'_, '_>) -> Time {
     layer.source_end.map_or(time, |end| time.min(end))
 }
 
-fn sample_source(layer: &CompiledLayer, cx: &Cx<'_, '_>) -> LayerSource {
-    let source_time = match &layer.time_remap {
+/// The same source clock drives the renderer and expression space conversions.
+pub(crate) fn source_time(layer: &CompiledLayer, cx: &Cx<'_, '_>) -> Time {
+    let time = match &layer.time_remap {
         Some(p) => remapped(layer, p, cx),
         None => cx.lt,
     };
+    match &layer.source {
+        CompiledSource::Comp { rate, preserve, .. } => nested_comp_time(time, *rate, *preserve),
+        _ => time,
+    }
+}
+
+fn sample_source(layer: &CompiledLayer, cx: &Cx<'_, '_>) -> LayerSource {
+    let source_time = source_time(layer, cx);
     match &layer.source {
         CompiledSource::None => LayerSource::None,
         CompiledSource::Asset(a, info) => LayerSource::Asset {
@@ -3030,14 +3039,9 @@ fn sample_source(layer: &CompiledLayer, cx: &Cx<'_, '_>) -> LayerSource {
             time: source_time,
             info: info.clone(),
         },
-        CompiledSource::Comp {
-            path,
-            rate,
-            preserve,
-            ..
-        } => LayerSource::Comp {
+        CompiledSource::Comp { path, .. } => LayerSource::Comp {
             comp: path.clone(),
-            time: nested_comp_time(source_time, *rate, *preserve),
+            time: source_time,
             nested: None,
         },
     }

@@ -123,6 +123,7 @@ mod reparent;
 pub mod replace_source;
 pub mod roto;
 pub mod scene_edit;
+pub mod scene_link;
 pub mod shape;
 pub mod shape_dash;
 pub mod shape_paint;
@@ -267,6 +268,9 @@ pub fn register_commands(r: &mut CommandRegistry) {
         r.register(SetSolidSettings),
         r.register(SetCameraSettings),
         r.register(SetLightSettings),
+        r.register(scene_link::LinkCamera),
+        r.register(scene_link::PlacePoint),
+        r.register(scene_link::FollowPoint),
         r.register(camera_rig::CreateOrbitNull),
         r.register(camera_rig::ControlLightWithCamera),
         r.register(ReorderLayers),

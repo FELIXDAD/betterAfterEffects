@@ -3897,6 +3897,26 @@ fn install_host<'js>(ctx: &Ctx<'js>) -> rquickjs::Result<()> {
     )?;
 
     h.set(
+        "sourceTime",
+        Function::new(ctx.clone(), |ctx: Ctx<'js>, c: i32, l: i32, time: f64| {
+            let comp = comp_or_throw(&ctx, c)?;
+            let li = layer_or_throw(&ctx, &comp, l)?;
+            let layer = &comp.layers[li];
+            let ct = Time::from_seconds(time);
+            note_dependency(c as usize, li);
+            note_read(|| ExprRead::prim(layer.path.clone(), ReadKind::Prim, Some(ct)));
+            let cx = Cx {
+                comp: c as usize,
+                layer: li,
+                ct,
+                lt: layer.timing.layer_time(ct),
+                js: Some(&ctx),
+            };
+            Ok::<_, rquickjs::Error>(crate::eval::source_time(layer, &cx).as_seconds())
+        })?,
+    )?;
+
+    h.set(
         "xform",
         Function::new(
             ctx.clone(),
