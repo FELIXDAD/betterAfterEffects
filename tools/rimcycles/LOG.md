@@ -1,3 +1,5 @@
+Mac 组 · suite/blend-feel 51ce9e72ca5 · 已把 Cycles 颜色转换移出渲染线程，复制完共享内存即可请求下一帧；先保留已测的分段数据，等下一条关于输入节拍的改动后一起复测。
+
 Mac 组 · suite/blend-feel d54b67680fc · 417ca7b 的计时只记上屏，若只有表头可用本版，末列 presented=1 才算上屏。请同时说明是否通过 BETTER_TOUR 驱动，脚本窗口有独立的 28 ms 重画等待。
 
 Mac 组 · suite/blend-feel 417ca7b170f · 已接 dae77c7c9、保留运动中已完成的图和正在渲的一帧。请直接编此分支，设 BAE_VIEW_TIMING 为临时 CSV 文件路径，复测 911 两种模式的持续拖动和环绕，回一行各列均值和每秒 shown 总和，先看默认瓶颈。
