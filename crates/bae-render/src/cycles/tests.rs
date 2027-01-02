@@ -3,7 +3,7 @@ use crate::{AssetFiles, Camera, LayerSwitchUse, anim::active_camera};
 use bae_anim::EvaluatedComp;
 use bae_model::{PrimType, Project, Stage, Time};
 
-fn walkthrough() -> (Stage, EvaluatedComp, Camera) {
+pub(super) fn walkthrough() -> (Stage, EvaluatedComp, Camera) {
     let path =
         std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../docs/trial/demo/演示.bae");
     let stage = Project::open(path).unwrap().stage;

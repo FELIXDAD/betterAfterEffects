@@ -1755,6 +1755,7 @@ impl Panel for CompositionViewer {
                 gpu.reload_solid(*generation, item);
             }
             gpu.purge(session.lock().purge);
+            gpu.playback.set_raster_root(blend_view);
             gpu.purge_snapshots(session.lock().snapshot_purge);
             if editing {
                 self.idle = None;

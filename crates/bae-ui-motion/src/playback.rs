@@ -702,6 +702,7 @@ impl std::ops::Deref for Ready {
 struct Mailbox {
     cycles: bae_render::cycles::Stream,
     cycles_idle: bae_render::cycles::Stream,
+    raster_root: bool,
     cycles_active: bool,
     cycles_missing: bool,
     tracing_frames: std::collections::HashMap<Time, (bool, Vec<bae_render::cycles::Pending>)>,
@@ -1230,6 +1231,13 @@ impl PlaybackPreview {
             }
         }
         session.lock().cached_preview = Some((scene.path.clone(), scene.revision, spans));
+    }
+
+    pub(super) fn set_raster_root(&mut self, raster: bool) {
+        if self.shared.state.lock().unwrap().raster_root != raster {
+            self.purge();
+            self.shared.state.lock().unwrap().raster_root = raster;
+        }
     }
 
     pub(super) fn cycles_missing(&self) -> bool {

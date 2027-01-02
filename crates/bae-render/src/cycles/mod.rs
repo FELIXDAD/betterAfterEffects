@@ -208,6 +208,13 @@ pub struct Preview {
     last: Option<(u64, Settings, &'static str)>,
 }
 
+impl Drop for Preview {
+    fn drop(&mut self) {
+        let mut m = self.mailbox.lock();
+        m.generation = m.generation.wrapping_add(1);
+    }
+}
+
 impl Preview {
     pub fn spawn() -> std::io::Result<Self> {
         Ok(Self::default())

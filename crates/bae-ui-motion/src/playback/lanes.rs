@@ -685,7 +685,11 @@ fn run_lane(
                         .frame_to_time(d.rate.time_to_frame(time) + 4 * stride);
                     (next >= d.range.start && next < d.range.end).then_some(next)
                 });
-                (stream.view(moving, idle), moving, ahead)
+                (
+                    stream.view(moving, idle).raster_root(state.raster_root),
+                    moving,
+                    ahead,
+                )
             };
             local.anim.follow_cycles(view.clone());
             let prepared = local.frame(version, epoch, time, stride).and_then(|job| {
@@ -731,7 +735,11 @@ fn run_lane(
                         started.elapsed().as_secs_f64() * 1e3
                     );
                     let _ = result.send(planned);
-                    local.look_ahead(&stage, time, &soon, shared);
+                    // The Cycles path already has a short, frame-by-frame lead.
+                    // Distant footage landmarks would evict those jobs.
+                    if !local.anim.cycles_active() {
+                        local.look_ahead(&stage, time, &soon, shared);
+                    }
                 }
                 Ok(None) => {}
                 Err(error) => failed(shared, epoch, &scene, time, &error),

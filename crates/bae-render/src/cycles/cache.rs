@@ -231,6 +231,7 @@ impl Stream {
         View {
             generation: self.0.load(Ordering::Acquire),
             stream: self.clone(),
+            raster_root: false,
             moving,
             idle,
         }
@@ -241,10 +242,16 @@ impl Stream {
 pub struct View {
     generation: u64,
     stream: Stream,
+    pub(crate) raster_root: bool,
     moving: bool,
     idle: bool,
 }
 impl View {
+    /// BetterBlend draws its free camera on top of the rasterized root.
+    pub fn raster_root(mut self, raster: bool) -> Self {
+        self.raster_root = raster;
+        self
+    }
     fn stale(&self) -> bool {
         self.generation != self.stream.0.load(Ordering::Acquire)
     }
@@ -588,7 +595,9 @@ pub(crate) fn prefetch(
             if self.view.stale() {
                 return;
             }
-            if super::selected(self.stage, &ec.path, instance) {
+            if (instance.is_some() || !self.view.raster_root)
+                && super::selected(self.stage, &ec.path, instance)
+            {
                 let camera = crate::anim::active_camera(ec, crate::LayerSwitchUse::CURRENT)
                     .unwrap_or_else(|| {
                         crate::Camera::default_for(ec.width, ec.height, ec.pixel_aspect)
@@ -697,4 +706,50 @@ pub(crate) fn composite(
         f64::from(ec.height) / f64::from(h),
     ));
     Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    #[test]
+    fn a_ready_frame_cannot_follow_a_seek_or_a_repaint() {
+        let key = Key {
+            frame: 12,
+            scene: 7,
+            size: [1, 1],
+            samples: 32,
+            linear: false,
+        };
+        let mut queue = Queue::default();
+        let a = Frame::new(key, vec![0; 8]);
+        queue.save(a.clone());
+        assert!(Arc::ptr_eq(&queue.lookup(key).unwrap(), &a));
+        assert!(queue.lookup(Key { frame: 11, ..key }).is_none());
+        assert!(queue.lookup(Key { scene: 8, ..key }).is_none());
+        assert!(queue.lookup(Key { samples: 1, ..key }).is_none());
+        assert!(
+            queue
+                .lookup(Key {
+                    linear: true,
+                    ..key
+                })
+                .is_none()
+        );
+        queue.save(a);
+        assert_eq!(queue.bytes, 8);
+    }
+
+    #[test]
+    fn two_surfaces_share_one_request_until_both_move() {
+        let (edit, comp) = (Stream::default(), Stream::default());
+        let job = Ticket::default();
+        job.subscribe(Some(&edit.view(true, false)));
+        job.subscribe(Some(&comp.view(false, true)));
+        edit.invalidate();
+        assert!(!job.stale());
+        comp.invalidate();
+        assert!(job.stale());
+        job.subscribe(None);
+        assert!(!job.stale());
+    }
 }

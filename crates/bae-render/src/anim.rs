@@ -596,7 +596,9 @@ impl AnimEvaluator {
             }
             rc.layers.push(out);
         }
-        if (depth > 0 || self.cycles_view.is_some() || self.purpose == RenderPurpose::Final)
+        if (depth > 0
+            || self.cycles_view.as_ref().is_some_and(|v| !v.raster_root)
+            || self.purpose == RenderPurpose::Final)
             && crate::cycles::selected(stage, &ec.path, instance.first().map(|(layer, _)| *layer))
             && {
                 let installed = crate::cycles::program().is_some();
@@ -612,6 +614,17 @@ impl AnimEvaluator {
                 Some(self.cycles_view.as_ref().unwrap_or(&fallback))
             };
             self.cycles_active = true;
+            // Flattening the 3D layers into one image must not remove their
+            // dependency on the sampled camera, lighting or shared paint.
+            if let Some(reads) = self.frame_reads.as_mut() {
+                reads.sample_comp(&ec.path, ec.time);
+                for layer in ec.layers.iter().filter(|l| l.visible) {
+                    reads.sample_layer(&layer.path, layer.layer_time);
+                    if let LayerSource::Asset { asset, time, .. } = &layer.source {
+                        reads.sample_layer(asset, *time);
+                    }
+                }
+            }
             crate::cycles::composite(
                 stage,
                 ec,
@@ -827,6 +840,9 @@ impl AnimEvaluator {
             && let Some(view) = stage.prim(asset)
         {
             out.paint = crate::model::Paint::from_asset(&view);
+            if let Some(reads) = self.frame_reads.as_mut() {
+                reads.sample_layer(asset, l.layer_time);
+            }
         }
         // Advanced 3D extrudes 3D text and shape layers.
         out.extrusion = match (&l.geometry, ec.advanced_3d, l.switches.three_d) {

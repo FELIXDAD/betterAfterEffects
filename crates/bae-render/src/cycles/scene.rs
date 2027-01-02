@@ -441,9 +441,17 @@ impl Scene {
         ] {
             out.int(n)
         }
-        let native = capabilities & 128 != 0;
-        if native && let Some((path, camera)) = &self.external {
-            let previous = prev.and_then(|s| s.external.as_ref());
+        // An older helper cannot tint an imported shader. Use our translated
+        // GLB in that case, and reload the native scene on undo.
+        let native = |s: &Self| {
+            capabilities & 128 != 0
+                && (capabilities & 512 != 0 || s.paint == model::Paint::default())
+                && s.external.is_some()
+        };
+        if native(self)
+            && let Some((path, camera)) = &self.external
+        {
+            let previous = prev.filter(|s| native(s)).and_then(|s| s.external.as_ref());
             if previous.is_none_or(|(p, _)| p != path) {
                 flags |= 128;
                 let name = path.to_string_lossy();
@@ -475,7 +483,7 @@ impl Scene {
                 }
             }
         } else {
-            let full = full || (native && prev.is_some_and(|s| s.external.is_some()));
+            let full = full || prev.is_some_and(native);
             fn fields(s: &Scene) -> [&Fields; 5] {
                 [&s.camera, &s.world, &s.materials, &s.objects, &s.lights]
             }
@@ -497,5 +505,43 @@ impl Scene {
         out.count((out.0.len() - 4) as u32);
         out.0[4..8].copy_from_slice(&flags.to_le_bytes());
         out.0
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    #[test]
+    fn native_paint_is_incremental_and_can_be_reverted() {
+        let (stage, ec, camera) = super::super::tests::walkthrough();
+        let package = || {
+            let mut s =
+                Scene::evaluate(&stage, &ec, camera, &AssetFiles::open(None), true).unwrap();
+            Arc::get_mut(&mut s).unwrap().external =
+                Some(("scene.rim".into(), Fields(vec![0; 52])));
+            s
+        };
+        let original = package();
+        let mut painted = package();
+        Arc::get_mut(&mut painted).unwrap().paint =
+            model::Paint::from_srgb([Some([0.5, 0., 1.]), None]);
+        let quick = Settings::preview(&painted, true);
+        let bytes = painted.packet(Some(&original), 9, quick, 2047);
+        let word =
+            |bytes: &[u8], at: usize| u32::from_le_bytes(bytes[at..at + 4].try_into().unwrap());
+        assert_eq!(word(&bytes, 4), 64 | 256 | 512 | 1024);
+        assert_eq!(word(&bytes, 24), 1);
+        let n = word(&bytes, 28) as usize;
+        assert_eq!(&bytes[32..32 + n], "01  车漆".as_bytes());
+        assert_eq!(bytes.len(), 32 + n + 12);
+        assert!((f32::from_bits(word(&bytes, 32 + n)) - 0.21404114).abs() < 0.00001);
+        assert_eq!(word(&bytes, 32 + n + 8), 1f32.to_bits());
+        let next = painted.packet(Some(&painted), 10, quick, 2047);
+        assert_eq!(next.len(), 24);
+        let undo = original.packet(Some(&painted), 11, quick, 2047);
+        assert_eq!(undo.len(), 28);
+        assert_eq!(word(&undo, 24), 0);
+        let old = original.packet(Some(&original), 12, quick, 511);
+        assert_eq!(word(&old, 4), 64 | 256);
     }
 }

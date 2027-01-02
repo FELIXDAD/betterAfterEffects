@@ -413,12 +413,15 @@ pub struct Paint([Option<[u32; 3]>; 2]);
 
 impl Paint {
     pub fn from_asset(asset: &bae_model::PrimView<'_>) -> Self {
-        Self(PAINT_ATTRS.map(|attr| {
+        Self::from_srgb(PAINT_ATTRS.map(|attr| {
             let bae_model::Value::Color([r, g, b, _]) = asset.value(attr)? else {
                 return None;
             };
-            Some([*r, *g, *b].map(|c| shapes::srgb(c as f32).to_bits()))
+            Some([*r, *g, *b])
         }))
+    }
+    pub(crate) fn from_srgb(values: [Option<[f64; 3]>; 2]) -> Self {
+        Self(values.map(|rgb| rgb.map(|rgb| rgb.map(|c| shapes::srgb(c as f32).to_bits()))))
     }
     pub fn color(self, slot: usize) -> Option<[f32; 3]> {
         self.0[slot].map(|rgb| rgb.map(f32::from_bits))
