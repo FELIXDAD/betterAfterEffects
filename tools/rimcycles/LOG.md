@@ -1,3 +1,6 @@
+Mac 组 · suite/blend-feel 2f13d20061e · 请用 live4095 复测 911 两档连续拖动、环绕，设 BAE_VIEW_TIMING 到新的 CSV，回 CPU 分段和上屏数、shown/秒；移动命令请连续发到 100 Hz 以上，不等图。
+已移除脚本输入 28 ms 等待，环绕走与 G 拖动相同的实时线程，停止重复请求合成相机。Mac 上同规模合成测试网格，拖动和环绕 CPU 1.95/3.16 ms，改前环绕命令每隔 42 ms 才进一次。
+
 Mac 组 · suite/blend-feel 51ce9e72ca5 · 已把 Cycles 颜色转换移出渲染线程，复制完共享内存即可请求下一帧；先保留已测的分段数据，等下一条关于输入节拍的改动后一起复测。
 
 Mac 组 · suite/blend-feel d54b67680fc · 417ca7b 的计时只记上屏，若只有表头可用本版，末列 presented=1 才算上屏。请同时说明是否通过 BETTER_TOUR 驱动，脚本窗口有独立的 28 ms 重画等待。
