@@ -183,6 +183,7 @@ struct Job {
     key: Key,
     scene: Arc<Scene>,
     ticket: Arc<Ticket>,
+    playback: bool,
 }
 
 #[derive(Default)]
@@ -210,13 +211,32 @@ impl Queue {
     fn lookup(&self, key: Key) -> Option<Arc<Frame>> {
         self.ready.iter().find(|f| f.key == key).cloned()
     }
+
+    fn pending(&mut self, key: Key, playback: bool) -> Option<Arc<Ticket>> {
+        let ticket = self.busy.get(&key)?.clone();
+        if !playback && let Some(job) = self.jobs.iter_mut().find(|job| job.key == key) {
+            job.playback = false;
+        }
+        Some(ticket)
+    }
+
+    fn trim(&mut self) {
+        if self.jobs.len() > 24
+            && let Some(index) = self.jobs.iter().rposition(|job| job.playback)
+        {
+            let old = self.jobs.remove(index).unwrap();
+            self.busy.remove(&old.key);
+            old.ticket.finish(Err("Cycles frame superseded".into()));
+        }
+    }
 }
 
-fn request(scene: Arc<Scene>, linear: bool, preload: bool) -> Arc<Ticket> {
+fn request(scene: Arc<Scene>, linear: bool, preload: bool, wait: bool) -> Arc<Ticket> {
     let key = Key::new(&scene, linear);
+    let playback = !preload && !wait;
     let mut cache = CACHE.lock();
-    if let Some(ticket) = cache.busy.get(&key) {
-        return ticket.clone();
+    if let Some(ticket) = cache.pending(key, playback) {
+        return ticket;
     }
     let ticket = Arc::new(Ticket::default());
     if let Some(frame) = cache.lookup(key) {
@@ -227,10 +247,14 @@ fn request(scene: Arc<Scene>, linear: bool, preload: bool) -> Arc<Ticket> {
         drop(cache);
         let frame = key.read();
         cache = CACHE.lock();
-        if let Some(ticket) = cache.busy.get(&key) {
-            return ticket.clone();
+        if let Some(ticket) = cache.pending(key, playback) {
+            return ticket;
         }
-        if let Some(frame) = frame.or_else(|| cache.lookup(key)) {
+        if let Some(frame) = cache.lookup(key) {
+            ticket.finish(Ok(frame));
+            return ticket;
+        }
+        if let Some(frame) = frame {
             cache.save(frame.clone());
             ticket.finish(Ok(frame));
             return ticket;
@@ -251,6 +275,7 @@ fn request(scene: Arc<Scene>, linear: bool, preload: bool) -> Arc<Ticket> {
         key,
         scene,
         ticket: ticket.clone(),
+        playback,
     };
     if preload {
         cache.jobs.push_back(job);
@@ -258,12 +283,7 @@ fn request(scene: Arc<Scene>, linear: bool, preload: bool) -> Arc<Ticket> {
         cache.jobs.push_front(job);
     }
     // Discard unseen playback requests before they retain a whole movie.
-    if cache.jobs.len() > 24
-        && let Some(old) = cache.jobs.pop_back()
-    {
-        cache.busy.remove(&old.key);
-        old.ticket.finish(Err("Cycles frame superseded".into()));
-    }
+    cache.trim();
     WAKE.notify_one();
     ticket
 }
@@ -362,7 +382,7 @@ pub(crate) fn composite(
     let Some(scene) = Scene::evaluate(stage, ec, camera, assets, wait) else {
         return Ok(());
     };
-    let ticket = request(scene.clone(), rc.working_space.linearize, false);
+    let ticket = request(scene.clone(), rc.working_space.linearize, false, wait);
     let frame = if wait {
         ticket.wait().map_err(RenderError::Other)?
     } else {
@@ -430,7 +450,7 @@ pub fn warm_walkthrough(stage: &Stage, comp: PrimPath, place: Option<PathBuf>) {
                 let Some(scene) = Scene::evaluate(&stage, &ec, camera, &assets, true) else {
                     return;
                 };
-                if request(scene, linear, true).wait().is_err() {
+                if request(scene, linear, true, true).wait().is_err() {
                     return;
                 }
             }

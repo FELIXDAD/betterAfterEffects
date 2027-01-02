@@ -70,7 +70,46 @@ impl Panel for Properties {
         let content = body;
         let mut col =
             ui.new_child(egui::UiBuilder::new().max_rect(content.shrink2(vec2(4.0, 2.0))));
-        if self.tab != 5 {
+        if self.tab == 4 || self.tab == 0 {
+            let comp = session.lock().active_comp.clone();
+            if let Some(comp) = comp {
+                let tab = self.tab;
+                let properties: &[Field<'_>] = if tab == 4 {
+                    &[
+                        (
+                            "World color",
+                            "cycles:world",
+                            Value::Color([0.19, 0.21, 0.25, 1.]),
+                            None,
+                        ),
+                        (
+                            "Transparent",
+                            "cycles:transparent",
+                            Value::Bool(false),
+                            None,
+                        ),
+                    ]
+                } else {
+                    &[
+                        (
+                            "Rendered · Cycles",
+                            "cycles:enabled",
+                            Value::Bool(false),
+                            None,
+                        ),
+                        (
+                            "Samples",
+                            "cycles:samples",
+                            Value::Float(32.),
+                            Some((1., 4096.)),
+                        ),
+                    ]
+                };
+                self.fields(&mut col, cx, &comp, time, properties);
+            }
+            return;
+        }
+        if self.tab != 5 && self.tab != 7 {
             widgets::text_at(
                 &col,
                 content.left_top() + vec2(8.0, 16.0),
@@ -99,6 +138,87 @@ impl Panel for Properties {
             theme::TEXT,
         );
         col.add_space(18.0);
+        let kind = query::layer_kind(cx.stage, &layer);
+        if self.tab == 7 || kind.as_deref() == Some("light") {
+            if kind.as_deref() == Some("light") {
+                self.fields(
+                    &mut col,
+                    cx,
+                    &layer,
+                    time,
+                    &[
+                        ("Light color", "light:color", Value::Color([1.; 4]), None),
+                        (
+                            "Intensity",
+                            "light:intensity",
+                            Value::Float(100.),
+                            Some((0., 100000.)),
+                        ),
+                        ("Area light", "cycles:area", Value::Bool(false), None),
+                        (
+                            "Width",
+                            "cycles:width",
+                            Value::Float(4.),
+                            Some((0.01, 1000.)),
+                        ),
+                        (
+                            "Height",
+                            "cycles:height",
+                            Value::Float(3.),
+                            Some((0.01, 1000.)),
+                        ),
+                    ],
+                );
+            } else if kind.as_deref() == Some("mesh") {
+                self.fields(
+                    &mut col,
+                    cx,
+                    &layer,
+                    time,
+                    &[
+                        (
+                            "Base color",
+                            "mesh:base_color",
+                            Value::Color([0.8, 0.8, 0.8, 1.]),
+                            None,
+                        ),
+                        (
+                            "Metallic",
+                            "mesh:metallic",
+                            Value::Float(30.),
+                            Some((0., 100.)),
+                        ),
+                        (
+                            "Roughness",
+                            "mesh:roughness",
+                            Value::Float(30.),
+                            Some((0., 100.)),
+                        ),
+                        (
+                            "Transmission",
+                            "cycles:transmission",
+                            Value::Float(0.),
+                            Some((0., 1.)),
+                        ),
+                        (
+                            "Emission",
+                            "mesh:emission_color",
+                            Value::Color([1.; 4]),
+                            None,
+                        ),
+                        (
+                            "Strength",
+                            "mesh:emission_intensity",
+                            Value::Float(0.),
+                            Some((0., 100000.)),
+                        ),
+                    ],
+                );
+            }
+            if self.tab == 7 {
+                return;
+            }
+        }
         let open = section(&mut col, &text("Transform"), &mut self.open);
         if !open {
             return;
@@ -112,6 +232,52 @@ impl Panel for Properties {
             let mut values = value.unwrap_or([0.0, 0.0, 0.0]);
             if let Some(edit) = vec3_row(&mut col, &text(label), &mut values, speed) {
                 common::apply_edit(cx, &session, &layer, attr, time, edit);
+            }
+        }
+    }
+}
+
+type Field<'a> = (&'a str, &'a str, Value, Option<(f64, f64)>);
+impl Properties {
+    fn fields(
+        &mut self,
+        ui: &mut Ui,
+        cx: &mut PanelContext<'_>,
+        path: &PrimPath,
+        time: Time,
+        fields: &[Field<'_>],
+    ) {
+        let session = common::session(cx.resources);
+        for (label, attr, fallback, range) in fields {
+            let value = session
+                .lock()
+                .preview_value(path, attr)
+                .cloned()
+                .or_else(|| {
+                    common::current_value(self.eval.get(cx.stage), cx.stage, path, attr, time)
+                })
+                .unwrap_or_else(|| fallback.clone());
+            let id = ui.id().with((path, attr));
+            let label = text(label);
+            let edit = ui
+                .horizontal(|ui| {
+                    let width = (ui.available_width() * 0.43).min(120.);
+                    ui.allocate_ui_with_layout(
+                        vec2(width, 20.),
+                        egui::Layout::right_to_left(egui::Align::Center),
+                        |ui| {
+                            ui.small(&label);
+                        },
+                    );
+                    common::value_editor(ui, id, attr, &value, 1, &label, false, *range)
+                })
+                .inner;
+            if *attr == "cycles:enabled"
+                && let common::Edit::Commit(Value::Bool(on)) = &edit
+            {
+                super::cycles::select(ui, cx, *on);
+            } else {
+                common::apply_edit(cx, &session, path, attr, time, edit);
             }
         }
     }
@@ -134,7 +300,7 @@ fn tab_column(ui: &Ui, cx: &mut PanelContext<'_>, rect: Rect, tab: &mut usize) {
         }
         if resp.clicked() {
             *tab = i;
-            if i != 5 {
+            if !matches!(i, 0 | 4 | 5 | 7) {
                 widgets::unfinished(cx);
             }
         }

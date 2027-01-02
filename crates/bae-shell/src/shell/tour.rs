@@ -13,7 +13,18 @@ pub(super) fn drive(ctx: &Context, input: &mut RawInput) {
     };
     input.focused = true;
     ctx.request_repaint_after(Duration::from_millis(32));
-    let Ok(line) = std::fs::read_to_string(file) else {
+    let path = std::path::Path::new(&file);
+    for event in &input.events {
+        if let Event::Screenshot {
+            user_data, image, ..
+        } = event
+            && user_data.data.as_ref().is_some_and(|d| d.is::<Capture>())
+            && let Err(e) = capture(path, image)
+        {
+            eprintln!("tour screenshot: {e}");
+        }
+    }
+    let Ok(line) = std::fs::read_to_string(path) else {
         return;
     };
     let id = egui::Id::new("preview.tour");
@@ -33,6 +44,12 @@ pub(super) fn drive(ctx: &Context, input: &mut RawInput) {
     let mut it = line.split_whitespace().skip(1);
     let Some(word) = it.next() else { return };
     eprintln!("input {line} viewport {:?}", ctx.content_rect());
+    if word == "capture" {
+        ctx.send_viewport_cmd(egui::ViewportCommand::Screenshot(egui::UserData::new(
+            Capture,
+        )));
+        return;
+    }
     if word == "inspect" {
         ctx.data_mut(|d| d.insert_temp(egui::Id::new("tour.inspect"), line.clone()));
         return;
@@ -100,6 +117,24 @@ pub(super) fn drive(ctx: &Context, input: &mut RawInput) {
             modifiers,
         });
     }
+}
+
+struct Capture;
+
+// Use the same readback as the eyedropper, even when the Metal surface
+// is obscured by another application. Never capture the desktop.
+fn capture(path: &std::path::Path, image: &egui::ColorImage) -> anyhow::Result<()> {
+    let tmp = path.with_extension("capture.tmp");
+    let out = path.with_extension("capture.png");
+    let [w, h] = image.size.map(|v| v as u32);
+    let mut png = png::Encoder::new(std::fs::File::create(&tmp)?, w, h);
+    png.set_color(png::ColorType::Rgba);
+    let mut writer = png.write_header()?;
+    let bytes: Vec<_> = image.pixels.iter().flat_map(|p| p.to_array()).collect();
+    writer.write_image_data(&bytes)?;
+    writer.finish()?;
+    std::fs::rename(tmp, out)?;
+    Ok(())
 }
 
 #[derive(Debug)]
