@@ -1291,7 +1291,11 @@ impl AnimEvaluator {
 }
 
 /// The clip a model layer plays, `time` into its source.
-fn playing(stage: &Stage, l: &EvaluatedLayer, time: Time) -> Option<crate::input::Playing> {
+pub(crate) fn playing(
+    stage: &Stage,
+    l: &EvaluatedLayer,
+    time: Time,
+) -> Option<crate::input::Playing> {
     let layer = stage.prim(&l.path)?;
     let clip = layer.value("model:clip")?.as_str()?.to_owned();
     let after = layer.value("model:after_end");

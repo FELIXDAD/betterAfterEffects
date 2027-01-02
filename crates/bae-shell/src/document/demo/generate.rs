@@ -417,7 +417,22 @@ impl Builder<'_> {
     }
     fn scene(&mut self, bg: &Json) -> Result<(Json, Json)> {
         let c = self.comp("三维")?;
+        self.set(&c, "cycles:enabled", json!({"type":"bool","value":true}))?;
+        self.set(&c, "cycles:samples", float(24.))?;
+        self.set(&c, "cycles:world", color([0.048, 0.065, 0.093, 1.]))?;
         self.footage(&c, "背景", bg, [960., 540.])?;
+        let floor = self.run(
+            "layer.create_mesh",
+            json!({"comp":c,"shape":"plane","name":"反射地面"}),
+        )?;
+        let floor = &floor["path"];
+        self.set(floor, "transform:position", vec3([960., 700., 0.]))?;
+        self.set(floor, "transform:rotation_x", float(-90.))?;
+        self.set(floor, "mesh:width", float(8500.))?;
+        self.set(floor, "mesh:length", float(5600.))?;
+        self.set(floor, "mesh:roughness", float(31.))?;
+        self.set(floor, "mesh:metallic", float(22.))?;
+        self.set(floor, "mesh:base_color", color([0.21, 0.235, 0.27, 1.]))?;
         let mut cube = Json::Null;
         for (shape, name, x) in [
             ("sphere", "球", 478.),
@@ -429,11 +444,25 @@ impl Builder<'_> {
                 json!({"comp":c,"shape":shape,"name":name}),
             )?;
             let mesh = &layer["path"];
-            self.set(mesh, "transform:position", vec3([x, 512., 0.]))?;
-            self.set(mesh, "mesh:base_color", color([0.25, 0.28, 0.33, 1.]))?;
+            self.set(
+                mesh,
+                "transform:position",
+                vec3([x, if shape == "sphere" { 525. } else { 515. }, 0.]),
+            )?;
             match shape {
-                "sphere" => self.set(mesh, "mesh:radius", float(155.))?,
+                "sphere" => {
+                    self.set(mesh, "mesh:radius", float(175.))?;
+                    self.set(mesh, "mesh:sides", float(96.))?;
+                    self.set(mesh, "mesh:base_color", color([0.89, 0.965, 1., 1.]))?;
+                    self.set(mesh, "mesh:roughness", float(3.))?;
+                    self.set(mesh, "mesh:metallic", float(0.))?;
+                    self.set(mesh, "cycles:transmission", float(1.))?;
+                }
                 "torus" => {
+                    self.set(mesh, "mesh:base_color", color([0.93, 0.945, 0.98, 1.]))?;
+                    self.set(mesh, "mesh:roughness", float(13.))?;
+                    self.set(mesh, "mesh:metallic", float(100.))?;
+                    self.set(mesh, "mesh:ring_sides", float(96.))?;
                     self.set(mesh, "mesh:ring_radius", float(138.))?;
                     self.set(mesh, "mesh:pipe_radius", float(40.))?;
                     self.set(mesh, "transform:rotation_x", float(-41.))?;
@@ -441,6 +470,11 @@ impl Builder<'_> {
                 }
                 _ => {
                     cube = mesh.clone();
+                    self.set(mesh, "mesh:base_color", color([0.32, 0.34, 0.38, 1.]))?;
+                    self.set(mesh, "mesh:roughness", float(57.))?;
+                    self.set(mesh, "mesh:metallic", float(8.))?;
+                    self.set(mesh, "mesh:bevel_radius", float(12.))?;
+                    self.set(mesh, "mesh:bevel_sides", float(5.))?;
                     for dim in ["mesh:width", "mesh:height", "mesh:depth"] {
                         self.set(mesh, dim, float(250.))?;
                     }
@@ -457,12 +491,39 @@ impl Builder<'_> {
                 }
             }
         }
-        for (name, position, tint) in [
-            ("暖光", [170., 145., 345.], [1., 0.49, 0.22, 1.]),
-            ("冷光", [1690., 285., 248.], [0.29, 0.66, 1., 1.]),
+        for (name, position, tint, power, width, height) in [
+            (
+                "暖光",
+                [225., 145., 425.],
+                [1., 0.4, 0.14, 1.],
+                1250.,
+                1.5,
+                6.5,
+            ),
+            (
+                "冷光",
+                [1700., 225., 360.],
+                [0.22, 0.56, 1., 1.],
+                1450.,
+                1.8,
+                7.,
+            ),
+            (
+                "柔光箱",
+                [720., -235., -450.],
+                [0.96, 0.98, 1., 1.],
+                850.,
+                8.,
+                3.5,
+            ),
         ] {
-            self.run("layer.create",json!({"kind":"light","name":name,"comp":c,"position_3d":position,"point_of_interest":[960.,510.,0.],
-                "light":{"light_type":"point","color":tint,"intensity":175.}}))?;
+            let lamp=self.run("layer.create",json!({"kind":"light","name":name,"comp":c,"position_3d":position,"point_of_interest":[960.,510.,0.],
+                "light":{"light_type":"spot","color":tint,"intensity":100.,"cone_angle":125.}}))?;
+            let p = &lamp["path"];
+            self.set(p, "cycles:area", json!({"type":"bool","value":true}))?;
+            self.set(p, "cycles:power", float(power))?;
+            self.set(p, "cycles:width", float(width))?;
+            self.set(p, "cycles:height", float(height))?;
         }
         let camera = self.run(
             "layer.create",

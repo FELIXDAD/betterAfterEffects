@@ -368,6 +368,7 @@ struct Rendering {
 
 #[derive(Default)]
 pub struct CompositionViewer {
+    cycles: crate::blend::Viewport,
     eval: EvalCache,
     /// Whether expressions follow what is dragged here.
     followers: follow::Followers,
@@ -1621,6 +1622,13 @@ impl Panel for CompositionViewer {
             }
         }
         let face = bae_ui::suite::workspace(ui.ctx());
+        let blend_view = blender || face.as_deref() == Some("blend");
+        let rendered = blend_view
+            && bae_render::cycles::enabled(cx.stage, &info.path)
+            && bae_render::cycles::program().is_some();
+        if !rendered {
+            self.cycles.clear();
+        }
         let pasteboard = session.lock().panel_background.color();
         if blender {
             crate::blend::backdrop(&painter, area);
@@ -2083,7 +2091,7 @@ impl Panel for CompositionViewer {
             )),
             ..view
         };
-        if !blender && face.as_deref() == Some("blend") {
+        if !blender && face.as_deref() == Some("blend") && !rendered {
             crate::blend::grid(&clip, &view, false);
         }
         self.last_view = Some(view);
@@ -2376,6 +2384,10 @@ impl Panel for CompositionViewer {
             if self.gpu.is_none() && playback.is_some() {
                 session.lock().drew_preview(time);
             }
+        }
+        if rendered && let Some((camera, _)) = view.camera {
+            self.cycles
+                .paint(ui, cx, &comp, camera, &clip, comp_rect, editing);
         }
         if fullscreen {
             return;
@@ -3127,7 +3139,9 @@ impl Panel for CompositionViewer {
         if blender {
             let selected = session.lock().selected_layers.clone();
             let over = ui.painter_at(area);
-            crate::blend::grid(&over, &view, true);
+            if !rendered {
+                crate::blend::grid(&over, &view, true);
+            }
             crate::blend::outline(&over, &view, &comp.layers, &selected);
             crate::blend::overlay(ui, cx, full);
         } else {
@@ -3135,6 +3149,9 @@ impl Panel for CompositionViewer {
             crate::tracker::camera::banner(ui, cx, area);
             caps_lock_bar(ui, cx, area);
             crate::presence::follow_bar(ui, cx, area);
+        }
+        if blend_view {
+            self.cycles.controls(ui, cx, area, blender, rendered);
         }
         self.other_views(ui, cx, &session, &info, &comp, &pane_rects, &panes, active);
         let camera = comp.camera.and_then(|i| comp.layers.get(i));
