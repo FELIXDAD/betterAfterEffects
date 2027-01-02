@@ -81,6 +81,7 @@ pub fn install(app: &mut bae_app::AppBuilder, suite: Suite) {
             "切换到其他软件 Ctrl+Alt+1–6",
         ),
         ("Untitled", "未命名"),
+        ("Demo", "演示"),
         ("Maximize", "最大化"),
         ("Restore", "还原"),
         ("Essentials", "基本功能"),
@@ -476,7 +477,8 @@ impl Workbench {
         if let Some(id) = nav.animation.previous_workspace()
             && ctx.input_mut(escape)
         {
-            self.switch_workspace(&id.to_owned());
+            let previous = id.to_owned();
+            self.switch_workspace(&previous);
             return;
         }
         if depth == 0 {
@@ -491,7 +493,7 @@ impl Workbench {
             self.back(stage, depth - 1);
         } else if ctx.input_mut(escape) {
             if !nav.animation.opening()
-                && nav.trail[depth-1].clip.is_none()
+                && nav.trail[depth - 1].clip.is_none()
                 && let Some(c) = self.craft()
                 // Photo always restores its one active layer after deselection.
                 && c.selection().parts.len() > usize::from(self.craft_id() == "photo")

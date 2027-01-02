@@ -175,7 +175,7 @@ impl Panel for Pool {
                         if s.items.contains(path) {
                             source.locate(ui.ctx(), path, thumbnail);
                         }
-                        if hit.double_clicked() {
+                        if bae_ui::clicks::double_clicked(&hit) {
                             if let Some(face) = bae_ui::suite::document_face(stage, path) {
                                 cx.invoke_with(
                                     "suite.enter",

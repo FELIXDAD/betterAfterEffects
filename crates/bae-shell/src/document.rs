@@ -102,6 +102,7 @@ const MANIFEST: &str = "project.json";
 /// The open project (an untitled one until a file is opened or saved).
 pub struct Document {
     project: Project,
+    walkthrough: Option<demo::Views>,
     /// When the user last did something (input, playback): a shared
     /// folder's link waits for a quiet moment before it asks for a large
     /// snapshot that can wait (#1110, `bae_sync::Activity`).
@@ -696,6 +697,7 @@ impl Document {
     pub fn new(history: Option<Arc<HistoryLog>>) -> Self {
         let project = Project::new();
         let mut doc = Document {
+            walkthrough: None,
             activity: bae_sync::Activity::new(),
             saved: vec![(Line::Main, SavePoint::of(&project.stage))],
             project,
@@ -1040,7 +1042,9 @@ impl Document {
             .and_then(|p| p.file_name())
             .map(|n| n.to_string_lossy().into_owned())
             .unwrap_or_else(|| {
-                tr(if bae_platform::is_suite() {
+                tr(if self.walkthrough.is_some() {
+                    "Demo"
+                } else if bae_platform::is_suite() {
                     "Untitled"
                 } else {
                     "Untitled Project"
@@ -2007,6 +2011,7 @@ impl Document {
         self.generation += 1;
         self.renamed_to = None;
         self.project = opened.project;
+        self.walkthrough = demo::bookmarks(&self.project.stage);
         let skipped = self.project.skipped_sublayers();
         if !skipped.is_empty() {
             tracing::warn!(

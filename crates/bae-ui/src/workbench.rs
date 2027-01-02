@@ -920,7 +920,14 @@ impl Workbench {
             } else {
                 cx.title
             };
-            self.leo_bar(ui, toolbar, name, cx.dirty, caption.is_some());
+            self.leo_bar(
+                ui,
+                toolbar,
+                name,
+                cx.dirty,
+                caption.is_some(),
+                self.active == "leonardo_color",
+            );
             ui.ctx()
                 .data_mut(|d| d.insert_temp(egui::Id::new("suite.workspace"), self.active.clone()));
         } else if self.suite.is_some() {
@@ -1019,7 +1026,6 @@ impl Workbench {
         }
 
         let mut bottom = status_rect.top();
-        let pages = self.suite.as_ref().map(|_| suite::mark(ui));
         if leo {
             bottom -= suite::leonardo::BOTTOM_H;
             self.leo_pages(
@@ -1065,7 +1071,8 @@ impl Workbench {
         } else {
             Vec::new()
         };
-        if let (Some(nav), Some(start), Some(pages)) = (&self.suite, chrome, pages) {
+        if let (Some(nav), Some(start), Some(pages)) = (&mut self.suite, chrome, pages) {
+            nav.use_prelayout(&self.active, &mut self.dock);
             nav.prepare(
                 ui,
                 self.dock.suite_paint.get_or_insert_default(),
@@ -1100,6 +1107,7 @@ impl Workbench {
         ime_follows_caret(ui.ctx());
         ime_undo_after(ui.ctx());
         self.focus_before = KeyFocus::of(ui.ctx());
+        self.prelayout(ui, cx, modal);
         std::mem::take(&mut self.requests.invocations)
     }
 

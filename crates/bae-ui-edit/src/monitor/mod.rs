@@ -27,7 +27,7 @@ use crate::windows::{self, State};
 use below::Below;
 pub(crate) use below::PartDrag;
 pub(crate) use pair::{Pair, cut_of};
-pub(crate) use screen::Kit;
+pub(crate) use screen::{Kit, Posters};
 use screen::{Screen, Wanted};
 
 /// Above the picture; with the rows below it what is left is the picture's.

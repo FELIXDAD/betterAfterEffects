@@ -74,6 +74,7 @@ struct State {
     end: Time,
     /// Counts what was asked for that is not simply the next picture.
     turn: u64,
+    finished: Option<u64>,
     ready: VecDeque<Drawn>,
     spare: Vec<OutputTarget>,
     repaint: Option<egui::Context>,
@@ -206,6 +207,115 @@ impl Screen {
     }
 }
 
+/// The grade strip samples the actual sequence at each shot's midpoint.
+/// One low-resolution worker serves the visible shots, never one per clip.
+#[derive(Default)]
+pub(crate) struct Posters {
+    screen: Option<Screen>,
+    current: Option<(PrimPath, u64)>,
+    pending: Option<Time>,
+    pictures: VecDeque<(Time, Option<Poster>)>,
+}
+
+struct Poster {
+    registry: Arc<ViewportTextureRegistry>,
+    id: ViewportTextureId,
+    // Pin the render target until the display slot is retired.
+    _target: OutputTarget,
+}
+
+impl Drop for Poster {
+    fn drop(&mut self) {
+        self.registry.remove(self.id);
+    }
+}
+
+impl Posters {
+    pub fn at(
+        &mut self,
+        ctx: &egui::Context,
+        cx: &bae_ui::PanelContext<'_>,
+        timeline: &bae_edit::Timeline,
+        at: Time,
+    ) -> Option<egui::TextureId> {
+        let seq = &timeline.sequence;
+        let version = (seq.path.clone(), cx.stage.revision());
+        if self.current.as_ref() != Some(&version) {
+            self.pictures.clear();
+            self.pending = None;
+            self.current = Some(version);
+        }
+        if self.screen.is_none() {
+            self.screen = super::open(cx.resources, cx.resources.get::<Kit>()?);
+        }
+        let screen = self.screen.as_ref()?;
+        if let Some(time) = self.pending {
+            let mut state = screen.shared.lock();
+            if state.finished == Some(state.turn) {
+                let ready = state.ready.drain(..).find(|d| {
+                    d.time == time
+                        && d.scene.revision == cx.stage.revision()
+                        && d.scene.path == seq.path
+                });
+                drop(state);
+                let poster = ready.and_then(|frame| {
+                    let registry = screen.registry.clone();
+                    let id = registry.create("grade.clip");
+                    let target = frame.target;
+                    let view = target.view().clone();
+                    let format = view.texture().format();
+                    if registry
+                        .publish_view(id, view, target.size(), format, wgpu::FilterMode::Linear)
+                        .is_err()
+                    {
+                        registry.remove(id);
+                        return None;
+                    }
+                    Some(Poster {
+                        registry,
+                        id,
+                        _target: target,
+                    })
+                });
+                self.pictures.push_back((time, poster));
+                if self.pictures.len() > 48 {
+                    self.pictures.pop_front();
+                }
+                self.pending = None;
+                ctx.request_repaint();
+            }
+        }
+        if let Some((_, cached)) = self.pictures.iter().find(|(t, _)| *t == at) {
+            let poster = cached.as_ref()?;
+            return poster
+                .registry
+                .display_handle(poster.id)
+                .map(egui::TextureId::User);
+        }
+        if self.pending.is_none() {
+            screen.want(
+                &Wanted {
+                    stage: cx.stage,
+                    project: cx
+                        .resources
+                        .get::<bae_ui::files::ProjectFile>()
+                        .and_then(|p| p.get()),
+                    path: &seq.path,
+                    step: seq.size[0].div_ceil(180).max(1),
+                    held: Vec::new(),
+                    at,
+                    frame: seq.frame_rate.frame_duration(),
+                    speed: 0.,
+                    end: timeline.duration(),
+                },
+                ctx,
+            );
+            self.pending = Some(at);
+        }
+        None
+    }
+}
+
 impl Drop for Screen {
     fn drop(&mut self) {
         self.shared.lock().quit = true;
@@ -303,6 +413,7 @@ impl Painter {
             });
             self.last = Some((turn, time));
             state = shared.lock();
+            state.finished = Some(turn);
             match drawn {
                 Ok(Some(target)) => {
                     let drawn = Drawn {

@@ -873,8 +873,35 @@ fn first_tab(node: &Node) -> Option<PanelId> {
     }
 }
 
+/// One layout pass, consumed on the first visit if the window and tree match.
+pub(crate) struct Measured {
+    pub frames: Vec<(FrameId, Rect)>,
+    splitters: Vec<Splitter>,
+    area: Rect,
+}
+
+impl Measured {
+    pub fn new(root: &Node, area: Rect, gap: f32, host: &mut impl PanelHost) -> Self {
+        let mut pass = Self {
+            frames: Vec::new(),
+            splitters: Vec::new(),
+            area,
+        };
+        let mut out = LayoutOut {
+            mins: &frame_mins(root, host),
+            viewers: &viewer_frames(root, host),
+            frames: &mut pass.frames,
+            splitters: &mut pass.splitters,
+            gap,
+        };
+        layout_node(root, area, &mut Vec::new(), &mut out);
+        pass
+    }
+}
+
 /// The dock widget and its transient interaction state.
 pub struct Dock {
+    pub(crate) measured: Option<Measured>,
     pub(crate) suite_paint: Option<Vec<crate::suite::Painted>>,
     /// Blender areas: no tab strip, no focus ring, a hairline between editors.
     pub(crate) blend_chrome: bool,
@@ -935,6 +962,7 @@ impl Dock {
         layout.floating.retain(|f| !f.root.is_empty());
         layout.root.normalize();
         Dock {
+            measured: None,
             suite_paint: None,
             blend_chrome: false,
             layout,
@@ -1499,22 +1527,18 @@ impl Dock {
             if tree == Tree::Main {
                 self.maximized = None;
             }
-            let mins = frame_mins(&root, host);
-            let viewers = viewer_frames(&root, host);
-            let mut splitters = Vec::new();
             let gap = if self.blend_chrome {
-                2.0
+                2.
             } else {
                 metrics::PANEL_GAP
             };
-            let mut out = LayoutOut {
-                mins: &mins,
-                viewers: &viewers,
-                frames: &mut frames,
-                splitters: &mut splitters,
-                gap,
-            };
-            layout_node(&root, rect, &mut Vec::new(), &mut out);
+            let measured = self
+                .measured
+                .take()
+                .filter(|pass| pass.area == rect)
+                .unwrap_or_else(|| Measured::new(&root, rect, gap, host));
+            frames = measured.frames;
+            let splitters = measured.splitters;
             let names: Vec<String> = splitters
                 .iter()
                 .map(|s| {
@@ -1528,16 +1552,7 @@ impl Dock {
             if self.drag_splitters(ui, tree, &splitters, &names)
                 && let Some(root) = self.tree(tree).cloned()
             {
-                frames.clear();
-                splitters.clear();
-                let mut out = LayoutOut {
-                    mins: &mins,
-                    viewers: &viewers,
-                    frames: &mut frames,
-                    splitters: &mut splitters,
-                    gap,
-                };
-                layout_node(&root, rect, &mut Vec::new(), &mut out);
+                frames = Measured::new(&root, rect, gap, host).frames;
             }
         }
 

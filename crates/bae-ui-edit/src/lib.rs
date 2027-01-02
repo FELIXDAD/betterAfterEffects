@@ -99,6 +99,9 @@ impl AppModule for EditUiModule {
             sources: app.registry::<dyn bae_render::SourceProvider>(),
             effects: app.registry::<dyn bae_render::Effect>(),
         };
+        if app.resource::<bae_ui::suite::Suite>().is_some() {
+            app.insert_resource(kit.clone());
+        }
         let exports = export::Exports::new(session.clone(), kit.clone());
         bae_ui::i18n::register(export::ZH);
         let own = habits.panels.iter().map(|(id, _)| *id).collect();

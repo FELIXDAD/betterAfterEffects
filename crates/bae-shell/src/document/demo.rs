@@ -43,13 +43,24 @@ pub(crate) fn load(doc: &mut Document, dirs: Option<&bae_platform::AppDirs>) -> 
 }
 
 #[derive(Deserialize)]
-struct Views {
+pub(super) struct Views {
     logo: PrimPath,
     background: PrimPath,
     intro: PrimPath,
     cube: PrimPath,
     icons: PrimPath,
     clip: PrimPath,
+}
+
+pub(super) fn bookmarks(stage: &bae_model::Stage) -> Option<Views> {
+    if !bae_platform::is_suite() {
+        return None;
+    }
+    let parent = PrimPath::root().child("sequences").ok()?;
+    stage.children(&parent).into_iter().find_map(|p| {
+        let marker = stage.prim(&p)?.value("preview:demo")?.as_str()?;
+        serde_json::from_str::<Views>(marker).ok()
+    })
 }
 
 pub(crate) fn show(doc: &Document, work: &mut Workspace, file: Option<&Path>) -> bool {
@@ -66,13 +77,7 @@ pub(crate) fn show(doc: &Document, work: &mut Workspace, file: Option<&Path>) ->
         _ => return false,
     };
     let stage = doc.stage();
-    let Ok(parent) = PrimPath::root().child("sequences") else {
-        return false;
-    };
-    let Some(v) = stage.children(&parent).into_iter().find_map(|p| {
-        let marker = stage.prim(&p)?.value("preview:demo")?.as_str()?;
-        serde_json::from_str::<Views>(marker).ok()
-    }) else {
+    let Some(v) = &doc.walkthrough else {
         return false;
     };
     if let Some(comp) = v.cube.parent().and_then(|p| p.parent()) {
@@ -97,6 +102,6 @@ pub(crate) fn show(doc: &Document, work: &mut Workspace, file: Option<&Path>) ->
             craft.show(stage, path, t);
         }
     }
-    work.walkthrough(target, v.intro, v.cube);
+    work.walkthrough(target, v.intro.clone(), v.cube.clone());
     true
 }

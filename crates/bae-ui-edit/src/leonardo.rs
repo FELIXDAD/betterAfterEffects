@@ -94,6 +94,7 @@ pub fn register(app: &mut AppBuilder) {
             Box::new(Grade {
                 kind,
                 pictures: Default::default(),
+                posters: Default::default(),
                 stills: Vec::new(),
                 sequence: None,
                 channel: 0,
@@ -105,6 +106,7 @@ pub fn register(app: &mut AppBuilder) {
 struct Grade {
     kind: Kind,
     pictures: Pictures,
+    posters: crate::monitor::Posters,
     stills: Vec<egui::TextureHandle>,
     sequence: Option<PrimPath>,
     channel: usize,
@@ -454,6 +456,13 @@ impl Grade {
                                 c.place.clip_time(c.place.start()),
                             )
                             .map(|t| t.id())
+                    })
+                    .or_else(|| {
+                        if !ui.is_rect_visible(img) {
+                            return None;
+                        }
+                        let middle = c.place.start() + Time(c.place.duration().0 / 2);
+                        self.posters.at(ui.ctx(), cx, &t, middle)
                     });
                     if let Some(id) = id {
                         p.image(id, img, UV, C::WHITE);
