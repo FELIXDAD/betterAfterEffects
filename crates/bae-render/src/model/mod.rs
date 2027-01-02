@@ -14,6 +14,7 @@ mod gltf;
 pub mod motion;
 mod obj;
 pub mod shapes;
+pub mod surface;
 
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, Condvar, Mutex};

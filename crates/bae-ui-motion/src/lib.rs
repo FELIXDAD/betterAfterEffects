@@ -70,6 +70,7 @@ mod path_nulls;
 mod playback;
 mod prefs;
 mod presets;
+mod scene_link;
 mod toon;
 mod vision_bake;
 pub use presets::{RecentPresets, register_preset_index, register_recent_presets};
@@ -220,6 +221,7 @@ impl AppModule for MotionUiModule {
         bae_ui::i18n::register(dialogs::photoshop_layers::ZH);
         bae_ui::i18n::register(data_layers::ZH);
         bae_ui::i18n::register(model_layers::ZH);
+        bae_ui::i18n::register(scene_link::ZH);
         bae_ui::i18n::register(why::ZH);
         // A shared project's other people: marks in the panels, Window ▸
         // Collaborators.
