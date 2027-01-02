@@ -20,6 +20,8 @@ pub struct UiOutput {
 /// device every other subsystem uses.
 pub struct UiRenderer {
     renderer: egui_wgpu::Renderer,
+    // Captured transition panes can outlive the panel's last TextureHandle.
+    held_images: HashSet<egui::TextureId>,
     format: wgpu::TextureFormat,
     synced_generation: Option<u64>,
     viewports: HashMap<ViewportTextureId, (egui::TextureId, u64)>,
@@ -57,6 +59,7 @@ impl UiRenderer {
         );
         Self {
             renderer,
+            held_images: HashSet::new(),
             format,
             synced_generation: None,
             viewports: HashMap::new(),
@@ -245,6 +248,41 @@ impl UiRenderer {
             self.hdr = None;
         }
         self.synced_generation = Some(generation);
+    }
+
+    /// A workspace transition replays outgoing meshes for several frames.
+    /// Keep a retired texture only while it is actually used in that replay.
+    pub(crate) fn retain_transition_images(
+        &mut self,
+        shapes: &[egui::epaint::ClippedShape],
+        delta: &mut egui::TexturesDelta,
+    ) {
+        fn visit(
+            shape: &egui::Shape,
+            free: &mut egui::TexturesDelta,
+            held: &mut HashSet<egui::TextureId>,
+        ) {
+            match shape {
+                egui::Shape::Vec(children) => {
+                    for child in children {
+                        visit(child, free, held);
+                    }
+                }
+                egui::Shape::Mesh(mesh) if free.free.remove(&mesh.texture_id) => {
+                    held.insert(mesh.texture_id);
+                }
+                _ => {}
+            }
+        }
+        delta.free.extend(self.held_images.drain());
+        if !delta.free.is_empty() {
+            for item in shapes {
+                visit(&item.shape, delta, &mut self.held_images);
+                if delta.free.is_empty() {
+                    break;
+                }
+            }
+        }
     }
 
     /// Applies texture uploads and frees without drawing (a skipped frame must

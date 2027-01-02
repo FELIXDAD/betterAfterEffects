@@ -465,7 +465,12 @@ impl Selected {
         let wide = ((ui.available_width() - 10.0) / 2.0).clamp(80.0, 109.0);
         let single = bae_ui::suite::enabled(ui.ctx());
         for group in quick(cx.stage, &self.seen.selection) {
-            for row in group.chunks(if single { 1 } else { group.len().max(1) }) {
+            let paired = *group == [OFFSET, EXPAND];
+            for row in group.chunks(if single && !paired {
+                1
+            } else {
+                group.len().max(1)
+            }) {
                 ui.horizontal(|ui| {
                     for (name, does) in row {
                         let wide = if row.len() == 1 {

@@ -6105,9 +6105,17 @@ impl Shell {
         let (main_textures, float_textures) = if native_floating {
             let mut textures = float_textures;
             textures.append(output.textures_delta);
+            if bae_platform::is_suite() {
+                view.renderer
+                    .retain_transition_images(&output.shapes, &mut textures);
+            }
             view.renderer.upload_textures(&view.gpu, &mut textures);
             (egui::TexturesDelta::default(), Some(textures))
         } else {
+            if bae_platform::is_suite() {
+                view.renderer
+                    .retain_transition_images(&output.shapes, &mut output.textures_delta);
+            }
             (output.textures_delta, None)
         };
         let ui_output = UiOutput {

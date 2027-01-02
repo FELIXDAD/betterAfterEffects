@@ -102,8 +102,15 @@ impl Workbench {
         if face == 3 && full {
             let help = cell(&mut r, 22.);
             let hit = action(ui, help, "Help");
-            p.circle_stroke(help.center(), 8., line);
-            text(ui, help, "?", color::ICON);
+            let top = help.center() - vec2(0., 2.);
+            p.circle_stroke(top, 4.5, line);
+            for (dy, w) in [(5., 2.5), (7., 2.), (9., 1.)] {
+                p.hline(top.x - w..=top.x + w, top.y + dy, line);
+            }
+            for i in 0..5 {
+                let ray = egui::Vec2::angled(-std::f32::consts::FRAC_PI_4 * i as f32);
+                p.line_segment([top + ray * 6.7, top + ray * 8.6], line);
+            }
             if hit.clicked() {
                 self.unfinished();
             }
@@ -189,7 +196,7 @@ impl Workbench {
             }
         }
         if r.width() > 116. {
-            let share = cell(&mut r, if face != 3 { 29. } else { 56. });
+            let share = cell(&mut r, if face != 3 { 29. } else { 48. });
             let hit = action(ui, share, "Share");
             if face != 3 {
                 icons::paint(
@@ -212,15 +219,20 @@ impl Workbench {
             }
         }
         if face == 2 && full {
-            let x = r.left() + 0.42 * r.width();
-            for (i, key) in ["Import", "Edit workspace", "Export"]
-                .into_iter()
-                .enumerate()
-            {
-                let slot = Rect::from_center_size(
-                    pos2(x + (i as f32 - 1.) * 70., r.center().y),
-                    vec2(66., 28.),
-                );
+            let keys = ["Import", "Edit workspace", "Export"];
+            let widths = keys.map(|key| {
+                let galley =
+                    p.layout_no_wrap(tr(key).to_owned(), FontId::proportional(12.), C::WHITE);
+                (galley.size().x.ceil() + 16.).max(66.)
+            });
+            let total = widths.iter().sum::<f32>() + 8.;
+            if total > r.width() {
+                return r.right();
+            }
+            let mut x = (0.42 * r.width() - total * 0.5).clamp(0., r.width() - total) + r.left();
+            for (i, key) in keys.into_iter().enumerate() {
+                let slot = Rect::from_min_size(pos2(x, r.center().y - 14.), vec2(widths[i], 28.));
+                x += widths[i] + 4.;
                 let hit = action(ui, slot, key);
                 text(ui, slot, key, if i == 1 { C::WHITE } else { color::ICON });
                 if i == 1 {

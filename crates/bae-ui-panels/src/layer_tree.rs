@@ -171,7 +171,7 @@ impl LayerTree {
             self.pressed &= released;
         }
         self.photo = bae_ui::suite::workspace(ui.ctx()).as_deref() == Some("photo");
-        let high = if self.photo { 37. } else { side.row_height() };
+        let high = if self.photo { 39. } else { side.row_height() };
         let mut target = None;
         if ui.input(|i| i.key_pressed(egui::Key::Escape)) {
             self.dragged.clear();
@@ -333,13 +333,24 @@ impl LayerTree {
         for n in 0..row.pictures {
             let side_ = high - 6.0;
             let size = if self.photo {
-                vec2(37., side_)
+                vec2(33., side_)
             } else {
                 Vec2::splat(side_)
             };
+            if self.photo && n > 0 {
+                cell(6.);
+            }
             let cell = cell(size.x + 6.0);
             let at = Rect::from_center_size(cell.center(), size);
             side.picture(ui, cx, row, n, at);
+            if self.photo && chosen && n == 0 {
+                p.rect_stroke(
+                    at.expand(1.5),
+                    0.,
+                    Stroke::new(1.5, Color32::WHITE),
+                    egui::StrokeKind::Inside,
+                );
+            }
         }
         let mut rest = Rect::from_min_max(pos2(x + 2.0, at.min.y), at.max);
         if self.photo {
@@ -514,12 +525,12 @@ impl<'u> Foot<'u> {
         let spread = bae_ui::suite::workspace(ui.ctx()).as_deref() == Some("photo");
         Foot {
             step: if spread {
-                (at.width() / 9.).clamp(22., 31.)
+                (at.width() / 11.5).clamp(22., 27.)
             } else {
                 22.
             },
             ui,
-            x: at.max.x - 6.0,
+            x: at.max.x - if spread { 13. } else { 6. },
             middle: at.center().y,
         }
     }

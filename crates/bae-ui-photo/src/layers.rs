@@ -428,6 +428,21 @@ impl LayerSide for List {
         let kind = layer.map(|l| l.kind);
         if n == 1 {
             let mask = layer.and_then(|l| l.mask.clone());
+            if bae_ui::suite::enabled(ui.ctx())
+                && let Some(path) = mask.as_ref()
+                && cx
+                    .stage
+                    .prim(path)
+                    .and_then(|v| v.value("linked"))
+                    .and_then(bae_model::Value::as_bool)
+                    .unwrap_or(true)
+            {
+                let r = Rect::from_center_size(
+                    at.left_center() - egui::vec2(6., 0.),
+                    egui::vec2(11., 14.),
+                );
+                icons::paint(p, r, Icon::Link, color::ICON);
+            }
             self.thumb(ui, cx, mask.as_ref(), true, at);
             return;
         }

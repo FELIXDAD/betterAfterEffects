@@ -78,9 +78,12 @@ pub fn show(ui: &mut Ui, cx: &mut PanelContext<'_>, window: &Window, side: &mut 
                     let frame = egui::Frame::new().inner_margin(pad);
                     frame.show(ui, |ui| {
                         if window.id == "ps.tools" && bae_ui::suite::enabled(ui.ctx()) {
-                            ui.add_space(4.);
+                            ui.add_space(9.);
                         }
                         draw.parts(ui, &window.parts, true);
+                        if window.id == "ai.tools" && bae_ui::suite::enabled(ui.ctx()) {
+                            Draw::more_tools(ui);
+                        }
                     });
                 });
             }
@@ -234,8 +237,12 @@ impl Draw<'_, '_> {
                 let key = ui.id().with("open");
                 let was: bool = ui.data(|d| d.get_temp(key)).unwrap_or(open);
                 let mut open = was;
+                let properties =
+                    self.window.id == "ai.properties" && bae_ui::suite::enabled(ui.ctx());
                 ui.horizontal(|ui| {
-                    widgets::disclosure(ui, &mut open);
+                    if !properties {
+                        widgets::disclosure(ui, &mut open);
+                    }
                     let title = form::heading(ui, part.name.get());
                     open ^= title.interact(Sense::click()).clicked();
                 });
@@ -244,6 +251,36 @@ impl Draw<'_, '_> {
                 }
                 if open {
                     self.parts(ui, &part.parts, can);
+                    if properties {
+                        let related = match part.name.en {
+                            "Transform" => Some("ai.transform"),
+                            "Appearance" => Some("ai.appearance"),
+                            "Align" => Some("ai.align"),
+                            _ => None,
+                        };
+                        if let Some(id) = related {
+                            let (area, _) = ui.allocate_exact_size(
+                                vec2(ui.available_width(), 13.),
+                                Sense::hover(),
+                            );
+                            let more = area.with_min_x(area.right() - 24.);
+                            let arrow = ui.interact(more, ui.id().with(id), Sense::click());
+                            ui.painter().text(
+                                more.center(),
+                                Align2::CENTER_CENTER,
+                                "•••",
+                                egui::FontId::proportional(10.),
+                                if arrow.hovered() {
+                                    Color32::WHITE
+                                } else {
+                                    color::TEXT
+                                },
+                            );
+                            if arrow.on_hover_text(part.name.get()).clicked() {
+                                self.cx.open_panel(id);
+                            }
+                        }
+                    }
                 }
             }
             // (With a width they are a list at the left: Preferences.)

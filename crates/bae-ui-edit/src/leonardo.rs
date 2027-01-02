@@ -772,8 +772,23 @@ fn curve(ui: &mut Ui, e: &mut GradeEdit<'_, '_>, channel: &mut usize) {
             e.cx.notice(tr("Not implemented yet."));
         }
     }
+    let label_width = |text, pt| {
+        ui.painter()
+            .layout_no_wrap(
+                tr(text).to_owned(),
+                egui::FontId::proportional(pt),
+                skin::TEXT,
+            )
+            .size()
+            .x
+            .ceil()
+    };
+    let soft = label_width("High soft", 10.5).max(label_width("Low soft", 10.5));
+    let min_side = (label_width("Curve edit", 11.) + 116.)
+        .max(2. * (soft + 49.))
+        .max(148.);
     let split = if body.width() > 335. {
-        (body.width() * 0.39).clamp(148., 202.)
+        (body.width() * 0.39).min(202.).max(min_side)
     } else {
         0.
     };

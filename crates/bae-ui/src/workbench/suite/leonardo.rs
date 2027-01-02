@@ -464,18 +464,53 @@ impl Workbench {
                 (1591., 77., "bars", "Inspector", "edit_effect_controls"),
             ]
         };
-        for &(x, w, icon, text, dest) in items {
-            let left = if x > 1100. {
-                r.right() - (1728. - x) * k - if color { 34. } else { 0. }
-            } else {
-                r.left() + x * k
-            };
-            if left < 62.
-                || (r.width() < 1000. && matches!(icon, "audio" | "diamond" | "info" | "deliver"))
-            {
+        // Reserve the project title and its two controls. Pack buttons from
+        // the outside in, keeping the measured positions where text fits.
+        let mid = r.center();
+        let extra = if color { 300. } else { 218. };
+        let limit = (132. * k).max(56.);
+        let size = 11.5 * k.max(0.9);
+        let mut left = (items[0].0 * k).max(62.) + r.left();
+        let last = items.last().unwrap();
+        let mut right =
+            r.right() - ((1728. - last.0 - last.1) * k + if color { 34. } else { 0. }).max(42.);
+        let split = items.partition_point(|item| item.0 < 1100.);
+        let gap = (15. * k).clamp(4., 15.);
+        let slots = items
+            .iter()
+            .map(|&(_, w, _, text, _)| {
+                let galley = ui.painter().layout_no_wrap(
+                    tr(text).to_owned(),
+                    FontId::proportional(size),
+                    TEXT,
+                );
+                (w * k).max(galley.size().x.ceil() + 34.)
+            })
+            .collect::<Vec<_>>();
+        let mut gaps = [gap; 2];
+        let room = [mid.x - extra * k - 20. - left, right - mid.x - limit - 8.];
+        let mut words = [false; 2];
+        for (i, widths) in [&slots[..split], &slots[split..]].into_iter().enumerate() {
+            let available = (room[i] - widths.iter().sum::<f32>()) / (widths.len() - 1) as f32;
+            words[i] = k >= 0.76 && available >= 3.;
+            gaps[i] = if words[i] { gap.min(available) } else { 4. };
+        }
+        for i in (0..split).chain((split..items.len()).rev()) {
+            let (_, _, icon, text, dest) = items[i];
+            if r.width() < 1000. && matches!(icon, "audio" | "diamond" | "info" | "deliver") {
                 continue;
             }
-            let cell = Rect::from_min_size(pos2(left, r.top() + 3.), vec2(w * k, 30.));
+            let group = usize::from(i >= split);
+            let width = if words[group] { slots[i] } else { 30. };
+            let x = if i < split {
+                let x = left;
+                left += width + gaps[group];
+                x
+            } else {
+                right -= width + gaps[group];
+                right + gaps[group]
+            };
+            let cell = Rect::from_min_size(pos2(x, r.top() + 3.), vec2(width, 30.));
             let hit = ui
                 .interact(cell, ui.id().with(("page", text)), Sense::click())
                 .on_hover_text(tr(text));
@@ -492,14 +527,14 @@ impl Workbench {
             } else {
                 C::from_gray(207)
             };
-            if k >= 0.76 {
+            if words[group] {
                 glyph(ui, cell.left_center() + vec2(13., 0.), icon, ink, 0.87);
                 label(
                     ui,
                     cell.center() + vec2(10., 0.),
                     Align2::CENTER_CENTER,
                     tr(text),
-                    11.5 * k.max(0.9),
+                    size,
                     ink,
                 );
             } else {
@@ -525,8 +560,6 @@ impl Workbench {
                 }
             }
         }
-        let mid = r.center();
-        let extra = if color { 300. } else { 218. };
         if r.width() > 790. {
             for (n, (key, text, id)) in [
                 ("open", "Open Project", ids::OPEN_PROJECT),
@@ -544,7 +577,6 @@ impl Workbench {
                 }
             }
         }
-        let limit = (132. * k).max(56.);
         let clip = Rect::from_center_size(mid, vec2(limit * 2., r.height()));
         ui.painter_at(clip).text(
             mid,

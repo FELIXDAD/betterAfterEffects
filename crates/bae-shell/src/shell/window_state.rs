@@ -64,8 +64,13 @@ impl WindowState {
     ) -> WindowAttributes {
         let [w, h] = self.size;
         #[cfg(feature = "preview-tour")]
-        let [w, h] = if super::tour::active() && std::env::var_os("BETTER_WIDE").is_some() {
-            [1728., 1003.]
+        let [w, h] = if super::tour::active() {
+            match std::env::var("BETTER_WIDE").as_deref() {
+                Ok("1440x900") => [1440., 900.],
+                Ok("2560x1440") => [2560., 1440.],
+                Ok(_) => [1728., 1003.],
+                Err(_) => [w, h],
+            }
         } else {
             [w, h]
         };

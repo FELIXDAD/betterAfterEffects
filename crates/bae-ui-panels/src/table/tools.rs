@@ -69,7 +69,7 @@ impl Draw<'_, '_> {
         // Keep the full set in the window table so every keyboard shortcut
         // and flyout still works when the short toolbox is showing.
         let artboard = suite && self.window.id == "ai.tools";
-        let expanded = ui.id().with("advanced.tools");
+        let expanded = Id::new("ai.tools.advanced");
         let advanced = artboard && ui.data(|d| d.get_temp::<bool>(expanded).unwrap_or_default());
         let compact: Vec<_> = if artboard && !advanced {
             [
@@ -80,15 +80,16 @@ impl Draw<'_, '_> {
                 "rectangle",
                 "paintbrush",
                 "type",
-                "line",
-                "eraser",
                 "rotate",
-                "scale",
+                "eraser",
                 "shape_builder",
                 "gradient",
+                "dimension",
                 "eyedropper",
+                "shaper",
+                "blend",
                 "artboard",
-                "hand",
+                "objects_on_path",
                 "zoom",
             ]
             .into_iter()
@@ -106,6 +107,9 @@ impl Draw<'_, '_> {
         } else {
             compact.len()
         };
+        if artboard && !advanced {
+            ui.add_space(24.);
+        }
         let room = ui.available_width();
         let across = ((room / cell.x) as usize).clamp(1, count);
         let down = count.div_ceil(across);
@@ -116,6 +120,22 @@ impl Draw<'_, '_> {
             _ => 0.0,
         };
         let all = all.translate(vec2(middle, 0.0));
+        // Only the opt-in window inspector installs this entry. Report the
+        // glyph itself, excluding flyout triangles and selection borders.
+        if suite && ui.is_visible() && ui.is_enabled() {
+            ui.data_mut(|d| {
+                let key = Id::new("tour.slots");
+                if let Some(mut boxes) = d.get_temp::<Vec<[f32; 4]>>(key) {
+                    for i in 0..count {
+                        let at = vec2((i % across) as f32, (i / across) as f32) * cell;
+                        let center = all.min + at + cell * 0.5;
+                        let area = Rect::from_center_size(center, Vec2::splat(GLYPH));
+                        boxes.push([area.left(), area.top(), area.right(), area.bottom()]);
+                    }
+                    d.insert_temp(key, boxes);
+                }
+            });
+        }
         for i in 0..count {
             let slot = compact.get(i).copied().unwrap_or(&slots[i]);
             let at = vec2((i % across) as f32, (i / across) as f32) * cell;
@@ -124,20 +144,24 @@ impl Draw<'_, '_> {
                 self.slot(ui, rect, &slot.parts);
             }
         }
-        if artboard {
-            let switch = tr(if advanced {
-                "Basic toolbar"
-            } else {
-                "Advanced toolbar"
-            });
-            let button = egui::Button::new(if advanced { "«" } else { "•••" }).frame(false);
-            if ui
-                .add_sized([room, 24.], button)
-                .on_hover_text(switch)
-                .clicked()
-            {
-                ui.data_mut(|d| d.insert_temp(expanded, !advanced));
-            }
+    }
+
+    pub(super) fn more_tools(ui: &mut Ui) {
+        let room = ui.available_width();
+        let expanded = Id::new("ai.tools.advanced");
+        let advanced = ui.data(|d| d.get_temp::<bool>(expanded).unwrap_or_default());
+        let switch = tr(if advanced {
+            "Basic toolbar"
+        } else {
+            "Advanced toolbar"
+        });
+        let button = egui::Button::new(if advanced { "«" } else { "•••" }).frame(false);
+        if ui
+            .add_sized([room, 24.], button)
+            .on_hover_text(switch)
+            .clicked()
+        {
+            ui.data_mut(|d| d.insert_temp(expanded, !advanced));
         }
     }
 

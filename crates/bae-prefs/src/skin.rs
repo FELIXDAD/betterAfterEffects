@@ -63,7 +63,10 @@ TextAlignLeft TextAlignCenter TextAlignRight TextAlignJustify TextSpaceBefore
 TextSpaceAfter TextIndentIncrease GpuAccelerated Checkmark Graphic FilmStrip
 Tip LinePen LineBox LineCamera LineMonitor LinePlay Info Settings Add
 LineCapButt LineCapRound LineCapProjecting LineJoinMiter LineJoinRound
-LineJoinBevel EffectPoint";
+LineJoinBevel EffectPoint DirectSelection MagicWand Line Pencil Scissors Reflect
+Resize ColorFill Perspective Gradient Measure Artboard Slice RotateView Page
+Flare Shapes GraphColumns GraphColumnsStacked GraphBars GraphBarsStacked
+GraphArea GraphScatter GraphPie";
 
 const PANELS: &str = "project effect_controls composition timeline properties align audio
 effects preview brushes character content_aware_fill essential_graphics frame_io history

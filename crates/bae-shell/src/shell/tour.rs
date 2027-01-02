@@ -63,7 +63,10 @@ pub(super) fn drive(ctx: &Context, input: &mut RawInput) {
         return;
     }
     if word == "inspect" {
-        ctx.data_mut(|d| d.insert_temp(egui::Id::new("tour.inspect"), line.clone()));
+        ctx.data_mut(|d| {
+            d.insert_temp(egui::Id::new("tour.inspect"), line.clone());
+            d.insert_temp(egui::Id::new("tour.slots"), Vec::<[f32; 4]>::new());
+        });
         return;
     }
     if word == "text" {
@@ -243,11 +246,37 @@ pub(super) fn inspect(
     };
     let stage = doc.stage();
     let mut labels = Vec::new();
+    let mut bounds = Vec::new();
+    let mut icons = Vec::new();
+    let slots = ctx.data_mut(|d| d.remove_temp::<Vec<[f32; 4]>>(egui::Id::new("tour.slots")));
     for shape in &output.shapes {
+        if let egui::Shape::Mesh(mesh) = &shape.shape
+            && matches!(mesh.texture_id, egui::TextureId::Managed(n) if n != 0)
+            && mesh.vertices.len() == 4
+            && mesh.vertices[0].color.a() > 128
+        {
+            let r = mesh.calc_bounds();
+            if (10.0..=24.0).contains(&r.width())
+                && (r.width() - r.height()).abs() < 0.1
+                && shape.clip_rect.contains_rect(r)
+            {
+                icons.push([r.left(), r.top(), r.right(), r.bottom()]);
+            }
+        }
         if let egui::Shape::Text(t) = &shape.shape {
             let at = t.pos + t.galley.size() * 0.5;
             if shape.clip_rect.contains(at) {
                 labels.push(json!([t.galley.text(), at.x, at.y]));
+                let r = egui::Rect::from_min_size(t.pos, t.galley.size());
+                let visible = r.intersect(shape.clip_rect);
+                bounds.push(json!([
+                    r.left(),
+                    r.top(),
+                    r.right(),
+                    r.bottom(),
+                    r.width() - visible.width(),
+                    r.height() - visible.height()
+                ]));
             }
         }
     }
@@ -300,6 +329,8 @@ pub(super) fn inspect(
     let parts: Vec<_> = selected.parts.iter().map(|p| p.prim()).collect();
     let blend = ctx.data_mut(|d| d.remove_temp::<serde_json::Value>(egui::Id::new("blend.probe")));
     let status = json!({
+        "bounds":bounds,"pixels_per_point":output.pixels_per_point,
+        "slots":slots,"icons":icons,"language":format!("{:?}",bae_ui::i18n::lang()),
         "playing":craft.is_some_and(|c| c.playback().playing),
         "file":doc.location(),"dirty":doc.is_dirty(),"saving":doc.is_saving(),
         "notice":status.notice,"generation":doc.generation(),
