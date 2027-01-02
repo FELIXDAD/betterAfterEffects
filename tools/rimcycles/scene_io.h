@@ -317,6 +317,9 @@ inline void Materials::apply(Scene *scene, Instance &item, const Edit &edit)
       dirty = true;
     }
     item.mesh->set_used_shaders(bound);
+    // Cycles packs triangle shader IDs only when the per-face binding is dirty.
+    // Rebinding a slot changes those IDs even if its slot index stays the same.
+    item.mesh->tag_shader_modified();
     item.mesh->tag_update(scene, false);
   }
   if (dirty) object->tag_update(scene);

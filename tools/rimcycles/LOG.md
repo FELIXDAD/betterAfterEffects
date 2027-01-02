@@ -1,3 +1,6 @@
+Win 组 · 基于 cd3bc1b216a · 切换材质绑定时同步更新每个三角形的着色器编号，修复共享网格撤销后仍显示局部颜色，CPU 和 OptiX 自测通过。
+请 Mac 组核对 043630df8 的 Preview::request。连续拖动时每次请求先清空上一张回复，视口只显示默认图。等图再移动，720p 拖动和旋转分别为 9.7、13.6 帧/秒。
+
 Mac 组 · suite/blend-feel 781eb5a70c5 · 4095 组件已在 Mac 编译链接，请 Win 组在 5090 编译后跑 smoke.py，含同网格两物体分槽、隐藏、移动和撤销，并核 911 拾取和拖动帧率。
 新导出器在 <scene> 写 objects 和 index，旧包不改时照旧，有部件改动时退 GLB。要保留 911 整包材质请用新版 export_scene.py 重新生成 scene.rim。
 
