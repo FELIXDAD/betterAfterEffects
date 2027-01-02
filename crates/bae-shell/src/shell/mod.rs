@@ -4273,7 +4273,14 @@ impl Shell {
                     .collect()
             })
             .unwrap_or_default();
-        let screenshot_shapes = (!screenshots.is_empty()).then(|| output.shapes.clone());
+        #[cfg(feature = "preview-tour")]
+        let capture = tour::take_capture(&view.egui_ctx);
+        #[cfg(feature = "preview-tour")]
+        let tour_requested = capture.is_some();
+        #[cfg(not(feature = "preview-tour"))]
+        let tour_requested = false;
+        let screenshot_shapes =
+            (tour_requested || !screenshots.is_empty()).then(|| output.shapes.clone());
         if let Some(root) = output.viewport_output.get(&egui::ViewportId::ROOT) {
             let cancel = root
                 .commands
@@ -4461,11 +4468,17 @@ impl Shell {
         };
         view.gpu.poll();
         if let Some(shapes) = screenshot_shapes
-            && (presented || view.surface.behind())
+            && (tour_requested || presented || view.surface.behind())
             && !device_lost
         {
             let ppp = output.pixels_per_point;
             if let Some(image) = screenshot(view, shapes, [width, height], ppp, background) {
+                #[cfg(feature = "preview-tour")]
+                if let Some(path) = capture
+                    && let Err(e) = tour::capture(&path, &image)
+                {
+                    tracing::warn!("tour screenshot: {e}");
+                }
                 let image = Arc::new(image);
                 for user_data in screenshots {
                     view.screenshots.push(egui::Event::Screenshot {

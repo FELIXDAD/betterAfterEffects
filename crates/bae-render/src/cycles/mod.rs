@@ -234,3 +234,6 @@ impl Drop for Preview {
         m.request = None;
     }
 }
+
+#[cfg(test)]
+mod tests;

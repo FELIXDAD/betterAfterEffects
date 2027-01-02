@@ -90,14 +90,52 @@ impl Frame {
         let root = file.parent().unwrap();
         fs::create_dir_all(root)?;
         let tmp = file.with_extension(format!("{}.partial", std::process::id()));
-        fs::write(&tmp, &self.data)?;
+        if let Err(e) = fs::write(&tmp, &self.data) {
+            let _ = fs::remove_file(tmp);
+            return Err(e);
+        }
         if let Err(e) = fs::rename(&tmp, &file) {
             let _ = fs::remove_file(tmp);
             if !file.exists() {
                 return Err(e);
             }
         }
+        // This path is used by the single background writer only. Keep at
+        // least a full 1080p walk-through, plus room for edits and a retry.
+        prune(root, 3 << 30);
         Ok(())
+    }
+}
+
+fn prune(root: &std::path::Path, budget: u64) {
+    let Ok(items) = fs::read_dir(root) else {
+        return;
+    };
+    let mut files = Vec::new();
+    let mut total = 0;
+    for item in items.flatten() {
+        let path = item.path();
+        if path.extension().is_none_or(|s| s != "rgba16f") {
+            continue;
+        }
+        let Ok(meta) = item.metadata() else { continue };
+        if !meta.is_file() {
+            continue;
+        }
+        total += meta.len();
+        files.push((meta.modified().ok(), path, meta.len()));
+    }
+    if total <= budget {
+        return;
+    }
+    files.sort_unstable_by_key(|(modified, _, _)| *modified);
+    for (_, path, size) in files {
+        if fs::remove_file(path).is_ok() {
+            total -= size;
+            if total <= budget {
+                break;
+            }
+        }
     }
 }
 
@@ -432,9 +470,11 @@ pub fn warm_walkthrough(stage: &Stage, comp: PrimPath, place: Option<PathBuf>) {
         .name("Cycles walkthrough".into())
         .spawn(move || {
             let Ok(stage) = snapshot.restore() else {
+                tracing::warn!("Could not restore the Cycles walkthrough");
                 return;
             };
             let mut eval = Evaluator::new();
+            let start = std::time::Instant::now();
             let assets = AssetFiles::open(place.as_deref());
             let linear = crate::input::project_working_space(&stage).linearize;
             for i in std::iter::once(50).chain((0..100).filter(|i| *i != 50)) {
@@ -450,8 +490,15 @@ pub fn warm_walkthrough(stage: &Stage, comp: PrimPath, place: Option<PathBuf>) {
                 let Some(scene) = Scene::evaluate(&stage, &ec, camera, &assets, true) else {
                     return;
                 };
-                if request(scene, linear, true, true).wait().is_err() {
+                if let Err(e) = request(scene, linear, true, true).wait() {
+                    tracing::warn!("Cycles walkthrough frame {i}: {e}");
                     return;
+                }
+                if i == 50 || i == 99 {
+                    tracing::info!(
+                        "Cycles walkthrough frame {i} ready after {:?}",
+                        start.elapsed()
+                    );
                 }
             }
         });
