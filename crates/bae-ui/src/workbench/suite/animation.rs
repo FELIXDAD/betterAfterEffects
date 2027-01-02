@@ -16,7 +16,8 @@ use egui::{
 };
 
 const DURATION: f32 = 0.38;
-const ARRIVE: f32 = 0.31;
+const MIX_AT: f32 = 0.60;
+const LATE_FADE: f32 = 0.07;
 const FADE: f32 = 0.10;
 const TOP: &str = "suite.header";
 const BOTTOM: &str = "suite.pages";
@@ -43,7 +44,7 @@ struct Display {
 
 /// Mark only the artwork and its backing, excluding rulers, handles and text.
 pub fn canvas(ui: &Ui, start: ShapeIdx, rect: Rect, ready: bool) {
-    if rect.is_positive() && rect.is_finite() && super::enabled(ui.ctx()) {
+    if ui.is_visible() && rect.is_positive() && rect.is_finite() && super::enabled(ui.ctx()) {
         let display = Display {
             rect,
             start: start.0,
@@ -524,7 +525,7 @@ struct Motion {
 impl Motion {
     fn panels(&self, dest: &Scene, full: Rect, seconds: f32) -> Scene {
         let src = &self.from;
-        let t = spring(seconds / ARRIVE);
+        let t = spring(seconds / DURATION);
         let mut out = Scene {
             ink: src.ink.towards(dest.ink, t),
             edge: lerp(src.edge, dest.edge, t),
@@ -551,7 +552,7 @@ impl Motion {
                 let a = left.map_or_else(|| edge(r, full), |(_, r)| r);
                 let b = right.map_or_else(|| edge(r, full), |(_, r)| r);
                 let progress = if left.is_none() {
-                    spring((seconds - 0.04) / (ARRIVE - 0.04))
+                    spring((seconds - 0.04) / (DURATION - 0.04))
                 } else {
                     t
                 };
@@ -608,6 +609,36 @@ impl Motion {
         out
     }
 
+    fn progress(&self, seconds: f32) -> f32 {
+        let delay = if matches!(self.origin, Some((_, false))) && self.from.overlay.is_none() {
+            0.024
+        } else {
+            0.
+        };
+        spring((seconds - delay) / (DURATION - delay))
+    }
+
+    fn end(&self) -> f32 {
+        match self.handoff {
+            None => f32::INFINITY,
+            Some(time) if time >= DURATION => time + LATE_FADE,
+            Some(_) => DURATION,
+        }
+    }
+
+    fn mix(&self, seconds: f32) -> f32 {
+        let Some(ready) = self.handoff else {
+            return 0.;
+        };
+        if matches!(self.origin, Some((_, true))) || ready >= DURATION {
+            return fade((seconds - (self.end() - LATE_FADE)) / LATE_FADE);
+        }
+        // Tie the handoff to distance, including the initial lift on a drill.
+        // If a preview is late, use only the travel still ahead of it.
+        let start = MIX_AT.max(self.progress(ready));
+        fade((self.progress(seconds) - start) / (1. - start).max(f32::EPSILON))
+    }
+
     fn picture(&self, dest: &Scene, seconds: f32) -> Option<Picture> {
         let previous = self.from.image()?;
         let mut start = previous.rect;
@@ -620,7 +651,6 @@ impl Motion {
             },
             |p| p.rect,
         );
-        let mut delay = 0.;
         let mut alpha = 1.;
         let mut cropped;
         let mut picture = self.item.as_ref().unwrap_or(previous);
@@ -629,7 +659,6 @@ impl Motion {
                 end = anchor.rect;
             } else if self.from.overlay.is_none() {
                 start = anchor.rect;
-                delay = 0.024;
                 alpha = fade(seconds / 0.046);
                 if self.item.is_none() && anchor.source == Source::Viewer {
                     cropped = previous.clone();
@@ -640,18 +669,25 @@ impl Motion {
                 }
             }
         }
-        let t = spring((seconds - delay) / (ARRIVE - delay));
-        let rect = start.lerp_towards(&end, t);
-        if let Some(time) = self.handoff {
-            if seconds >= time
-                && dest.image().is_some_and(|p| {
-                    p.ready && p.rect == rect && p.rect == picture.rect && p.items == picture.items
-                })
-            {
-                return None;
-            }
-            alpha *= 1. - fade((seconds - time) / (DURATION - ARRIVE));
+        let rect = start.lerp_towards(&end, self.progress(seconds));
+        let mix = self.mix(seconds);
+        if seconds >= self.end() {
+            return None;
         }
+        if mix > 0.
+            && seconds < DURATION
+            && !matches!(self.origin, Some((_, true)))
+            && let Some(next) = dest.image().filter(|p| p.ready)
+        {
+            // Both layers use the same moving aperture. Never reveal a
+            // stationary copy of the destination behind the moving one.
+            let mut shown = next.at(rect, 1.);
+            if picture.items != next.items || picture.rect != next.rect {
+                shown.items.extend(picture.at(rect, 1. - mix).items);
+            }
+            return Some(shown);
+        }
+        alpha *= 1. - mix;
         (alpha > 0.).then(|| picture.at(rect, alpha))
     }
 
@@ -713,8 +749,265 @@ impl Motion {
     }
 }
 
+// The dock's first pass initializes panel instances, fonts and viewer workers.
+// Give each workspace a turn while idle, without switching the active craft.
+struct Prepared {
+    id: String,
+    layout: crate::dock::Layout,
+    pass: crate::dock::Measured,
+}
+
+#[derive(Default)]
+struct Warmup {
+    visited: [bool; super::FACES.len()],
+    prepared: Vec<Prepared>,
+    pending: Vec<(PanelId, Rect)>,
+    idle_since: Option<f64>,
+}
+
+impl Warmup {
+    fn next(&mut self, now: f64, busy: bool) -> Option<usize> {
+        if busy {
+            self.idle_since = None;
+            return None;
+        }
+        let since = self.idle_since.get_or_insert(now);
+        if now - *since < 0.12 {
+            return None;
+        }
+        self.visited.iter().position(|v| !*v)
+    }
+
+    fn take(&mut self, workspace: &str, dock: &mut crate::dock::Dock) {
+        let Some(i) = self.prepared.iter().position(|p| p.id == workspace) else {
+            return;
+        };
+        // Only the most recent pass can have unfinished panels. A switch
+        // elsewhere must leave that queue with its original workspace.
+        if i + 1 == self.prepared.len() {
+            self.pending.clear();
+        }
+        let slot = self.prepared.remove(i);
+        if slot.layout == dock.layout {
+            dock.measured = Some(slot.pass);
+        }
+    }
+}
+
+fn dock_area(ctx: &Context, full: Rect, id: &str) -> Rect {
+    use crate::theme::metrics;
+    let caption = super::caption::height(ctx);
+    let leo = id.starts_with("leonardo");
+    let (top, bottom) = if leo {
+        (
+            caption + leonardo::TOP_H + metrics::TOOLBAR_GAP,
+            leonardo::BOTTOM_H,
+        )
+    } else if id == "blender" {
+        (
+            caption
+                + (32. - crate::titlebar::height()).max(0.)
+                + if caption == 0. {
+                    crate::titlebar::height()
+                } else {
+                    0.
+                },
+            22.,
+        )
+    } else {
+        (
+            caption.max(crate::titlebar::height()) + metrics::TOOLBAR_H + metrics::TOOLBAR_GAP,
+            0.,
+        )
+    };
+    Rect::from_min_max(full.min + vec2(1., top), full.max - vec2(1., bottom + 1.))
+}
+
+fn measuring_ui(ctx: &Context, id: Id, rect: Rect) -> Ui {
+    Ui::new(
+        ctx.clone(),
+        id,
+        egui::UiBuilder::new()
+            .max_rect(rect)
+            .invisible()
+            .layer_id(egui::LayerId::new(egui::Order::Background, id)),
+    )
+}
+
+impl super::Workbench {
+    // These controls live outside the dock. Run them disabled on the same
+    // font atlas, before the first frame that needs their labels.
+    fn measure_chrome(&mut self, ui: &Ui, workspace: &str, title: &str) {
+        let full = ui.max_rect();
+        let hidden = measuring_ui(ui.ctx(), Id::new(("suite.bars", workspace)), full);
+        if workspace.starts_with("leonardo") {
+            let at = full.top() + super::caption::height(ui.ctx());
+            let top = full.with_min_y(at).with_max_y(at + leonardo::TOP_H);
+            let bottom = full.with_min_y(full.bottom() - leonardo::BOTTOM_H);
+            self.leo_bar(
+                &hidden,
+                top,
+                title,
+                false,
+                true,
+                workspace == "leonardo_color",
+            );
+            self.leo_pages(&hidden, bottom);
+        } else if matches!(workspace, "blend" | "blender") {
+            // The transform cells only appear after an object is selected.
+            let _ = hidden.painter().layout_no_wrap(
+                "XYZ -0123456789.".into(),
+                crate::theme::font(10.),
+                color::TEXT,
+            );
+        }
+    }
+
+    pub(in crate::workbench) fn prelayout(
+        &mut self,
+        ui: &Ui,
+        cx: &super::WorkbenchContext<'_>,
+        modal: bool,
+    ) {
+        use crate::dock::{Dock, Measured, PanelHost};
+        use crate::theme::metrics;
+        use std::time::{Duration, Instant};
+
+        let Some(nav) = self.suite.as_ref() else {
+            return;
+        };
+        if nav.animation.warm.visited.iter().all(|v| *v) && nav.animation.warm.pending.is_empty() {
+            return;
+        }
+        let current = self.suite_index();
+        let busy = modal
+            || nav.animation.motion.is_some()
+            || nav.chooser.is_some()
+            || !self.requests.is_empty()
+            || self.craft().is_some_and(|c| c.playback().playing)
+            || ui.ctx().egui_is_using_pointer()
+            || ui.ctx().text_edit_focused()
+            || ui
+                .input(|i| !i.events.is_empty() || !i.keys_down.is_empty() || i.pointer.any_down());
+        let nav = self.suite.as_mut().unwrap();
+        let warm = &mut nav.animation.warm;
+        warm.visited[current] = true;
+        let now = ui.input(|i| i.time);
+        let next = warm.next(now, busy);
+        if busy || warm.idle_since.is_none_or(|t| now - t < 0.12) {
+            ui.ctx().request_repaint_after(Duration::from_millis(130));
+            return;
+        }
+
+        let start = Instant::now();
+        let workspace = if warm.pending.is_empty() {
+            let Some(index) = next else { return };
+            warm.visited[index] = true;
+            let name = nav.last[index]
+                .clone()
+                .unwrap_or_else(|| super::FACES[index].0.into());
+            self.measure_chrome(ui, &name, cx.title);
+            Some(name)
+        } else {
+            None
+        };
+        let warm = &mut self.suite.as_mut().unwrap().animation.warm;
+
+        // All requests from the measurement pass stay local. Keep using the real
+        // panel instances, so their renderers and font caches survive the visit.
+        let kinds = self.kinds.snapshot();
+        let mut host = super::Host {
+            dismissed_coachmarks: None,
+            save_requested: &mut false,
+            panels: &mut self.panels,
+            kinds: &kinds,
+            saved: &mut self.state.panels,
+            cx,
+            requests: &mut super::PanelRequests::default(),
+            focused: None,
+        };
+        if let Some(name) = workspace.as_deref() {
+            let Some((_, preset)) = self.workspaces.iter().find(|(id, _)| id == name) else {
+                ui.ctx().request_repaint();
+                return;
+            };
+            let layout = self
+                .state
+                .current
+                .get(name)
+                .or_else(|| self.state.saved.get(name))
+                .unwrap_or(&preset.layout);
+            let dock = Dock::from_layout(layout.clone());
+            let gap = if name == "blender" {
+                2.
+            } else {
+                metrics::PANEL_GAP
+            };
+            let area = dock_area(ui.ctx(), ui.max_rect(), name);
+            let pass = Measured::new(&dock.layout.root, area, gap, &mut host);
+            for (id, rect) in &pass.frames {
+                let Some(panel) = dock.frame(*id).and_then(|frame| frame.active_panel()) else {
+                    continue;
+                };
+                let content = if name.starts_with("leonardo") {
+                    let hidden = measuring_ui(ui.ctx(), Id::new(("suite.pane", panel)), *rect);
+                    leonardo::pane(&hidden, *rect, panel.as_str())
+                } else if name == "blender" || panel.kind() == "ps.options" {
+                    *rect
+                } else {
+                    rect.with_min_y(rect.top() + metrics::TAB_BAR_H)
+                };
+                if content.is_positive() {
+                    warm.pending.push((panel.clone(), content));
+                }
+            }
+            warm.prepared.push(Prepared {
+                id: name.into(),
+                layout: dock.layout,
+                pass,
+            });
+        }
+        if let Some(slot) = warm.prepared.last() {
+            let key = Id::new("suite.workspace");
+            ui.ctx().data_mut(|d| d.insert_temp(key, slot.id.clone()));
+            while start.elapsed() < Duration::from_millis(2) {
+                let Some((panel, rect)) = warm.pending.pop() else {
+                    break;
+                };
+                if self.dock.contains(&panel) {
+                    continue;
+                }
+                let id = Id::new(("suite.measure", &slot.id, &panel));
+                if panel.kind() == "project" {
+                    // Column text is culled on invisible UIs. Measure visible
+                    // cells on a private, disabled layer and discard its paint.
+                    let layer = egui::LayerId::new(egui::Order::Background, id);
+                    let builder = egui::UiBuilder::new()
+                        .layer_id(layer)
+                        .max_rect(rect)
+                        .disabled()
+                        .sizing_pass();
+                    let mut table = Ui::new(ui.ctx().clone(), id, builder);
+                    table.set_clip_rect(rect);
+                    host.ui(&mut table, &panel);
+                    ui.ctx()
+                        .graphics_mut(|g| *g.entry(layer) = PaintList::default());
+                } else {
+                    host.ui(&mut measuring_ui(ui.ctx(), id, rect), &panel);
+                }
+            }
+            ui.ctx()
+                .data_mut(|d| d.insert_temp(key, self.active.clone()));
+        }
+        if warm.visited.contains(&false) || !warm.pending.is_empty() {
+            ui.ctx().request_repaint_after(Duration::from_millis(16));
+        }
+    }
+}
+
 #[derive(Default)]
 pub(super) struct Transition {
+    warm: Warmup,
     workspace: String,
     previous: String,
     motion: Option<Motion>,
@@ -739,6 +1032,15 @@ impl Transition {
 }
 
 impl Navigator {
+    pub(in crate::workbench) fn use_prelayout(
+        &mut self,
+        workspace: &str,
+        dock: &mut crate::dock::Dock,
+    ) {
+        if self.animation.workspace != workspace {
+            self.animation.warm.take(workspace, dock);
+        }
+    }
     pub(in crate::workbench) fn prepare(
         &self,
         ui: &Ui,
@@ -802,8 +1104,7 @@ impl Navigator {
             let item = a.motion.as_ref().and_then(|old| {
                 a.visible.overlay.as_ref()?;
                 let elapsed = (now - old.start) as f32;
-                (0.046..ARRIVE)
-                    .contains(&elapsed)
+                (elapsed >= 0.046 && old.mix(elapsed) == 0.)
                     .then(|| old.item.as_ref().or_else(|| old.from.image()).cloned())?
             });
             a.motion = (!a.visible.panes.is_empty()).then(|| Motion {
@@ -871,25 +1172,19 @@ impl Navigator {
                 motion.item = dest.image().filter(|p| p.ready).cloned();
             }
             if ready && motion.handoff.is_none() {
-                motion.handoff = Some(if seconds <= ARRIVE { ARRIVE } else { seconds });
+                motion.handoff = Some(seconds);
             }
             if !ready {
                 motion.handoff = None;
             }
-            let end = if reduce {
-                FADE
-            } else {
-                motion
-                    .handoff
-                    .map_or(f32::INFINITY, |time| time + DURATION - ARRIVE)
-            };
+            let end = if reduce { FADE } else { motion.end() };
             if seconds >= end {
                 // Leave the actual destination list untouched on the final pass.
                 a.motion = None;
                 a.visible = dest;
                 return;
             }
-            let native = seconds > 0. && (reduce || (seconds >= ARRIVE && ready));
+            let native = seconds > 0. && (reduce || (seconds >= DURATION && ready));
             if !native {
                 for (id, _) in strips {
                     if let Some(area) = g.get_mut(id) {
@@ -972,25 +1267,85 @@ mod tests {
             start: 0.,
             origin: None,
             item: None,
-            handoff: Some(ARRIVE),
+            handoff: Some(0.),
         }
     }
 
     #[test]
-    fn one_texture_moves_monotonically_and_reverses_at_the_visible_frame() {
+    fn input_resets_the_idle_deadline_and_completed_faces_stay_done() {
+        let mut warm = Warmup::default();
+        assert_eq!(warm.next(0., false), None);
+        assert_eq!(warm.next(0.10, true), None);
+        assert_eq!(warm.next(0.11, false), None);
+        assert_eq!(warm.next(0.18, false), None);
+        for i in 0..super::super::FACES.len() {
+            assert_eq!(warm.next(0.25, false), Some(i));
+            warm.visited[i] = true;
+        }
+        assert_eq!(warm.next(0.4, false), None);
+    }
+
+    #[test]
+    fn switching_away_while_measuring_preserves_the_unfinished_panels() {
+        use crate::dock::{Dock, Measured, Node, PanelHost, TabInfo};
+
+        struct Tabs;
+        impl PanelHost for Tabs {
+            fn tab(&mut self, panel: &PanelId) -> TabInfo {
+                TabInfo::new(panel.as_str())
+            }
+
+            fn ui(&mut self, _: &mut Ui, _: &PanelId) {
+                unreachable!()
+            }
+        }
+
+        let mut dock = Dock::new(Node::tabs(&["timeline"]));
+        let area = Rect::from_min_size(pos2(0., 0.), vec2(640., 480.));
+        let mut warm = Warmup::default();
+        for name in ["motion", "draw", "photo"] {
+            warm.prepared.push(Prepared {
+                id: name.into(),
+                layout: dock.layout.clone(),
+                pass: Measured::new(&dock.layout.root, area, 2., &mut Tabs),
+            });
+        }
+        warm.pending.push((PanelId::new("ps.layers"), area));
+        warm.take("motion", &mut dock);
+        assert!(dock.measured.is_some());
+        assert_eq!(warm.prepared.last().unwrap().id, "photo");
+        assert_eq!(warm.pending.len(), 1);
+        let mut changed = Dock::new(Node::tabs(&["ps.canvas"]));
+        warm.take("photo", &mut changed);
+        assert!(changed.measured.is_none());
+        assert!(warm.pending.is_empty());
+    }
+
+    #[test]
+    fn contents_share_one_monotonic_aperture_and_reverse_at_the_visible_frame() {
         let start = Rect::from_min_size(pos2(581., 751.), vec2(734., 17.));
         let end = Rect::from_min_size(pos2(142., 62.), vec2(1072., 603.));
         let flight = motion(fixture(start, 11));
         let destination = fixture(end, 22);
         let mut last = start;
-        for i in 0..=75 {
+        for i in 0..=91 {
             let frame = flight.picture(&destination, i as f32 / 240.).unwrap();
             let r = frame.rect;
             let v = r.center() - last.center();
             assert!(v.x <= 0.001 && v.y <= 0.001 && v.length() < 24.);
             assert!(r.width() >= last.width() - 0.001 && r.height() >= last.height() - 0.001);
-            assert_eq!(frame.items.len(), 1);
-            assert_eq!(frame.items[0].shape.texture_id(), TextureId::User(11));
+            assert_eq!(
+                frame.items.len(),
+                if flight.progress(i as f32 / 240.) <= MIX_AT {
+                    1
+                } else {
+                    2
+                }
+            );
+            assert_eq!(
+                frame.items.last().unwrap().shape.texture_id(),
+                TextureId::User(11)
+            );
             if i == 17 {
                 let reverse = motion(Scene {
                     overlay: Some(frame),
@@ -1002,8 +1357,36 @@ mod tests {
             }
             last = r;
         }
-        assert_eq!(last, end);
+        assert!((last.max - end.max).length() < 0.2);
         assert!(flight.picture(&destination, DURATION).is_none());
+    }
+
+    #[test]
+    fn both_images_move_together_from_sixty_percent_until_arrival() {
+        let start = Rect::from_min_size(pos2(80., 82.), vec2(640., 360.));
+        let end = Rect::from_min_size(pos2(96., 77.), vec2(800., 450.));
+        let flight = motion(fixture(start, 5));
+        let dest = fixture(end, 9);
+        let mut last = 0.;
+        for i in 0..91 {
+            let time = i as f32 / 240.;
+            let mix = flight.mix(time);
+            assert!(mix >= last);
+            last = mix;
+            let visible = flight.picture(&dest, time).unwrap();
+            if flight.progress(time) <= MIX_AT {
+                assert_eq!(mix, 0.);
+                assert_eq!(visible.items.len(), 1);
+            } else {
+                assert!(mix > 0.);
+                assert_eq!(visible.items[0].shape.texture_id(), TextureId::User(9));
+                for layer in &visible.items {
+                    assert!((layer.clip_rect.center() - visible.rect.center()).length() < 0.001);
+                }
+            }
+        }
+        assert_eq!(flight.mix(DURATION), 1.);
+        assert!(flight.picture(&dest, DURATION).is_none());
     }
 
     #[test]
