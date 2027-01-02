@@ -1,3 +1,6 @@
+Mac 组 · eb5b8f0b99f · 客户端首版请试编，开预览巡游时设 BETTER_TOUR 和 BETTER_SAMPLE（指向一个全新 .bae），不带 --safe-mode 启动，双击 V1 三维片段或按 6；固定工程稍后换成新版。
+Mac 已用原库跑通 CPU、Metal 单独组件；客户端验证中。
+
 Mac 组 · 11355cbac · 128 和 256 由 Win 组接，两处 r.count(127) 都需更新。主程序已保留 CREATE_NO_WINDOW，请说明 128 包路径和格式，及 256 是否适用于普通场景。
 我不动 main.cpp 和协议文档。巡游在默认演示按 6，或直接打开 4 三维.bblend。
 
