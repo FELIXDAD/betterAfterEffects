@@ -343,13 +343,14 @@ impl Look<'_> {
             p.vline(x, ruler.bottom() - 9.0..=ruler.bottom(), line);
             let at = pos2(x + 1.0, ruler.top() + 8.0);
             let text = timecode(rate, rate.frame_to_time(n + zero));
-            p.text(
-                at,
-                Align2::LEFT_CENTER,
-                text,
-                FontId::proportional(11.0),
-                colors::TEXT_DIM,
-            );
+            // Keep the ticks on the exact frames. Omit a partial timecode
+            // so a scrolled edge cannot show a misleading value.
+            let galley = p.layout_no_wrap(text, FontId::proportional(11.0), colors::TEXT_DIM);
+            let visible = ruler.intersect(p.clip_rect());
+            if at.x >= visible.left() && at.x + galley.size().x <= visible.right() {
+                let top = at - vec2(0., galley.size().y * 0.5);
+                p.galley(top, galley, colors::TEXT_DIM);
+            }
             for part in 1..parts {
                 let x = self.scale.x(rate.frame_to_time(n + big * part / parts));
                 p.vline(x, ruler.bottom() - 4.0..=ruler.bottom(), line);

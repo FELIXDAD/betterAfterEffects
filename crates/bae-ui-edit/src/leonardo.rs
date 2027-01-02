@@ -70,6 +70,8 @@ pub fn register(app: &mut AppBuilder) {
         ("Enable node", "启用节点"),
         ("Remove node", "删除节点"),
         ("Reset node grade", "重置节点调色"),
+        ("Reset node", "重置节点"),
+        ("Reset all", "全部重置"),
         ("Reset grade", "重置调色"),
         ("Grab a still first", "请先抓取静帧"),
         ("No program frame available", "还没有可用的检视器画面"),
@@ -275,6 +277,10 @@ fn nodes_ui(
         pos2(rect.right(), body.top()),
     );
     let mut bar = skin::child(ui, row, "nodes.actions");
+    let compact = row.width() < 470.;
+    if compact {
+        bar.spacing_mut().item_spacing.x = 3.;
+    }
     bar.horizontal(|ui| {
         if ui
             .button(format!("+ {}", tr("Add node")))
@@ -340,7 +346,11 @@ fn nodes_ui(
             }
             if is_grade(cx.stage, node)
                 && (ui
-                    .button(tr("Reset node grade"))
+                    .button(tr(if compact {
+                        "Reset node"
+                    } else {
+                        "Reset node grade"
+                    }))
                     .on_hover_text(input.hint(ui.ctx(), "node.reset", tr("Reset node grade")))
                     .clicked()
                     || input.pressed(ui.ctx(), "node.reset"))
@@ -350,7 +360,7 @@ fn nodes_ui(
             }
             if nodes.iter().any(|n| is_grade(cx.stage, n))
                 && (ui
-                    .button(tr("Reset grade"))
+                    .button(tr(if compact { "Reset all" } else { "Reset grade" }))
                     .on_hover_text(input.hint(ui.ctx(), "grade.reset", tr("Reset grade")))
                     .clicked()
                     || input.pressed(ui.ctx(), "grade.reset"))
