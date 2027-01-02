@@ -1,0 +1,44 @@
+name: BetterBlend native navigation
+on:
+  push:
+    branches: ['tmp/blend-nav-0102']
+permissions:
+  contents: read
+jobs:
+  window:
+    runs-on: windows-latest
+    timeout-minutes: 60
+    env:
+      CARGO_PROFILE_DEV_DEBUG: '0'
+      CARGO_INCREMENTAL: '0'
+      PYTHONUTF8: '1'
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - run: rustup show
+      - uses: Swatinem/rust-cache@v2.9.3
+        with:
+          shared-key: suite-check-windows-latest
+          cache-on-failure: true
+      - run: cargo build --locked -p better --features bae-shell/preview-tour
+      - name: Native Win32 input
+        run: |
+          Set-DisplayResolution -Width 1920 -Height 1080 -Force
+          python -u tools/preview/native_nav.py target/debug/better.exe
+      - name: Measured viewport regressions
+        if: always()
+        run: cargo test --locked -p bae-ui-motion --lib --features preview-tour blend::
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: blend-nav
+          path: |
+            nav-results/*.png
+            nav-results/*.json
+            nav-results/better.log
+          if-no-files-found: warn
+          retention-days: 2
+      - name: Clippy on changed crates
+        if: always()
+        run: cargo clippy --locked -p bae-platform -p bae-ui -p bae-ui-motion -p bae-shell --all-targets --features bae-shell/preview-tour --no-deps -- -D warnings
