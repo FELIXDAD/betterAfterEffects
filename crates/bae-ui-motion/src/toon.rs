@@ -12,6 +12,8 @@ pub(crate) fn register() {
     bae_ui::i18n::register(&[
         ("Cel shading", "卡通 · 平涂"),
         ("All materials", "全部材质"),
+        ("Paint color", "车漆颜色"),
+        ("Roof color", "车顶颜色"),
         ("Cel bands", "明暗阶数"),
         ("Threshold", "分界"),
         ("Transition width", "过渡宽度"),
@@ -62,15 +64,17 @@ fn toggle(ui: &mut Ui, v: &mut Json, name: &str) {
     }
 }
 
-fn controls(ui: &mut Ui, p: &mut Json) {
+fn controls(ui: &mut Ui, p: &mut Json, paint: bool) {
     let n = p["bands"].as_array().map_or(3, Vec::len).clamp(2, 4);
     let mut count = n;
-    ui.horizontal(|ui| {
-        ui.label(tr("Cel bands"));
-        for k in 2..=4 {
-            ui.selectable_value(&mut count, k, k.to_string());
-        }
-    });
+    if !paint {
+        ui.horizontal(|ui| {
+            ui.label(tr("Cel bands"));
+            for k in 2..=4 {
+                ui.selectable_value(&mut count, k, k.to_string());
+            }
+        });
+    }
     let mut colors = p["bands"]
         .as_array()
         .cloned()
@@ -83,11 +87,13 @@ fn controls(ui: &mut Ui, p: &mut Json) {
         cuts = (1..count).map(|k| json!(k as f64 / count as f64)).collect();
     }
     let old = (colors.clone(), cuts.clone(), softness.clone());
-    ui.horizontal(|ui| {
-        for c in &mut colors {
-            swatch(ui, c, 128);
-        }
-    });
+    if !paint {
+        ui.horizontal(|ui| {
+            for c in &mut colors {
+                swatch(ui, c, 128);
+            }
+        });
+    }
     ui.horizontal(|ui| {
         ui.label(tr("Threshold"));
         ui.label(tr("Transition width"));
@@ -234,6 +240,7 @@ pub(crate) fn panel(ui: &mut Ui, cx: &mut PanelContext<'_>, layer: &PrimPath, no
     if !slots.contains(&selected) {
         selected = "*".to_owned();
     }
+    let mut paint_edit = None;
     let mut changed = false;
     ui.scope(|ui| {
         ui.spacing_mut().item_spacing = egui::vec2(4., 4.);
@@ -258,6 +265,29 @@ pub(crate) fn panel(ui: &mut Ui, cx: &mut PanelContext<'_>, layer: &PrimPath, no
         }
         let mut p =
             Palette::parse(value, frame as f64).map_or_else(|| json!({}), |s| s.named(&selected));
+        let paint_attr = p["paint"]
+            .as_str()
+            .or_else(|| bae_render::toon::paint_attr(&selected));
+        let mut linked = false;
+        if let Some(id @ ("model:body_color" | "model:roof_color")) = paint_attr
+            && let Some(bae_model::Value::Color(c)) = source
+                .as_ref()
+                .and_then(|path| cx.stage.prim(path)?.value(id))
+        {
+            linked = true;
+            let mut srgb = [c[0], c[1], c[2]].map(|v| (v.clamp(0., 1.) * 255.).round() as u8);
+            ui.horizontal(|ui| {
+                ui.label(tr(if id == "model:roof_color" {
+                    "Roof color"
+                } else {
+                    "Paint color"
+                }));
+                if ui.color_edit_button_srgb(&mut srgb).changed() {
+                    let [r, g, b] = srgb.map(|v| f64::from(v) / 255.);
+                    paint_edit = Some((id.to_owned(), [r, g, b, c[3]]));
+                }
+            });
+        }
         let initial = p.clone();
         let mut on = p["enabled"]
             .as_bool()
@@ -287,7 +317,7 @@ pub(crate) fn panel(ui: &mut Ui, cx: &mut PanelContext<'_>, layer: &PrimPath, no
                     p[id] = json!({});
                 }
             }
-            controls(ui, &mut p);
+            controls(ui, &mut p, linked);
         }
         let patch = difference(&initial, &p);
         if !press && patch.is_none() {
@@ -320,6 +350,12 @@ pub(crate) fn panel(ui: &mut Ui, cx: &mut PanelContext<'_>, layer: &PrimPath, no
         changed = true;
     });
     ui.ctx().data_mut(|d| d.insert_temp(key, selected));
+    if let Some((id, color)) = paint_edit {
+        cx.invoke_with(
+            "attr.set",
+            json!({"path":source,"attr":id,"value":{"type":"color","value":color}}),
+        );
+    }
     if changed {
         cx.invoke_with(
             "attr.set",

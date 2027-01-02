@@ -175,14 +175,15 @@ fn highlight_width(rough: f32, normal: vec3<f32>) -> f32 {
 
 @fragment
 fn fs_mesh(i: VsOut, @builtin(front_facing) front: bool) -> FsOut {
-    return shade_mesh(i, front);
+    return shade_mesh(i, front, vec4<f32>(0.0));
 }
 
-fn shade_mesh(i: VsOut, front: bool) -> FsOut {
+fn shade_mesh(i: VsOut, front: bool, paint: vec4<f32>) -> FsOut {
     let facing = front == (f.out.w > 0.0);
     // The inside of a closed shape is behind it: nothing to work out.
     if !facing && m.surface.z < 0.5 { discard; }
-    let base = albedo(i.uv, i.color);
+    let source = albedo(i.uv, i.color);
+    let base = vec4<f32>(select(source.rgb,from_srgb(paint).rgb,paint.a > 0.0),source.a);
     let mr = metal_rough(i.uv);
     let metallic = clamp(mr.x * f.out.z, 0.0, 1.0);
     let rough = clamp(mr.y * f.layer.w, 0.04, 1.0);

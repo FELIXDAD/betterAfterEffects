@@ -39,7 +39,7 @@ fn cel_shadow(l: Light, point: vec3<f32>) -> f32 {
 fn fs_cel(i: VsOut, @builtin(front_facing) front: bool) -> CelOut {
     let s = styles[i.style];
     if s.cuts.w < 1.0 {
-        let o = shade_mesh(i,front);
+        let o = shade_mesh(i,front,s.bands[0]);
         return CelOut(o.color,o.depth,vec4<f32>(0.0),o.samples);
     }
     let facing = front == (f.out.w > 0.0);

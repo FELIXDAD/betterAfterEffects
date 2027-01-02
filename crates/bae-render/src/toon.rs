@@ -100,9 +100,34 @@ fn animate(value: &Json, out: &mut Json, frame: f64) {
     }
 }
 
+pub fn paint_attr(name: &str) -> Option<&'static str> {
+    match name {
+        "01  车漆" | "Body" | "车漆" => Some("model:body_color"),
+        "02  顶漆" | "顶漆" => Some("model:roof_color"),
+        _ => None,
+    }
+}
+
+/// Derive the lighting steps from a single sRGB base. The ratios preserve
+/// the art-directed reference orange, including neutral and very dark paints.
+pub fn paint_bands(c: [f64; 4]) -> Json {
+    let code = |rgb: [f64; 3]| {
+        let [r, g, b] = rgb.map(|v| (v.clamp(0., 1.) * 255.).round() as u8);
+        format!("#{r:02X}{g:02X}{b:02X}")
+    };
+    let mid = [c[0], c[1], c[2]];
+    let low = std::array::from_fn(|i| mid[i] * [217. / 255., 96. / 138., 28. / 61.][i]);
+    let high = std::array::from_fn(|i| mid[i] + (1. - mid[i]) * [0.38, 45. / 117., 71. / 194.][i]);
+    json!([code(low), code(mid), code(high)])
+}
+
 /// Sample once per timeline frame, independently of the size of the model.
 impl Palette {
     pub fn parse(src: &str, frame: f64) -> Option<Self> {
+        Self::sample(src, frame, None)
+    }
+
+    pub fn sample(src: &str, frame: f64, asset: Option<&bae_model::PrimView<'_>>) -> Option<Self> {
         let settings: Json = serde_json::from_str(src).ok()?;
         let root = settings.as_object()?;
         let mut values = json!({});
@@ -111,6 +136,13 @@ impl Palette {
                 let mut sample = json!({});
                 animate(entry, &mut sample, frame);
                 values[name] = sample;
+            }
+        }
+        if let Some(asset) = asset {
+            for id in ["model:body_color", "model:roof_color"] {
+                if let Some(bae_model::Value::Color(c)) = asset.value(id) {
+                    values["$paint"][id] = json!(c);
+                }
             }
         }
         if values.as_object()?.is_empty() {
@@ -129,6 +161,19 @@ impl Palette {
         for id in ["*", &format!("#{index}"), name] {
             if !id.is_empty() && self.values[id].is_object() {
                 merge(&mut out, &self.values[id]);
+            }
+        }
+        let attr = out["paint"].as_str().or_else(|| paint_attr(name));
+        if let Some(id) = attr
+            && let Some(base) = self.values["$paint"][id].as_array()
+            && let [r, g, b, _] = base.as_slice()
+        {
+            let rgba = [r, g, b].map(|v| v.as_f64().unwrap_or_default());
+            let pbr = out.as_object().is_none_or(|o| o.is_empty()) || out["enabled"] == false;
+            if pbr {
+                out = json!({"enabled":false,"base":rgba});
+            } else {
+                out["bands"] = paint_bands([rgba[0], rgba[1], rgba[2], 1.]);
             }
         }
         out
@@ -151,6 +196,12 @@ pub(crate) type Record = [[f32; 4]; 14];
 pub(crate) fn record(j: &Json, linear: bool, scale: f32, focal: f32) -> Record {
     let mut a = [[0.; 4]; 14];
     if j.as_object().is_none_or(|o| o.is_empty()) || j["enabled"].as_bool() == Some(false) {
+        if let Some(color) = j["base"].as_array() {
+            for (dst, src) in a[0][..3].iter_mut().zip(color) {
+                *dst = src.as_f64().unwrap_or(0.) as f32;
+            }
+            a[0][3] = 1.;
+        }
         return a;
     }
     let n = |v: &Json, d: f32| v.as_f64().map_or(d, |x| x as f32).clamp(0., 1.);

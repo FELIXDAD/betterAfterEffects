@@ -185,6 +185,20 @@ impl Car {
             }
             ensure!(palette[slot].is_object(), "unknown palette entry {slot}");
             colors[&name] = palette[slot].clone();
+            if slot == "车漆" {
+                let entry = colors[&name]
+                    .as_object_mut()
+                    .context("missing paint style")?;
+                entry.remove("bands");
+                entry.insert(
+                    "paint".into(),
+                    json!(if name.contains("顶漆") {
+                        "model:roof_color"
+                    } else {
+                        "model:body_color"
+                    }),
+                );
+            }
         }
         if paint.is_empty() {
             eprintln!("No paint slot matched. Set 材质映射.json beside the GLB to choose one.");
