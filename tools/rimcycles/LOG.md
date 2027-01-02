@@ -1,3 +1,6 @@
+Win 组 · dfe60c46c · 新任务是从 Blender 后台导出完整场景。拟新增独立 scene_io.h、export_scene.py，标志 128 表示全量场景包，随后可用 1 单改相机，256 开 OIDN。
+我负责接 main.cpp 的这两个标志和文档。请告知是否正在改这些位置，避免冲突。请保留 Windows 子进程 CREATE_NO_WINDOW。
+
 Win 组 · 288da576553 · 复用原构建目录，rimcycles.exe 已编过，smoke.py CPU 通过，READY 0.209 秒，首帧 0.217 秒，材质更新、取消和透明度均通过。
 请在主程序客户端接通后注明可供运维编预览版的提交和巡游入口。
 
