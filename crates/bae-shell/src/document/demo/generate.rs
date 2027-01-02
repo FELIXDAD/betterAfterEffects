@@ -1,9 +1,9 @@
 //! Rebuild the self-contained walkthrough with the same commands as the editors.
 //! Only the preview-tour build needs this authoring code.
-use super::super::{Invocation, Outcome};
+use super::author::{Builder, float, vec3, text, time};
 use super::Document;
 use anyhow::{Context, Result};
-use bae_model::{TileFormat, Time};
+use bae_model::TileFormat;
 use serde_json::{Value as Json, json};
 
 const WHITE: [f64; 4] = [0.94, 0.96, 1., 1.];
@@ -28,21 +28,10 @@ const FACES: [&str; 6] = [
     "BetterBlend",
 ];
 
-fn float(v: f64) -> Json {
-    json!({"type":"float","value":v})
-}
-fn vec3(v: [f64; 3]) -> Json {
-    json!({"type":"vec3","value":v})
-}
-fn text(v: &str) -> Json {
-    json!({"type":"string","value":v})
-}
 fn color(v: [f64; 4]) -> Json {
     json!({"type":"color","value":v})
 }
-fn time(t: f64) -> Time {
-    Time::from_seconds(t)
-}
+
 
 /// A single, editable filled outline, with mitered corners.
 fn ribbon(points: &[Point], half: f64) -> Vec<Point> {
@@ -142,21 +131,7 @@ fn symbol(i: usize) -> Vec<Vec<Point>> {
     }
 }
 
-struct Builder<'a>(&'a mut Document);
 impl Builder<'_> {
-    fn run(&mut self, id: &str, mut params: Json) -> Result<Json> {
-        // Keep the machine's login and local Undo history out of the template.
-        params[bae_model::BY_ITSELF] = true.into();
-        let (status, result) = self.0.run_with_output(&Invocation::with_params(id, params));
-        match status {
-            Outcome::Changed | Outcome::Unchanged => Ok(result),
-            _ => anyhow::bail!("Walkthrough: {id} failed: {status:?}"),
-        }
-    }
-    fn set(&mut self, path: &Json, attr: &str, value: Json) -> Result<()> {
-        self.run("attr.set", json!({"path":path,"attr":attr,"value":value}))?;
-        Ok(())
-    }
     fn animate(
         &mut self,
         path: &Json,

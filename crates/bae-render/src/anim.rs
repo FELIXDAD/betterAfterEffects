@@ -495,7 +495,7 @@ impl AnimEvaluator {
             background: ec.bg_color.map(|v| v as f32),
             shutter: [ec.motion_blur.shutter_angle, ec.motion_blur.shutter_phase],
             layers: Vec::with_capacity(ec.layers.len()),
-            camera: active_camera(ec, self.layer_switches()),
+            camera: active_camera(stage, ec, self.layer_switches()),
             lights: comp_lights(ec, self.layer_switches()).to_vec(),
             motion_blur: None,
             working_space: crate::input::project_working_space(stage),
@@ -675,7 +675,7 @@ impl AnimEvaluator {
                     }
                 }
             }
-            cameras.push(active_camera(&at, self.layer_switches()));
+            cameras.push(active_camera(stage, &at, self.layer_switches()));
             lights.push(comp_lights(&at, self.layer_switches()));
             for (i, l) in ec.layers.iter().enumerate() {
                 if opens[i]
@@ -1700,7 +1700,7 @@ fn draft_3d(stage: &Stage, comp: &PrimPath) -> bool {
 }
 
 /// The comp's active camera (03 picks it, AE-CMP-423).
-fn active_camera(ec: &EvaluatedComp, switches: LayerSwitchUse) -> Option<Camera> {
+fn active_camera(stage: &Stage, ec: &EvaluatedComp, switches: LayerSwitchUse) -> Option<Camera> {
     let layer = match switches.solo {
         true => ec.layers.get(ec.camera?)?,
         false => {
@@ -1709,6 +1709,14 @@ fn active_camera(ec: &EvaluatedComp, switches: LayerSwitchUse) -> Option<Camera>
         }
     };
     let c: &CameraState = layer.camera.as_ref()?;
+    // A positive pixel scale selects an orthographic camera. No extra
+    // evaluation on normal cameras, including imports from older versions.
+    let projection = stage.prim(&layer.path)
+        .and_then(|v| v.attr("camera:ortho_scale"))
+        .and_then(|_| bae_anim::evaluate_attribute(stage, &layer.path, "camera:ortho_scale", ec.time).ok())
+        .and_then(|v| v.as_f64())
+        .filter(|s| *s > 0. && s.is_finite())
+        .map_or(crate::camera::Projection::Perspective, |scale| crate::camera::Projection::Orthographic { scale });
     Some(Camera {
         world: c.world_matrix,
         zoom: c.zoom,
@@ -1718,7 +1726,7 @@ fn active_camera(ec: &EvaluatedComp, switches: LayerSwitchUse) -> Option<Camera>
         aperture: c.aperture,
         blur_level: c.blur_level,
         iris: c.iris,
-        projection: crate::camera::Projection::Perspective,
+        projection,
     })
 }
 

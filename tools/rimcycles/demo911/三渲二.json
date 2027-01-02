@@ -1,0 +1,685 @@
+{
+ "*": {
+  "enabled": true,
+  "bands": [
+   "#141217",
+   "#1b1f2e",
+   "#2b3149"
+  ],
+  "cuts": [
+   0.1,
+   0.72
+  ],
+  "softness": [
+   0,
+   0
+  ],
+  "outline": {
+   "color": "#141217",
+   "width": 3,
+   "perspective": false
+  },
+  "crease": {
+   "color": "#141217",
+   "width": 0,
+   "perspective": false
+  },
+  "keys": [
+   {
+    "frame": 270,
+    "outline": {
+     "width": 0
+    },
+    "crease": {
+     "width": 0
+    }
+   },
+   {
+    "frame": 276,
+    "outline": {
+     "width": 0
+    },
+    "crease": {
+     "width": 0
+    }
+   },
+   {
+    "frame": 284,
+    "outline": {
+     "width": 3
+    },
+    "crease": {
+     "width": 0
+    }
+   },
+   {
+    "frame": 796,
+    "outline": {
+     "width": 3
+    },
+    "crease": {
+     "width": 0
+    }
+   },
+   {
+    "frame": 805,
+    "outline": {
+     "width": 0
+    },
+    "crease": {
+     "width": 0
+    }
+   }
+  ],
+  "highlight": {
+   "color": "#FFFFFF",
+   "threshold": 0.98,
+   "opacity": 0
+  },
+  "rim": {
+   "color": "#FFFFFF",
+   "width": 0.12,
+   "opacity": 0
+  },
+  "seam": {
+   "color": "#141217",
+   "width": 0,
+   "perspective": false
+  },
+  "creaseAngle": 60,
+  "shadow": {
+   "color": "#178f7e",
+   "opacity": 1,
+   "only": false
+  }
+ },
+ "车漆": {
+  "bands": [
+   "#d9601c",
+   "#ff8a3d",
+   "#ffb784"
+  ],
+  "cuts": [
+   0.1,
+   0.72
+  ],
+  "softness": [
+   0,
+   0
+  ],
+  "outline": {
+   "color": "#141217",
+   "width": 3,
+   "perspective": false
+  },
+  "crease": {
+   "color": "#141217",
+   "width": 1.5,
+   "perspective": false
+  },
+  "keys": [
+   {
+    "frame": 270,
+    "outline": {
+     "width": 0
+    },
+    "crease": {
+     "width": 0
+    }
+   },
+   {
+    "frame": 276,
+    "outline": {
+     "width": 0
+    },
+    "crease": {
+     "width": 0
+    }
+   },
+   {
+    "frame": 284,
+    "outline": {
+     "width": 3
+    },
+    "crease": {
+     "width": 1.5
+    }
+   },
+   {
+    "frame": 796,
+    "outline": {
+     "width": 3
+    },
+    "crease": {
+     "width": 1.5
+    }
+   },
+   {
+    "frame": 805,
+    "outline": {
+     "width": 0
+    },
+    "crease": {
+     "width": 0
+    }
+   }
+  ]
+ },
+ "玻璃": {
+  "bands": [
+   "#141724",
+   "#1b1f2e",
+   "#2b3149"
+  ],
+  "cuts": [
+   0.1,
+   0.72
+  ],
+  "softness": [
+   0,
+   0
+  ],
+  "outline": {
+   "color": "#141217",
+   "width": 3,
+   "perspective": false
+  },
+  "crease": {
+   "color": "#141217",
+   "width": 0,
+   "perspective": false
+  },
+  "keys": [
+   {
+    "frame": 270,
+    "outline": {
+     "width": 0
+    },
+    "crease": {
+     "width": 0
+    }
+   },
+   {
+    "frame": 276,
+    "outline": {
+     "width": 0
+    },
+    "crease": {
+     "width": 0
+    }
+   },
+   {
+    "frame": 284,
+    "outline": {
+     "width": 3
+    },
+    "crease": {
+     "width": 0
+    }
+   },
+   {
+    "frame": 796,
+    "outline": {
+     "width": 3
+    },
+    "crease": {
+     "width": 0
+    }
+   },
+   {
+    "frame": 805,
+    "outline": {
+     "width": 0
+    },
+    "crease": {
+     "width": 0
+    }
+   }
+  ]
+ },
+ "黑件_尾翼_进气口": {
+  "bands": [
+   "#141217",
+   "#1b1f2e",
+   "#1b1f2e"
+  ],
+  "cuts": [
+   0.1,
+   0.72
+  ],
+  "softness": [
+   0,
+   0
+  ],
+  "outline": {
+   "color": "#141217",
+   "width": 3,
+   "perspective": false
+  },
+  "crease": {
+   "color": "#141217",
+   "width": 0,
+   "perspective": false
+  },
+  "keys": [
+   {
+    "frame": 270,
+    "outline": {
+     "width": 0
+    },
+    "crease": {
+     "width": 0
+    }
+   },
+   {
+    "frame": 276,
+    "outline": {
+     "width": 0
+    },
+    "crease": {
+     "width": 0
+    }
+   },
+   {
+    "frame": 284,
+    "outline": {
+     "width": 3
+    },
+    "crease": {
+     "width": 0
+    }
+   },
+   {
+    "frame": 796,
+    "outline": {
+     "width": 3
+    },
+    "crease": {
+     "width": 0
+    }
+   },
+   {
+    "frame": 805,
+    "outline": {
+     "width": 0
+    },
+    "crease": {
+     "width": 0
+    }
+   }
+  ]
+ },
+ "轮胎": {
+  "bands": [
+   "#141217",
+   "#1b1f2e",
+   "#1b1f2e"
+  ],
+  "cuts": [
+   0.1,
+   0.72
+  ],
+  "softness": [
+   0,
+   0
+  ],
+  "outline": {
+   "color": "#141217",
+   "width": 3,
+   "perspective": false
+  },
+  "crease": {
+   "color": "#141217",
+   "width": 0,
+   "perspective": false
+  },
+  "keys": [
+   {
+    "frame": 270,
+    "outline": {
+     "width": 0
+    },
+    "crease": {
+     "width": 0
+    }
+   },
+   {
+    "frame": 276,
+    "outline": {
+     "width": 0
+    },
+    "crease": {
+     "width": 0
+    }
+   },
+   {
+    "frame": 284,
+    "outline": {
+     "width": 3
+    },
+    "crease": {
+     "width": 0
+    }
+   },
+   {
+    "frame": 796,
+    "outline": {
+     "width": 3
+    },
+    "crease": {
+     "width": 0
+    }
+   },
+   {
+    "frame": 805,
+    "outline": {
+     "width": 0
+    },
+    "crease": {
+     "width": 0
+    }
+   }
+  ]
+ },
+ "轮圈": {
+  "bands": [
+   "#cfcabd",
+   "#f4f1ea",
+   "#f4f1ea"
+  ],
+  "cuts": [
+   0.1,
+   0.72
+  ],
+  "softness": [
+   0,
+   0
+  ],
+  "outline": {
+   "color": "#141217",
+   "width": 3,
+   "perspective": false
+  },
+  "crease": {
+   "color": "#141217",
+   "width": 0,
+   "perspective": false
+  },
+  "keys": [
+   {
+    "frame": 270,
+    "outline": {
+     "width": 0
+    },
+    "crease": {
+     "width": 0
+    }
+   },
+   {
+    "frame": 276,
+    "outline": {
+     "width": 0
+    },
+    "crease": {
+     "width": 0
+    }
+   },
+   {
+    "frame": 284,
+    "outline": {
+     "width": 3
+    },
+    "crease": {
+     "width": 0
+    }
+   },
+   {
+    "frame": 796,
+    "outline": {
+     "width": 3
+    },
+    "crease": {
+     "width": 0
+    }
+   },
+   {
+    "frame": 805,
+    "outline": {
+     "width": 0
+    },
+    "crease": {
+     "width": 0
+    }
+   }
+  ]
+ },
+ "中心锁": {
+  "bands": [
+   "#ff8a3d",
+   "#ff8a3d",
+   "#ff8a3d"
+  ],
+  "cuts": [
+   0.1,
+   0.72
+  ],
+  "softness": [
+   0,
+   0
+  ],
+  "outline": {
+   "color": "#141217",
+   "width": 3,
+   "perspective": false
+  },
+  "crease": {
+   "color": "#141217",
+   "width": 0,
+   "perspective": false
+  },
+  "keys": [
+   {
+    "frame": 270,
+    "outline": {
+     "width": 0
+    },
+    "crease": {
+     "width": 0
+    }
+   },
+   {
+    "frame": 276,
+    "outline": {
+     "width": 0
+    },
+    "crease": {
+     "width": 0
+    }
+   },
+   {
+    "frame": 284,
+    "outline": {
+     "width": 3
+    },
+    "crease": {
+     "width": 0
+    }
+   },
+   {
+    "frame": 796,
+    "outline": {
+     "width": 3
+    },
+    "crease": {
+     "width": 0
+    }
+   },
+   {
+    "frame": 805,
+    "outline": {
+     "width": 0
+    },
+    "crease": {
+     "width": 0
+    }
+   }
+  ]
+ },
+ "大灯": {
+  "bands": [
+   "#cfcabd",
+   "#f4f1ea",
+   "#f4f1ea"
+  ],
+  "cuts": [
+   0.1,
+   0.72
+  ],
+  "softness": [
+   0,
+   0
+  ],
+  "outline": {
+   "color": "#141217",
+   "width": 3,
+   "perspective": false
+  },
+  "crease": {
+   "color": "#141217",
+   "width": 0,
+   "perspective": false
+  },
+  "keys": [
+   {
+    "frame": 270,
+    "outline": {
+     "width": 0
+    },
+    "crease": {
+     "width": 0
+    }
+   },
+   {
+    "frame": 276,
+    "outline": {
+     "width": 0
+    },
+    "crease": {
+     "width": 0
+    }
+   },
+   {
+    "frame": 284,
+    "outline": {
+     "width": 3
+    },
+    "crease": {
+     "width": 0
+    }
+   },
+   {
+    "frame": 796,
+    "outline": {
+     "width": 3
+    },
+    "crease": {
+     "width": 0
+    }
+   },
+   {
+    "frame": 805,
+    "outline": {
+     "width": 0
+    },
+    "crease": {
+     "width": 0
+    }
+   }
+  ]
+ },
+ "尾灯": {
+  "bands": [
+   "#c84444",
+   "#c84444",
+   "#c84444"
+  ],
+  "cuts": [
+   0.1,
+   0.72
+  ],
+  "softness": [
+   0,
+   0
+  ],
+  "outline": {
+   "color": "#141217",
+   "width": 3,
+   "perspective": false
+  },
+  "crease": {
+   "color": "#141217",
+   "width": 0,
+   "perspective": false
+  },
+  "keys": [
+   {
+    "frame": 270,
+    "outline": {
+     "width": 0
+    },
+    "crease": {
+     "width": 0
+    }
+   },
+   {
+    "frame": 276,
+    "outline": {
+     "width": 0
+    },
+    "crease": {
+     "width": 0
+    }
+   },
+   {
+    "frame": 284,
+    "outline": {
+     "width": 3
+    },
+    "crease": {
+     "width": 0
+    }
+   },
+   {
+    "frame": 796,
+    "outline": {
+     "width": 3
+    },
+    "crease": {
+     "width": 0
+    }
+   },
+   {
+    "frame": 805,
+    "outline": {
+     "width": 0
+    },
+    "crease": {
+     "width": 0
+    }
+   }
+  ]
+ },
+ "Ground": {
+  "shadow": {
+   "only": true,
+   "color": "#178f7e",
+   "opacity": 1
+  },
+  "outline": {
+   "width": 0
+  },
+  "crease": {
+   "width": 0
+  }
+ }
+}

@@ -7,6 +7,8 @@ use serde::Deserialize;
 use std::path::Path;
 #[cfg(feature = "preview-tour")]
 mod generate;
+mod author;
+pub(crate) mod link;
 
 pub(crate) fn load(doc: &mut Document, dirs: Option<&bae_platform::AppDirs>) -> anyhow::Result<()> {
     #[cfg(feature = "preview-tour")]

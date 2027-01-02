@@ -132,7 +132,11 @@ pub fn main(program: Program) -> ExitCode {
     bae_model::asset::keep_in(&dirs.common_state.join("footage-places"));
     let mut builder = AppBuilder::new();
     builder.insert_resource(dirs.clone());
-    startup::run(assemble(program, builder).build(), dirs)
+    let app = assemble(program, builder).build();
+    if bae_platform::is_suite() && std::env::args_os().nth(1).is_some_and(|s| s == "--assemble-911") {
+        return document::demo::link::run(&app, &dirs);
+    }
+    startup::run(app, dirs)
 }
 
 /// Packaging runs the same shader generators and FXC path as the desktop app. One
