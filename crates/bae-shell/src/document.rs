@@ -1890,6 +1890,7 @@ impl Document {
             history: &mut versions.history,
             user: Some(bae_agent::UserSide {
                 author: &self.author,
+                separate_undo: bae_platform::is_suite(),
                 label_next: &label_next,
                 selection,
                 line,

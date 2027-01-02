@@ -2686,7 +2686,11 @@ impl Shell {
         // At most one frame per AGENT_REDRAW while calls keep coming: a redraw
         // per call made every call wait for the display's refresh (vsync,
         // 16.7 ms at 60 Hz) before the next one ran.
-        self.schedule_repaint(AGENT_REDRAW);
+        if bae_platform::is_suite() && !labels.is_empty() {
+            self.request_redraw();
+        } else {
+            self.schedule_repaint(AGENT_REDRAW);
+        }
     }
 
     /// Show the agents' pointers that are due ([`crate::collab::AgentPointers`]),

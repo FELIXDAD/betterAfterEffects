@@ -228,6 +228,7 @@ impl Host for AppHost {
         let mut view = ws.view();
         view.user = Some(UserSide {
             author: &self.user,
+            separate_undo: false,
             label_next: &label_next,
             selection: &selection,
             line: bae_sync::Line::Main,

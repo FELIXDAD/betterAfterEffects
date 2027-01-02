@@ -233,9 +233,12 @@ impl AgentSession {
             })
             .collect();
 
-        // As the user: their author, the edit target the app has, their undo stack.
+        // Keep agent writes on the visible edit target. In a live preview only
+        // the transaction's author differs, so local undo does not pop it.
         let user = ws.user.as_ref().filter(|_| self.as_user);
-        let author = user.map_or_else(|| self.identity.author().clone(), |u| u.author.clone());
+        let author = user
+            .filter(|u| !u.separate_undo)
+            .map_or_else(|| self.identity.author().clone(), |u| u.author.clone());
         let label = match user {
             Some(u) => {
                 let label = self.user_label(&label);
@@ -369,10 +372,15 @@ impl AgentSession {
             let me = self.identity.author();
             return Ok(if undo { stage.undo(me) } else { stage.redo(me) });
         };
-        let next = if undo {
-            stage.undo_label(user.author)
+        let owner = if user.separate_undo {
+            self.identity.author()
         } else {
-            stage.redo_label(user.author)
+            user.author
+        };
+        let next = if undo {
+            stage.undo_label(owner)
+        } else {
+            stage.redo_label(owner)
         };
         let Some(next) = next.map(str::to_owned) else {
             return Ok(None);
@@ -386,9 +394,9 @@ impl AgentSession {
         }
         (user.label_next)(&next);
         Ok(if undo {
-            stage.undo(user.author)
+            stage.undo(owner)
         } else {
-            stage.redo(user.author)
+            stage.redo(owner)
         })
     }
 }

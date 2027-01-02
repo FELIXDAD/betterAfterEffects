@@ -220,8 +220,8 @@ pub fn await_saves(ws: &mut bae_agent::WorkspaceMut<'_>, app: &bae_app::App) {
     }
 }
 
-/// Agents in the app act as the user: anything in the project, on the user's
-/// undo stack; the user saves.
+/// The user saves. Agents edit the visible target, with their own undo
+/// history in the suite preview (see Document::with_agent_workspace).
 pub(crate) fn app_options() -> McpOptions {
     McpOptions {
         permission: Permission::AnyLayer,

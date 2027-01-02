@@ -91,6 +91,8 @@ pub struct WorkspaceMut<'a> {
 pub struct UserSide<'a> {
     /// Their author: undo steps written with it are on their undo stack.
     pub author: &'a AuthorId,
+    /// Use the same edit target while keeping an undo history per connected agent.
+    pub separate_undo: bool,
     /// Called with an undo label just before the step is written (the app's
     /// History panel labels its next entry with it).
     pub label_next: &'a dyn Fn(&str),
