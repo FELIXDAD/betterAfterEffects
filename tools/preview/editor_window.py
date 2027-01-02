@@ -70,10 +70,13 @@ def color():
             assert len(reset) < len(moved)
         send("Cmd+Z", 0.45)
         assert grade_nodes() == moved, title
-    send("Cmd+F", 0.42)
-    assert not inspect()["labels"]
-    send("Escape", 0.42)
-    assert not inspect()["labels"]
+    # The Linux menu stays visible. Check the grading controls, not the
+    # number of labels the window manager happened to leave on screen.
+    for key in ("Cmd+F", "Escape"):
+        send(key, 0.42)
+        state = inspect()
+        assert state["workspace"] == "leonardo_color", state["workspace"]
+        assert not any(t in ("Grab still", "抓取静帧", "Lift", "暗部") for t, _, _ in state["labels"])
     send("Cmd+F", 0.42)
     assert label(inspect(), "抓取静帧", "Grab still")
     print("Program viewer, wheel calibration and reset history passed", flush=True)

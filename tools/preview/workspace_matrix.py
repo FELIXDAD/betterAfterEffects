@@ -96,14 +96,23 @@ def run(binary, output, size, lang, scale):
             process = subprocess.Popen([binary], env=env, stdout=stream, stderr=subprocess.STDOUT)
         try:
             w = Window(tour, process)
-            time.sleep(3)
+            time.sleep(4)
+            # An offscreen readback can block a software GPU for seconds.
+            # The input file is a single slot. Wait for the application's
+            # receipt before overwriting a switch with an inspection.
+            w.inspect()
             for i, face in enumerate(FACES, 1):
-                w.send(str(i), 1.1)
-                for _ in range(8):
+                for _ in range(3):
+                    request = w.send(str(i), .1)
+                    deadline = time.monotonic() + 25
+                    while f"input {request} viewport" not in log.read_text(errors="replace"):
+                        if time.monotonic() > deadline:
+                            raise TimeoutError((name, face, request))
+                        time.sleep(.08)
+                    time.sleep(.85)
                     state = w.inspect()
                     if state["workspace"].startswith(face):
                         break
-                    time.sleep(.25)
                 assert state["workspace"].startswith(face), (name, face, state["workspace"])
                 time.sleep(.5)
                 state = w.inspect()
@@ -125,7 +134,7 @@ def run(binary, output, size, lang, scale):
                 results.append(row)
                 print(name, face, len(row["clips"]), len(row["blank_atlas_regions"]), row["failures"][:3], flush=True)
         except Exception:
-            print(log.read_text(errors="replace")[-800:], flush=True)
+            print(log.read_text(errors="replace")[-1700:], flush=True)
             raise
         finally:
             process.terminate()
@@ -150,5 +159,9 @@ if __name__ == "__main__":
     scales = [args.scale] if args.scale else [1.5, 1., 2.]
     ok = True
     for case in itertools.product(["1440x900", "2560x1440"], ["en","zh"], scales):
-        ok &= run(args.binary.resolve(), args.output, *case)
+        try:
+            ok &= run(args.binary.resolve(), args.output, *case)
+        except (RuntimeError, TimeoutError, AssertionError) as error:
+            print("audit error", case, error, flush=True)
+            ok = False
     sys.exit(0 if ok else 1)
