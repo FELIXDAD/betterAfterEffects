@@ -70,6 +70,7 @@ impl AsLayers for ItemDrag {
             return;
         };
         let items = self.layer_items(cx.stage, &active);
+        let group = (items.len() > 1).then(bae_model::UndoGroup::new);
         for (k, item) in items.iter().enumerate() {
             let placement = match &placement {
                 DropPlacement::Viewer(p) => DropPlacement::Viewer(*p),
@@ -78,7 +79,7 @@ impl AsLayers for ItemDrag {
                     start: *start,
                 },
             };
-            add_item_layer(cx, session, item, placement);
+            add_item_layer(cx, session, item, placement, group);
         }
     }
 }
@@ -89,6 +90,7 @@ fn add_item_layer(
     session: &SharedSession,
     item: &PrimPath,
     placement: DropPlacement,
+    group: Option<bae_model::UndoGroup>,
 ) {
     let stage = cx.stage;
     let kind = if query::comp_info(stage, item).is_some() {
@@ -110,6 +112,9 @@ fn add_item_layer(
         }
     };
     let mut extra = json!({"source": item, "name": query::display_name_of(stage, item)});
+    if let Some(group) = group {
+        extra[bae_model::UNDO_GROUP] = json!(group);
+    }
     match placement {
         DropPlacement::Viewer(Some(p)) => extra["position"] = json!([p.x, p.y]),
         DropPlacement::Viewer(None) => {}
@@ -127,6 +132,9 @@ fn add_item_layer(
 pub(crate) fn item_size(stage: &Stage, item: &PrimPath) -> Option<(f64, f64)> {
     if let Some(info) = query::comp_info(stage, item) {
         return Some((f64::from(info.width), f64::from(info.height)));
+    }
+    if let Some([w, h]) = bae_model::document::still(stage, item) {
+        return Some((w, h));
     }
     let v = stage.prim(item)?;
     let num = |a: &str| v.value(a).and_then(Value::as_f64);
@@ -223,6 +231,8 @@ pub(crate) fn item_kind(stage: &Stage, path: &PrimPath) -> Option<ItemKind> {
         Some(ItemKind::Folder)
     } else if *t == PrimType::COMP {
         Some(ItemKind::Comp)
+    } else if bae_model::document::is_still(&v) {
+        Some(ItemKind::Footage)
     } else if *t == PrimType::ASSET {
         let kind = query::static_value(&v, "kind");
         Some(if matches!(&kind, Some(Value::Enum(k)) if k == "solid") {

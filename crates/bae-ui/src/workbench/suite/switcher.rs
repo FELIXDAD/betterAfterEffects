@@ -274,7 +274,32 @@ impl Workbench {
             hit.clone().on_hover_text(tr(tip));
         }
         let nav = self.suite.as_mut().unwrap();
-        if hit.clicked() {
+        let dragging = egui::DragAndDrop::has_payload_of_type::<crate::drag::ItemDrag>(ui.ctx())
+            && ui.input(|i| i.pointer.primary_down());
+        let pointer = ui.ctx().pointer_interact_pos().filter(|_| dragging);
+        let mut hover = |slot: usize, rect: Rect| {
+            if !pointer.is_some_and(|p| rect.contains(p)) {
+                if nav.hover.is_some_and(|(i, _)| i == slot) {
+                    nav.hover = None;
+                }
+                return false;
+            }
+            crate::drag::accept(ui.ctx());
+            let start = nav
+                .hover
+                .filter(|(i, _)| *i == slot)
+                .map_or(now, |(_, t)| t);
+            nav.hover = Some((slot, start));
+            let left = 0.4 - (now - start);
+            if left > 0. {
+                ui.ctx()
+                    .request_repaint_after(std::time::Duration::from_secs_f64(left));
+                return false;
+            }
+            nav.hover = None;
+            true
+        };
+        if hit.clicked() || (!open && hover(FACES.len(), button)) {
             nav.chooser = (!open).then_some(Chooser {
                 since: now,
                 cursor: index,
@@ -354,13 +379,13 @@ impl Workbench {
                         menu.cursor = i;
                         menu.keyboard = false;
                     }
-                    if res.clicked() {
+                    if res.clicked() || hover(i, target) {
                         selected = Some(i);
                     }
                     let cursor = if menu.keyboard {
                         menu.cursor == i
                     } else {
-                        res.hovered()
+                        res.hovered() || pointer.is_some_and(|p| target.contains(p))
                     };
                     if i == index || cursor {
                         paint.rect_filled(
@@ -396,6 +421,7 @@ impl Workbench {
             });
         if let Some(i) = selected {
             nav.chooser = None;
+            nav.hover = None;
             self.choose(i);
         }
     }

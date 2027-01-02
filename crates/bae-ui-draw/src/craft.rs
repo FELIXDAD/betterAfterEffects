@@ -72,7 +72,10 @@ impl Craft for DrawCraft {
         let view = stage.prim(what);
         let is_layer = view.is_some_and(|v| v.is_a(&PrimType::ART_LAYER));
         let is_art = stage.prim(what).and_then(|v| v.prim_type());
-        if is_layer {
+        if view.is_some_and(|v| v.is_a(&PrimType::ARTBOARD)) {
+            state.choose_board(what.clone());
+            state.ask(crate::canvas::ids::FIT_ARTBOARD);
+        } else if is_layer {
             state.choose_layer(what.clone());
         } else if is_art.is_some_and(query::is_artwork) {
             state.select(vec![what.clone()]);

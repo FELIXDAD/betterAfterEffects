@@ -26,7 +26,10 @@ impl ItemKind for Elsewhere {
 
     fn facts(&self, stage: &Stage, item: &PrimPath) -> Facts {
         let Some(comp) = bae_motion::query::comp_info(stage, item) else {
-            return Facts::default();
+            return Facts {
+                size: bae_model::document::still(stage, item),
+                ..Facts::default()
+            };
         };
         Facts {
             size: Some([f64::from(comp.width), f64::from(comp.height)]),

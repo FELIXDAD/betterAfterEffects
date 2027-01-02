@@ -145,6 +145,8 @@ impl Panel for Pool {
                     (PrimType::SEQUENCE, "edit", "Sequence"),
                     (PrimType::COMP, "clips", "Composition"),
                     (PrimType::ASSET, "media", "Footage"),
+                    (PrimType::DRAWING, "media", "BAI Document"),
+                    (PrimType::PHOTO, "media", "BPS Document"),
                 ] {
                     for path in stage.prims_of(&kind).iter() {
                         let parent = path
@@ -169,7 +171,9 @@ impl Panel for Pool {
                             s.items = vec![path.clone()];
                         }
                         if hit.double_clicked() {
-                            if kind == PrimType::SEQUENCE {
+                            if let Some(face) = bae_ui::suite::document_face(stage, path) {
+                                cx.invoke_with("suite.enter", serde_json::json!({"face":face,"path":path,"rect":bae_ui::suite::bounds(card)}));
+                            } else if kind == PrimType::SEQUENCE {
                                 s.show(path);
                                 cx.open_panel("edit_timeline");
                             } else if let Some(deck) = &s.source

@@ -33,7 +33,13 @@ pub(super) fn drive(ctx: &Context, input: &mut RawInput) {
     let mut it = line.split_whitespace().skip(1);
     let Some(word) = it.next() else { return };
     eprintln!("input {line} viewport {:?}", ctx.content_rect());
-    if matches!(word, "click" | "move" | "down" | "up") {
+    if word == "inspect" {
+        ctx.data_mut(|d| d.insert_temp(egui::Id::new("tour.inspect"), line.clone()));
+        return;
+    }
+    let alt = word.starts_with("alt-");
+    let word = word.strip_prefix("alt-").unwrap_or(word);
+    if matches!(word, "click" | "move" | "down" | "up" | "drop") {
         let mut next = || {
             it.next()
                 .and_then(|s| s.parse::<f32>().ok())
@@ -41,7 +47,18 @@ pub(super) fn drive(ctx: &Context, input: &mut RawInput) {
         };
         let pos = egui::pos2(next(), next());
         input.events.push(Event::PointerMoved(pos));
-        if word != "move" {
+        let modifiers = egui::Modifiers {
+            alt,
+            ..Default::default()
+        };
+        input.events.push(Event::ModifiersChanged(modifiers));
+        if word == "drop" {
+            for path in it {
+                input
+                    .dropped_files
+                    .push(std::sync::Arc::new(File(path.into())));
+            }
+        } else if word != "move" {
             for pressed in [true, false] {
                 if (word == "up" && pressed) || (word == "down" && !pressed) {
                     continue;
@@ -50,7 +67,7 @@ pub(super) fn drive(ctx: &Context, input: &mut RawInput) {
                     pos,
                     button: egui::PointerButton::Primary,
                     pressed,
-                    modifiers: Default::default(),
+                    modifiers,
                 });
             }
         }
@@ -82,5 +99,69 @@ pub(super) fn drive(ctx: &Context, input: &mut RawInput) {
             repeat: false,
             modifiers,
         });
+    }
+}
+
+#[derive(Debug)]
+struct File(std::path::PathBuf);
+
+impl egui::DroppedFile for File {
+    fn path(&self) -> &std::path::Path {
+        &self.0
+    }
+    fn bytes(&self) -> Result<Vec<u8>, String> {
+        std::fs::read(&self.0).map_err(|e| e.to_string())
+    }
+}
+
+/// Read back the live window's labels and references for gesture tests.
+pub(super) fn inspect(
+    ctx: &Context,
+    output: &egui::FullOutput,
+    stage: &bae_model::Stage,
+    workspace: &str,
+) {
+    use bae_model::PrimType;
+    use serde_json::json;
+    let Some(input) = ctx.data_mut(|d| d.remove_temp::<String>(egui::Id::new("tour.inspect")))
+    else {
+        return;
+    };
+    let mut labels = Vec::new();
+    for shape in &output.shapes {
+        if let egui::Shape::Text(t) = &shape.shape {
+            let at = t.pos + t.galley.size() * 0.5;
+            if shape.clip_rect.contains(at) {
+                labels.push(json!([t.galley.text(), at.x, at.y]));
+            }
+        }
+    }
+    let mut items = Vec::new();
+    for kind in [
+        PrimType::COMP,
+        PrimType::ASSET,
+        PrimType::DRAWING,
+        PrimType::PHOTO,
+        PrimType::LAYER,
+        PrimType::CLIP,
+        PrimType::SEQUENCE,
+    ] {
+        for path in stage.prims_of(&kind).iter() {
+            if let Some(v) = stage.prim(path) {
+                items.push(json!([
+                    kind.as_str(),
+                    path,
+                    v.value("name").and_then(|v| v.as_str()),
+                    v.value("source").and_then(|v| v.as_prim_ref())
+                ]));
+            }
+        }
+    }
+    let drag = egui::DragAndDrop::payload::<bae_ui::drag::ItemDrag>(ctx);
+    let status = json!({"request":input,"workspace":workspace,"items":items,"labels":labels,"drag":drag.as_deref().map(|d|&d.0),
+    "width":ctx.content_rect().width(),"height":ctx.content_rect().height(),"revision":stage.revision()});
+    if let Some(file) = std::env::var_os("BETTER_TOUR") {
+        let path = std::path::PathBuf::from(file).with_extension("status.json");
+        let _ = std::fs::write(path, status.to_string());
     }
 }

@@ -253,7 +253,14 @@ fn workspace(suite: bool) -> WorkspacePreset {
         Node::row(vec![
             (tools, Node::tabs(&[tools::TOOLS])),
             (1356.0, Node::tabs(&["canvas"])),
-            (dock, Node::tabs(&[PROPERTIES, LAYERS])),
+            (
+                dock,
+                if suite {
+                    Node::tabs(&[PROPERTIES, LAYERS, artboards::ARTBOARDS, "project"])
+                } else {
+                    Node::tabs(&[PROPERTIES, LAYERS])
+                },
+            ),
         ]),
     )
     .order(0)

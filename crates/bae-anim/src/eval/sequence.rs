@@ -36,8 +36,9 @@ const KEPT: usize = 512;
 /// A sequence, or a footage item by itself: that is one of a single clip
 /// ([`Timeline::read`]).
 pub(super) fn is_laid_out(stage: &Stage, path: &PrimPath) -> bool {
-    let is = |v: bae_model::PrimView<'_>| v.is_a(&PrimType::SEQUENCE) || v.is_a(&PrimType::ASSET);
-    stage.prim(path).is_some_and(is)
+    stage.prim(path).is_some_and(|v| {
+        v.is_a(&PrimType::SEQUENCE) || v.is_a(&PrimType::ASSET) || bae_model::document::is_still(&v)
+    })
 }
 
 impl Evaluator {

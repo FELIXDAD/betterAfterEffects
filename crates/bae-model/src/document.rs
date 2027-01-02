@@ -27,11 +27,32 @@ fn point(view: &PrimView<'_>, attr: &str) -> Option<[f64; 2]> {
     }
 }
 
+/// The drawing, a board or just the named subtree of artwork.
+pub fn is_art(view: &PrimView<'_>) -> bool {
+    [
+        PrimType::DRAWING,
+        PrimType::ARTBOARD,
+        PrimType::ART_LAYER,
+        PrimType::ART_GROUP,
+        PrimType::ART_PATH,
+        PrimType::ART_TEXT,
+        PrimType::ART_IMAGE,
+        PrimType::ART_INSTANCE,
+        PrimType::ART_MESH,
+    ]
+    .iter()
+    .any(|t| view.is_a(t))
+}
+
+/// Whether a project item can be shown as its own still image.
+pub fn is_still(view: &PrimView<'_>) -> bool {
+    view.is_a(&PrimType::PHOTO) || view.is_a(&PrimType::PHOTO_LAYER) || is_art(view)
+}
+
 /// `None`: `source` is something else. `board`: [`BOARD`] of who shows it.
 pub fn shown(stage: &Stage, source: &PrimPath, board: Option<&PrimPath>) -> Option<Shown> {
     let view = stage.prim(source)?;
-    let kinds = [PrimType::DRAWING, PrimType::ARTBOARD, PrimType::ART_LAYER];
-    if !kinds.iter().any(|t| view.is_a(t)) {
+    if !is_art(&view) {
         return None;
     }
     let is = |path: &PrimPath, kind: &PrimType| stage.prim(path).is_some_and(|v| v.is_a(kind));

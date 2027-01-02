@@ -276,7 +276,9 @@ pub(crate) fn item(
         path: path.clone(),
         name: text(&view, "name").unwrap_or_else(|| path.name().to_owned()),
         frame_rate,
-        size: [size("width", 1920), size("height", 1080)],
+        size: bae_model::document::still(stage, path)
+            .map(|size| size.map(|n| n.round().clamp(1.0, 30_000.0) as u32))
+            .unwrap_or_else(|| [size("width", 1920), size("height", 1080)]),
         pixel_aspect: if aspect > 0.0 { aspect } else { 1.0 },
         start_timecode: frame_rate.frame_to_time(first.unwrap_or(0.0) as i64),
         mark_in: None,
@@ -427,10 +429,14 @@ pub fn source(stage: &Stage, path: &PrimPath) -> Option<Source> {
     }
     // What lasts as long as it is asked to, without a sound.
     // (By their types: `bae-draw` is above what evaluates a sequence.)
-    let drawn = [PrimType::DRAWING, PrimType::ARTBOARD, PrimType::ART_LAYER];
-    let still = match is(&PrimType::PANEL) {
-        true => Some(SourceKind::Panel),
-        false => drawn.iter().any(is).then_some(SourceKind::Drawing),
+    let still = if is(&PrimType::PANEL) {
+        Some(SourceKind::Panel)
+    } else if bae_model::document::is_art(&view) {
+        Some(SourceKind::Drawing)
+    } else if is(&PrimType::PHOTO) || is(&PrimType::PHOTO_LAYER) {
+        Some(SourceKind::Footage)
+    } else {
+        None
     };
     if let Some(kind) = still {
         return Some(Source {

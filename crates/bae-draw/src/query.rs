@@ -153,7 +153,7 @@ pub struct Shown {
 /// `source` does not say it itself; else, and where that is gone, the first one.
 pub fn shown(stage: &Stage, source: &PrimPath, artboard: Option<&PrimPath>) -> Option<Shown> {
     let shown = bae_model::document::shown(stage, source, artboard)?;
-    let layer = is(stage, source, &PrimType::ART_LAYER).then(|| source.clone());
+    let layer = (source != &shown.drawing && source != &shown.board).then(|| source.clone());
     Some(Shown {
         artboard: artboard_info(stage, &shown.board)?,
         drawing: shown.drawing,

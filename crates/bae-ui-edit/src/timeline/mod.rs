@@ -778,9 +778,8 @@ impl TimelinePanel {
             && let Some(item) = &clip.source
         {
             if bae_ui::suite::enabled(ui.ctx())
-                && stage
-                    .prim(item)
-                    .is_some_and(|p| p.is_a(&bae_model::PrimType::COMP))
+                && let Some(face) = bae_ui::suite::document_face(stage, item)
+                    .or_else(|| stage.prim(item)?.is_a(&PrimType::COMP).then_some("motion"))
             {
                 let (from, to) = clip
                     .place
@@ -793,7 +792,7 @@ impl TimelinePanel {
                 crate::actions::later(
                     ui.ctx(),
                     "suite.enter",
-                    serde_json::json!({"face":"motion","path":item,"clip":clip.path,"rect":bae_ui::suite::bounds(rect),"time":clip.place.clip_time(session.playhead()).clamp(from,to)}),
+                    serde_json::json!({"face":face,"path":item,"clip":clip.path,"rect":bae_ui::suite::bounds(rect),"time":clip.place.clip_time(session.playhead()).clamp(from,to)}),
                 );
                 return;
             }

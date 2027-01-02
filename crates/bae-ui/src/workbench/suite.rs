@@ -50,6 +50,15 @@ pub fn face_for(path: &Path) -> &'static str {
 
 pub fn install(app: &mut bae_app::AppBuilder, suite: Suite) {
     app.insert_resource(suite);
+    crate::i18n::register(&[
+        (
+            "Drop on a composition, video track or source monitor",
+            "请放到合成、视频轨道或源监视器",
+        ),
+        ("This track cannot accept video", "该轨道不能放视频"),
+        ("Open a composition first", "请先打开合成"),
+        ("Replace layer source", "替换图层来源"),
+    ]);
     leonardo::translations();
     crate::i18n::register(&[
         ("Switch application ⌘⌥1–6", "切换到其他软件 ⌘⌥1–6"),
@@ -228,6 +237,7 @@ pub fn install(app: &mut bae_app::AppBuilder, suite: Suite) {
 pub(super) struct Navigator {
     animation: animation::Transition,
     chooser: Option<switcher::Chooser>,
+    hover: Option<(usize, f64)>,
     trail: Vec<Parent>,
     last: [Option<String>; 6],
     origin: Option<(Rect, bool)>,
@@ -264,6 +274,16 @@ pub fn workspace(ctx: &Context) -> Option<String> {
 pub fn enabled(ctx: &Context) -> bool {
     workspace(ctx).is_some()
 }
+/// The editing workspace for a live still, including a subtree of its artwork.
+pub fn document_face(stage: &Stage, item: &PrimPath) -> Option<&'static str> {
+    let v = stage.prim(item)?;
+    if bae_model::document::is_art(&v) {
+        Some("draw")
+    } else {
+        bae_model::document::is_still(&v).then_some("photo")
+    }
+}
+
 pub fn bounds(r: Rect) -> [f32; 4] {
     [r.left(), r.top(), r.right(), r.bottom()]
 }

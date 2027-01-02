@@ -77,6 +77,30 @@ impl Panel for MonitorPanel {
     fn ui(&mut self, ui: &mut Ui, cx: &mut PanelContext<'_>) {
         let shared = self.session.clone();
         let mut session = shared.lock();
+        let area = ui.available_rect_before_wrap();
+        if session.deck == Deck::Source
+            && ui.rect_contains_pointer(area)
+            && let Some(items) = egui::DragAndDrop::payload::<ItemDrag>(ui.ctx())
+            && let Some(item) = items
+                .0
+                .iter()
+                .find(|p| bae_edit::query::source(cx.stage, p).is_some())
+        {
+            drag::accept(ui.ctx());
+            ui.ctx()
+                .layer_painter(egui::LayerId::new(egui::Order::Tooltip, ui.id()))
+                .rect_stroke(
+                    area.shrink(1.),
+                    0.,
+                    Stroke::new(2., colors::ACCENT),
+                    StrokeKind::Inside,
+                );
+            if ui.input(|i| i.pointer.primary_released()) {
+                session.show(item);
+                egui::DragAndDrop::clear_payload(ui.ctx());
+                ui.ctx().request_repaint();
+            }
+        }
         session.tick(cx.stage, cx.resources, ui.ctx());
         if bae_ui::suite::leonardo::active(ui.ctx()) {
             self.page(ui, cx, &mut session);

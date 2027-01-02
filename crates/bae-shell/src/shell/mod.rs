@@ -4138,6 +4138,15 @@ impl Shell {
                 project_read::progress(ui.ctx(), path);
             }
         });
+        #[cfg(feature = "preview-tour")]
+        if tour::active() {
+            tour::inspect(
+                &view.egui_ctx,
+                &output,
+                document.stage(),
+                workspace.active_workspace(),
+            );
+        }
         self.ui_passes += 1;
         // The floating windows' passes (run inside the main one).
         let (float_passes, float_textures) = {

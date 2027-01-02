@@ -192,9 +192,12 @@ impl LayerTree {
             });
             self.rows = rows;
         });
+        if target.is_some() && bae_ui::suite::enabled(ui.ctx()) {
+            bae_ui::drag::accept(ui.ctx());
+        }
         if !self.dragged.is_empty() && !down {
             let dragged = std::mem::take(&mut self.dragged);
-            if let Some(target) = target {
+            if released && let Some(target) = target {
                 side.drop_with(cx, dragged, target, ui.input(|i| i.modifiers));
             }
         }
@@ -366,6 +369,20 @@ impl LayerTree {
         );
         if response.drag_started() {
             self.dragged = side.drags(row);
+            if bae_ui::suite::enabled(ui.ctx()) {
+                // A background layer can be referenced even when it cannot be reordered.
+                let items = if self.dragged.is_empty() {
+                    vec![row.path.clone()]
+                } else {
+                    self.dragged.clone()
+                };
+                let count = items.len();
+                bae_ui::drag::source(
+                    &response,
+                    || bae_ui::drag::Ghost::of(&response, count),
+                    || bae_ui::drag::ItemDrag(items),
+                );
+            }
         }
         if bae_ui::clicks::double_clicked(&response) && side.has_name(row) {
             let name = if row.named {

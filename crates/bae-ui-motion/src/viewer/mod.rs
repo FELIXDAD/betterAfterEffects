@@ -2957,6 +2957,17 @@ impl Panel for CompositionViewer {
             let items = item.layer_items(cx.stage, &info.path);
             if !items.is_empty() {
                 crate::drag_feedback::accept(ui.ctx());
+                let replace = ui
+                    .input(|i| i.modifiers.alt)
+                    .then(|| select_tool::hit_layer(cx.stage, &comp, &view, p))
+                    .flatten()
+                    .filter(|layer| {
+                        !bae_motion::replace_source::replaceable(
+                            cx.stage,
+                            std::slice::from_ref(layer),
+                        )
+                        .is_empty()
+                    });
                 let mut at = view.to_comp(p);
                 // AE: with Shift the box snaps to the comp's center or edges.
                 if ui.input(|i| i.modifiers.shift)
@@ -2980,8 +2991,26 @@ impl Panel for CompositionViewer {
                     }
                 }
                 let clip = ui.painter_at(area);
+                if let Some(path) = &replace
+                    && let Some(l) = comp.layer(path)
+                    && let Some(q) =
+                        render::bounds_quad(l, &view, &render::Affine::new(DMat4::IDENTITY))
+                {
+                    clip.add(egui::Shape::closed_line(
+                        q.to_vec(),
+                        Stroke::new(2., color::ACCENT),
+                    ));
+                    clip.text(
+                        p + vec2(12., 18.),
+                        egui::Align2::LEFT_TOP,
+                        bae_ui::tr("Replace layer source"),
+                        bae_ui::theme::small(),
+                        color::TEXT_STRONG,
+                    );
+                }
                 for size in items
                     .iter()
+                    .filter(|_| replace.is_none())
                     .filter_map(|i| crate::project::item_size(cx.stage, i))
                 {
                     let half = DVec2::new(size.0, size.1) / 2.0;
@@ -2995,7 +3024,11 @@ impl Panel for CompositionViewer {
                     );
                 }
                 if resp.dnd_release_payload::<ItemDrag>().is_some() {
-                    item.add_as_layer(cx, &session, DropPlacement::Viewer(Some(at)));
+                    if let Some(layer) = replace {
+                        crate::actions::replace_layer_sources(cx, &[layer], &items);
+                    } else {
+                        item.add_as_layer(cx, &session, DropPlacement::Viewer(Some(at)));
+                    }
                 }
             }
         }

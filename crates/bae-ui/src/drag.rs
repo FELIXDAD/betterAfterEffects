@@ -162,6 +162,21 @@ impl egui::Plugin for Feedback {
         };
         let painter = ctx.layer_painter(LayerId::new(Order::Tooltip, ghost_id()));
         paint_outline(&painter, &ghost, pos);
+        if !accepted
+            && egui::DragAndDrop::has_payload_of_type::<ItemDrag>(&ctx)
+            && crate::suite::enabled(&ctx)
+        {
+            let text = crate::tr("Drop on a composition, video track or source monitor");
+            let label = painter.layout_no_wrap(text.into(), crate::theme::small(), Color32::WHITE);
+            let area = ctx.content_rect().shrink(4.);
+            let mut r = Rect::from_min_size(pos + vec2(15., 22.), label.size() + vec2(14., 8.));
+            r = r.translate(vec2(
+                (area.right() - r.right()).min(0.),
+                (area.bottom() - r.bottom()).min(0.),
+            ));
+            painter.rect_filled(r, 3., Color32::from_gray(38));
+            painter.galley(r.min + vec2(7., 4.), label, Color32::WHITE);
+        }
         // macOS has a copy pointer; elsewhere the system arrow gets AE's
         // dotted box and plus.
         if accepted && !cfg!(target_os = "macos") {

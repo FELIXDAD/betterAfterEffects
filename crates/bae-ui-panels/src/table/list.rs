@@ -169,12 +169,25 @@ impl Draw<'_, '_> {
         rect: Rect,
     ) -> Option<Listed> {
         let id = id.with(&row.id);
+        let board = self.cx.panel.kind() == "ai.artboards" && bae_ui::suite::enabled(ui.ctx());
         let sense = if row.off {
             Sense::hover()
+        } else if board {
+            Sense::click_and_drag()
         } else {
             Sense::click()
         };
         let r = ui.interact(rect, id, sense);
+        if board
+            && r.drag_started()
+            && let Ok(path) = bae_model::PrimPath::new(&row.id)
+        {
+            bae_ui::drag::source(
+                &r,
+                || bae_ui::drag::Ghost::of(&r, 1),
+                || bae_ui::drag::ItemDrag(vec![path]),
+            );
+        }
         let p = ui.painter_at(rect);
         if row.selected {
             p.rect_filled(rect, 0.0, color::ACCENT_DIM);
