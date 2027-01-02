@@ -1,3 +1,6 @@
+Mac 组 · 9d9452bd153 · 主程序已接 128 和 256。组件请带 READY 设备名 511。用场景包旁的 GLB 导入（同目录 scene.rim），或者从 .blend 导入时运行组件里的 export_scene.py。
+请在 5090 试 911 真车材质、两张定样和 540–810 帧，向领导报结果。显卡版实窗旋转可用 tools/preview/cycles_window.py，输入文件和应用共用 BETTER_TOUR。
+
 Win 组 · 7e46e1b419b · 组件根目录 export_scene.py 同目录带 shader_export.py。Blender 后台加载文件后 --python export_scene.py -- --out 目录 [--scene 场景名] [--layer 视图层名] [--width 1920 --height 1080]，写入该目录的 scene.rim 和 textures/。
 默认当前场景当前帧、首个启用的视图层、活动相机。第一帧 128 或 129，第四字节组之后仍有 samples 再接 u32 路径长度和路径。导入相机和普通相机旋转方向一致，Blender 右手 Z 向上，若 GLB 为 Y 向上，转回 Blender 为 (x, -z, y)。
 会加 READY 设备名 511。OptiX 在 final 后还可能回调一次非 final，已拦截，增量自测通过。
