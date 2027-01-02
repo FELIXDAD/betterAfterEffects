@@ -226,7 +226,6 @@ struct View {
     saved: Option<(PrimPath, View3d, Tool)>,
     drag: Option<Drag>,
     mesh: bool,
-    last: Option<View3d>,
 }
 
 /// Before the AE keymap sees letters used for modal transforms.
@@ -259,7 +258,6 @@ pub fn viewport(ctx: &Context, cx: &mut PanelContext<'_>, workspace: &str, modal
             && (!active || comp.as_ref() != Some(old))
         {
             let current = s.views3d.entry(old.clone()).or_default();
-            view.last = Some(current.current);
             current.switch(*was);
             tools.lock().set(*tool);
             view.saved = None;
@@ -270,7 +268,7 @@ pub fn viewport(ctx: &Context, cx: &mut PanelContext<'_>, workspace: &str, modal
         {
             let current = s.views3d.entry(p.clone()).or_default();
             view.saved = Some((p.clone(), current.current, tools.current()));
-            current.switch(view.last.unwrap_or(View3d::Custom(1)));
+            current.switch(View3d::Active);
             tools.lock().set(Tool::Selection);
         }
         (comp, s.selected_layers.first().cloned(), s.active_time())
