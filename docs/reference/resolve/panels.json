@@ -1,0 +1,1217 @@
+{
+  "source": {
+    "application": "DaVinci Resolve Studio",
+    "version": "21.2.2.9",
+    "locale": "zh",
+    "englishUi": null,
+    "platform": "macOS 26.5.2",
+    "date": "2027-01-01",
+    "keyboardPresetName": "DaVinci Resolve",
+    "method": "在本地项目库根目录的空时间线上放了一条纯色发生器，用脚本读版本和页面，用辅助功能树读控件，用窗口截图取样颜色。没有改偏好、缓存、数据库或界面语言，没有导出，没有打开其他项目。"
+  },
+  "display": {
+    "logicalWidth": 1728,
+    "logicalHeight": 1117,
+    "pixelWidth": 3456,
+    "pixelHeight": 2234,
+    "scale": 2,
+    "note": "坐标是窗口左上角为原点的点。物理像素是点乘 2。截图宽 3456、高 2006，对应窗口 1728×1003。"
+  },
+  "windowSizes": {
+    "measured": {
+      "x": 0,
+      "y": 33,
+      "w": 1728,
+      "h": 1003,
+      "unit": "points"
+    },
+    "requested": [
+      {
+        "asked": "1920x1080",
+        "axSetSizeResult": 0,
+        "actualW": 1728,
+        "actualH": 1003,
+        "layout": "没确认"
+      },
+      {
+        "asked": "2560x1440",
+        "axSetSizeResult": 0,
+        "actualW": 1728,
+        "actualH": 1003,
+        "layout": "没确认"
+      }
+    ],
+    "note": "设置尺寸的调用返回成功，窗口宽高没有变。屏幕逻辑宽度是 1728，这两个尺寸的面板布局没确认。"
+  },
+  "pagesMeasured": [
+    "color"
+  ],
+  "pagesNotMeasured": [
+    "media",
+    "photo",
+    "cut",
+    "edit",
+    "fusion",
+    "fairlight",
+    "deliver"
+  ],
+  "color": {
+    "pageCheckbox": "调色",
+    "regions": [
+      {
+        "role": "AXGroup",
+        "x": 0,
+        "y": 0,
+        "w": 1728,
+        "h": 971,
+        "childCount": 47,
+        "name": null
+      },
+      {
+        "role": "AXGroup",
+        "x": 15,
+        "y": 3,
+        "w": 1702,
+        "h": 30,
+        "childCount": 10,
+        "name": null
+      },
+      {
+        "role": "AXSplitGroup",
+        "x": 0,
+        "y": 430,
+        "w": 1728,
+        "h": 134,
+        "childCount": 0,
+        "name": null
+      },
+      {
+        "role": "AXGroup",
+        "x": 0,
+        "y": 666,
+        "w": 863,
+        "h": 305,
+        "childCount": 6,
+        "name": null
+      },
+      {
+        "role": "AXSplitGroup",
+        "x": 0,
+        "y": 690,
+        "w": 863,
+        "h": 281,
+        "childCount": 1,
+        "name": null
+      },
+      {
+        "role": "AXGroup",
+        "x": 0,
+        "y": 690,
+        "w": 863,
+        "h": 281,
+        "childCount": 75,
+        "name": null
+      },
+      {
+        "role": "AXGroup",
+        "x": 864,
+        "y": 666,
+        "w": 864,
+        "h": 305,
+        "childCount": 5,
+        "name": null
+      },
+      {
+        "role": "AXGroup",
+        "x": 553,
+        "y": 61,
+        "w": 622,
+        "h": 25,
+        "childCount": 0,
+        "name": null
+      },
+      {
+        "role": "AXGroup",
+        "x": 553,
+        "y": 369,
+        "w": 622,
+        "h": 60,
+        "childCount": 9,
+        "name": null
+      },
+      {
+        "role": "AXGroup",
+        "x": 1176,
+        "y": 60,
+        "w": 552,
+        "h": 339,
+        "childCount": 0,
+        "name": null
+      },
+      {
+        "role": "AXGroup",
+        "x": 0,
+        "y": 36,
+        "w": 552,
+        "h": 393,
+        "childCount": 15,
+        "name": null
+      },
+      {
+        "role": "AXSplitGroup",
+        "x": 0,
+        "y": 60,
+        "w": 552,
+        "h": 369,
+        "childCount": 2,
+        "name": null
+      },
+      {
+        "role": "AXSplitGroup",
+        "x": 0,
+        "y": 60,
+        "w": 150,
+        "h": 369,
+        "childCount": 7,
+        "name": null
+      }
+    ],
+    "chrome": [
+      {
+        "role": "AXCheckBox",
+        "label": "媒体",
+        "labelOmitted": false,
+        "value": "0",
+        "x": 456,
+        "y": 972,
+        "w": 102,
+        "h": 31
+      },
+      {
+        "role": "AXCheckBox",
+        "label": "照片",
+        "labelOmitted": false,
+        "value": "0",
+        "x": 558,
+        "y": 972,
+        "w": 102,
+        "h": 31
+      },
+      {
+        "role": "AXCheckBox",
+        "label": "快编",
+        "labelOmitted": false,
+        "value": "0",
+        "x": 660,
+        "y": 972,
+        "w": 102,
+        "h": 31
+      },
+      {
+        "role": "AXCheckBox",
+        "label": "剪辑",
+        "labelOmitted": false,
+        "value": "0",
+        "x": 762,
+        "y": 972,
+        "w": 102,
+        "h": 31
+      },
+      {
+        "role": "AXCheckBox",
+        "label": "Fusion",
+        "labelOmitted": false,
+        "value": "0",
+        "x": 864,
+        "y": 972,
+        "w": 102,
+        "h": 31
+      },
+      {
+        "role": "AXCheckBox",
+        "label": "调色",
+        "labelOmitted": false,
+        "value": "1",
+        "x": 966,
+        "y": 972,
+        "w": 102,
+        "h": 31
+      },
+      {
+        "role": "AXCheckBox",
+        "label": "Fairlight",
+        "labelOmitted": false,
+        "value": "0",
+        "x": 1068,
+        "y": 972,
+        "w": 102,
+        "h": 31
+      },
+      {
+        "role": "AXCheckBox",
+        "label": "交付",
+        "labelOmitted": false,
+        "value": "0",
+        "x": 1170,
+        "y": 972,
+        "w": 102,
+        "h": 31
+      },
+      {
+        "role": "AXButton",
+        "label": "项目管理器",
+        "labelOmitted": false,
+        "value": null,
+        "x": 1630,
+        "y": 973,
+        "w": 29,
+        "h": 29
+      },
+      {
+        "role": "AXButton",
+        "label": "项目设置",
+        "labelOmitted": false,
+        "value": null,
+        "x": 1679,
+        "y": 973,
+        "w": 29,
+        "h": 29
+      },
+      {
+        "role": "AXCheckBox",
+        "label": "画廊",
+        "labelOmitted": false,
+        "value": "0",
+        "x": 95,
+        "y": 3,
+        "w": 65,
+        "h": 30
+      },
+      {
+        "role": "AXCheckBox",
+        "label": "LUT库",
+        "labelOmitted": false,
+        "value": "0",
+        "x": 175,
+        "y": 3,
+        "w": 75,
+        "h": 30
+      },
+      {
+        "role": "AXCheckBox",
+        "label": "媒体池",
+        "labelOmitted": false,
+        "value": "1",
+        "x": 265,
+        "y": 3,
+        "w": 77,
+        "h": 30
+      },
+      {
+        "role": "AXCheckBox",
+        "label": "片段",
+        "labelOmitted": false,
+        "value": "1",
+        "x": 357,
+        "y": 3,
+        "w": 59,
+        "h": 30
+      },
+      {
+        "role": "AXMenuButton",
+        "label": null,
+        "labelOmitted": false,
+        "value": null,
+        "x": 423,
+        "y": 5,
+        "w": 10,
+        "h": 25
+      },
+      {
+        "role": "AXButton",
+        "label": "快捷导出",
+        "labelOmitted": false,
+        "value": null,
+        "x": 1284,
+        "y": 3,
+        "w": 89,
+        "h": 30
+      },
+      {
+        "role": "AXCheckBox",
+        "label": "时间线",
+        "labelOmitted": false,
+        "value": "1",
+        "x": 1388,
+        "y": 3,
+        "w": 77,
+        "h": 30
+      },
+      {
+        "role": "AXCheckBox",
+        "label": "节点",
+        "labelOmitted": false,
+        "value": "1",
+        "x": 1480,
+        "y": 3,
+        "w": 65,
+        "h": 30
+      },
+      {
+        "role": "AXCheckBox",
+        "label": "特效库",
+        "labelOmitted": false,
+        "value": "0",
+        "x": 1560,
+        "y": 3,
+        "w": 77,
+        "h": 30
+      },
+      {
+        "role": "AXCheckBox",
+        "label": "光箱",
+        "labelOmitted": false,
+        "value": "0",
+        "x": 1652,
+        "y": 3,
+        "w": 65,
+        "h": 30
+      },
+      {
+        "role": "AXCheckBox",
+        "label": "Camera Raw",
+        "labelOmitted": false,
+        "value": "0",
+        "x": 0,
+        "y": 632,
+        "w": 59,
+        "h": 30
+      },
+      {
+        "role": "AXCheckBox",
+        "label": "色彩匹配",
+        "labelOmitted": false,
+        "value": "0",
+        "x": 60,
+        "y": 632,
+        "w": 59,
+        "h": 30
+      },
+      {
+        "role": "AXCheckBox",
+        "label": "色轮",
+        "labelOmitted": false,
+        "value": "1",
+        "x": 120,
+        "y": 632,
+        "w": 59,
+        "h": 30
+      },
+      {
+        "role": "AXCheckBox",
+        "label": "HDR调色",
+        "labelOmitted": false,
+        "value": "0",
+        "x": 180,
+        "y": 632,
+        "w": 59,
+        "h": 30
+      },
+      {
+        "role": "AXCheckBox",
+        "label": "RGB混合器",
+        "labelOmitted": false,
+        "value": "0",
+        "x": 240,
+        "y": 632,
+        "w": 59,
+        "h": 30
+      },
+      {
+        "role": "AXCheckBox",
+        "label": "运动特效",
+        "labelOmitted": false,
+        "value": "0",
+        "x": 300,
+        "y": 632,
+        "w": 59,
+        "h": 30
+      },
+      {
+        "role": "AXCheckBox",
+        "label": "曲线",
+        "labelOmitted": false,
+        "value": "0",
+        "x": 360,
+        "y": 632,
+        "w": 59,
+        "h": 30
+      },
+      {
+        "role": "AXCheckBox",
+        "label": "色彩切片器",
+        "labelOmitted": false,
+        "value": "0",
+        "x": 420,
+        "y": 632,
+        "w": 59,
+        "h": 30
+      },
+      {
+        "role": "AXCheckBox",
+        "label": "色彩扭曲器",
+        "labelOmitted": false,
+        "value": "0",
+        "x": 480,
+        "y": 632,
+        "w": 59,
+        "h": 30
+      },
+      {
+        "role": "AXCheckBox",
+        "label": "限定器",
+        "labelOmitted": false,
+        "value": "0",
+        "x": 540,
+        "y": 632,
+        "w": 59,
+        "h": 30
+      },
+      {
+        "role": "AXCheckBox",
+        "label": "窗口",
+        "labelOmitted": false,
+        "value": "0",
+        "x": 600,
+        "y": 632,
+        "w": 59,
+        "h": 30
+      },
+      {
+        "role": "AXCheckBox",
+        "label": "跟踪器",
+        "labelOmitted": false,
+        "value": "0",
+        "x": 660,
+        "y": 632,
+        "w": 59,
+        "h": 30
+      },
+      {
+        "role": "AXCheckBox",
+        "label": "AI神奇遮罩",
+        "labelOmitted": false,
+        "value": "0",
+        "x": 720,
+        "y": 632,
+        "w": 59,
+        "h": 30
+      },
+      {
+        "role": "AXCheckBox",
+        "label": "模糊",
+        "labelOmitted": false,
+        "value": "0",
+        "x": 780,
+        "y": 632,
+        "w": 59,
+        "h": 30
+      },
+      {
+        "role": "AXCheckBox",
+        "label": "键",
+        "labelOmitted": false,
+        "value": "0",
+        "x": 840,
+        "y": 632,
+        "w": 59,
+        "h": 30
+      },
+      {
+        "role": "AXCheckBox",
+        "label": "调整大小",
+        "labelOmitted": false,
+        "value": "0",
+        "x": 900,
+        "y": 632,
+        "w": 59,
+        "h": 30
+      },
+      {
+        "role": "AXCheckBox",
+        "label": "立体",
+        "labelOmitted": false,
+        "value": "0",
+        "x": 960,
+        "y": 632,
+        "w": 59,
+        "h": 30
+      },
+      {
+        "role": "AXCheckBox",
+        "label": "关键帧",
+        "labelOmitted": false,
+        "value": "0",
+        "x": 1549,
+        "y": 632,
+        "w": 59,
+        "h": 30
+      },
+      {
+        "role": "AXCheckBox",
+        "label": "示波器",
+        "labelOmitted": false,
+        "value": "1",
+        "x": 1609,
+        "y": 632,
+        "w": 59,
+        "h": 30
+      },
+      {
+        "role": "AXCheckBox",
+        "label": "信息",
+        "labelOmitted": false,
+        "value": "0",
+        "x": 1669,
+        "y": 632,
+        "w": 59,
+        "h": 30
+      },
+      {
+        "role": "AXCheckBox",
+        "label": "校色轮",
+        "labelOmitted": false,
+        "value": "1",
+        "x": 741,
+        "y": 667,
+        "w": 20,
+        "h": 20
+      },
+      {
+        "role": "AXCheckBox",
+        "label": "校色条",
+        "labelOmitted": false,
+        "value": "0",
+        "x": 769,
+        "y": 667,
+        "w": 20,
+        "h": 20
+      },
+      {
+        "role": "AXCheckBox",
+        "label": "Log色轮",
+        "labelOmitted": false,
+        "value": "0",
+        "x": 797,
+        "y": 667,
+        "w": 20,
+        "h": 20
+      },
+      {
+        "role": "AXButton",
+        "label": "全部重置",
+        "labelOmitted": false,
+        "value": null,
+        "x": 835,
+        "y": 667,
+        "w": 20,
+        "h": 20
+      },
+      {
+        "role": "AXButton",
+        "label": "自动平衡",
+        "labelOmitted": false,
+        "value": null,
+        "x": 11,
+        "y": 695,
+        "w": 24,
+        "h": 24
+      },
+      {
+        "role": "AXCheckBox",
+        "label": "白平衡",
+        "labelOmitted": false,
+        "value": "0",
+        "x": 46,
+        "y": 697,
+        "w": 20,
+        "h": 20
+      },
+      {
+        "role": "AXCheckBox",
+        "label": "选取黑点",
+        "labelOmitted": false,
+        "value": "0",
+        "x": 44,
+        "y": 736,
+        "w": 20,
+        "h": 20
+      },
+      {
+        "role": "AXButton",
+        "label": "重置",
+        "labelOmitted": false,
+        "value": null,
+        "x": 192,
+        "y": 737,
+        "w": 18,
+        "h": 18
+      },
+      {
+        "role": "AXButton",
+        "label": "重置",
+        "labelOmitted": false,
+        "value": null,
+        "x": 396,
+        "y": 737,
+        "w": 18,
+        "h": 18
+      },
+      {
+        "role": "AXCheckBox",
+        "label": "选取白点",
+        "labelOmitted": false,
+        "value": "0",
+        "x": 452,
+        "y": 736,
+        "w": 20,
+        "h": 20
+      },
+      {
+        "role": "AXButton",
+        "label": "重置",
+        "labelOmitted": false,
+        "value": null,
+        "x": 600,
+        "y": 737,
+        "w": 18,
+        "h": 18
+      },
+      {
+        "role": "AXButton",
+        "label": "重置",
+        "labelOmitted": false,
+        "value": null,
+        "x": 804,
+        "y": 737,
+        "w": 18,
+        "h": 18
+      },
+      {
+        "role": "AXMenuButton",
+        "label": "分量图",
+        "labelOmitted": false,
+        "value": null,
+        "x": 1554,
+        "y": 666,
+        "w": 55,
+        "h": 23
+      },
+      {
+        "role": "AXCheckBox",
+        "label": "设置",
+        "labelOmitted": false,
+        "value": "0",
+        "x": 1626,
+        "y": 667,
+        "w": 20,
+        "h": 20
+      },
+      {
+        "role": "AXButton",
+        "label": "扩展",
+        "labelOmitted": false,
+        "value": null,
+        "x": 1663,
+        "y": 667,
+        "w": 20,
+        "h": 20
+      },
+      {
+        "role": "AXMenuButton",
+        "label": null,
+        "labelOmitted": false,
+        "value": null,
+        "x": 1700,
+        "y": 667,
+        "w": 20,
+        "h": 20
+      },
+      {
+        "role": "AXMenuButton",
+        "label": "缩放",
+        "labelOmitted": false,
+        "value": null,
+        "x": 561,
+        "y": 39,
+        "w": 50,
+        "h": 17
+      },
+      {
+        "role": "AXCheckBox",
+        "label": "划像",
+        "labelOmitted": false,
+        "value": "0",
+        "x": 624,
+        "y": 36,
+        "w": 25,
+        "h": 26
+      },
+      {
+        "role": "AXCheckBox",
+        "label": "分屏",
+        "labelOmitted": false,
+        "value": "0",
+        "x": 659,
+        "y": 36,
+        "w": 25,
+        "h": 26
+      },
+      {
+        "role": "AXCheckBox",
+        "label": "突出显示",
+        "labelOmitted": false,
+        "value": "0",
+        "x": 694,
+        "y": 36,
+        "w": 25,
+        "h": 26
+      },
+      {
+        "role": "AXMenuButton",
+        "label": null,
+        "labelOmitted": true,
+        "value": null,
+        "x": 834,
+        "y": 39,
+        "w": 42,
+        "h": 17
+      },
+      {
+        "role": "AXMenuButton",
+        "label": null,
+        "labelOmitted": false,
+        "value": null,
+        "x": 1022,
+        "y": 38,
+        "w": 11,
+        "h": 19
+      },
+      {
+        "role": "AXCheckBox",
+        "label": "检视器参考线",
+        "labelOmitted": false,
+        "value": "0",
+        "x": 1052,
+        "y": 37,
+        "w": 20,
+        "h": 20
+      },
+      {
+        "role": "AXButton",
+        "label": null,
+        "labelOmitted": false,
+        "value": null,
+        "x": 1080,
+        "y": 38,
+        "w": 11,
+        "h": 19
+      },
+      {
+        "role": "AXCheckBox",
+        "label": "绕过调色和Fusion特效",
+        "labelOmitted": false,
+        "value": "0",
+        "x": 1110,
+        "y": 37,
+        "w": 20,
+        "h": 20
+      },
+      {
+        "role": "AXMenuButton",
+        "label": null,
+        "labelOmitted": false,
+        "value": null,
+        "x": 1147,
+        "y": 37,
+        "w": 20,
+        "h": 20
+      },
+      {
+        "role": "AXMenuButton",
+        "label": "窗口",
+        "labelOmitted": false,
+        "value": "0",
+        "x": 573,
+        "y": 399,
+        "w": 36,
+        "h": 25
+      },
+      {
+        "role": "AXCheckBox",
+        "label": "不混合",
+        "labelOmitted": false,
+        "value": "0",
+        "x": 617,
+        "y": 399,
+        "w": 25,
+        "h": 25
+      },
+      {
+        "role": "AXCheckBox",
+        "label": "静音",
+        "labelOmitted": false,
+        "value": "0",
+        "x": 650,
+        "y": 399,
+        "w": 25,
+        "h": 25
+      },
+      {
+        "role": "AXCheckBox",
+        "label": "上一个片段",
+        "labelOmitted": false,
+        "value": "0",
+        "x": 751,
+        "y": 399,
+        "w": 24,
+        "h": 25
+      },
+      {
+        "role": "AXCheckBox",
+        "label": "倒放",
+        "labelOmitted": false,
+        "value": "0",
+        "x": 784,
+        "y": 399,
+        "w": 24,
+        "h": 25
+      },
+      {
+        "role": "AXCheckBox",
+        "label": "停止",
+        "labelOmitted": false,
+        "value": "1",
+        "x": 815,
+        "y": 399,
+        "w": 24,
+        "h": 25
+      },
+      {
+        "role": "AXCheckBox",
+        "label": "播放",
+        "labelOmitted": false,
+        "value": "0",
+        "x": 847,
+        "y": 399,
+        "w": 24,
+        "h": 25
+      },
+      {
+        "role": "AXCheckBox",
+        "label": "下一个片段",
+        "labelOmitted": false,
+        "value": "0",
+        "x": 880,
+        "y": 399,
+        "w": 24,
+        "h": 25
+      },
+      {
+        "role": "AXCheckBox",
+        "label": "循环",
+        "labelOmitted": false,
+        "value": "0",
+        "x": 919,
+        "y": 399,
+        "w": 24,
+        "h": 25
+      },
+      {
+        "role": "AXMenuButton",
+        "label": "Pointer Mode",
+        "labelOmitted": false,
+        "value": null,
+        "x": 1184,
+        "y": 37,
+        "w": 37,
+        "h": 21
+      },
+      {
+        "role": "AXButton",
+        "label": "添加串行节点",
+        "labelOmitted": false,
+        "value": null,
+        "x": 1238,
+        "y": 37,
+        "w": 20,
+        "h": 20
+      },
+      {
+        "role": "AXMenuButton",
+        "label": null,
+        "labelOmitted": false,
+        "value": null,
+        "x": 1266,
+        "y": 38,
+        "w": 11,
+        "h": 19
+      },
+      {
+        "role": "AXMenuButton",
+        "label": "片段",
+        "labelOmitted": false,
+        "value": null,
+        "x": 1431,
+        "y": 38,
+        "w": 42,
+        "h": 19
+      },
+      {
+        "role": "AXMenuButton",
+        "label": "Graph View",
+        "labelOmitted": false,
+        "value": null,
+        "x": 1646,
+        "y": 37,
+        "w": 37,
+        "h": 21
+      },
+      {
+        "role": "AXMenuButton",
+        "label": null,
+        "labelOmitted": false,
+        "value": null,
+        "x": 1700,
+        "y": 37,
+        "w": 20,
+        "h": 20
+      },
+      {
+        "role": "AXRadioButton",
+        "label": "片段",
+        "labelOmitted": false,
+        "value": "1",
+        "x": 1437,
+        "y": 404,
+        "w": 19,
+        "h": 20
+      },
+      {
+        "role": "AXRadioButton",
+        "label": "时间线",
+        "labelOmitted": false,
+        "value": "0",
+        "x": 1456,
+        "y": 404,
+        "w": 19,
+        "h": 20
+      },
+      {
+        "role": "AXCheckBox",
+        "label": "媒体夹列表",
+        "labelOmitted": false,
+        "value": "1",
+        "x": 8,
+        "y": 37,
+        "w": 20,
+        "h": 20
+      },
+      {
+        "role": "AXMenuButton",
+        "label": "颜色标签",
+        "labelOmitted": false,
+        "value": "0",
+        "x": 36,
+        "y": 38,
+        "w": 11,
+        "h": 19
+      },
+      {
+        "role": "AXButton",
+        "label": "后退",
+        "labelOmitted": false,
+        "value": null,
+        "x": 64,
+        "y": 37,
+        "w": 11,
+        "h": 20
+      },
+      {
+        "role": "AXButton",
+        "label": "前进",
+        "labelOmitted": false,
+        "value": null,
+        "x": 85,
+        "y": 37,
+        "w": 11,
+        "h": 20
+      },
+      {
+        "role": "AXButton",
+        "label": "Relink Media",
+        "labelOmitted": false,
+        "value": null,
+        "x": 113,
+        "y": 37,
+        "w": 20,
+        "h": 20
+      },
+      {
+        "role": "AXButton",
+        "label": "AI片段分析",
+        "labelOmitted": false,
+        "value": null,
+        "x": 150,
+        "y": 37,
+        "w": 20,
+        "h": 20
+      },
+      {
+        "role": "AXMenuButton",
+        "label": "AI片段分析",
+        "labelOmitted": false,
+        "value": null,
+        "x": 178,
+        "y": 38,
+        "w": 11,
+        "h": 19
+      },
+      {
+        "role": "AXButton",
+        "label": "Import Blackmagic Cloud Folder",
+        "labelOmitted": false,
+        "value": null,
+        "x": 206,
+        "y": 37,
+        "w": 20,
+        "h": 20
+      },
+      {
+        "role": "AXCheckBox",
+        "label": "缩略图视图",
+        "labelOmitted": false,
+        "value": "1",
+        "x": 398,
+        "y": 37,
+        "w": 20,
+        "h": 20
+      },
+      {
+        "role": "AXMenuButton",
+        "label": null,
+        "labelOmitted": false,
+        "value": null,
+        "x": 423,
+        "y": 39,
+        "w": 10,
+        "h": 17
+      },
+      {
+        "role": "AXCheckBox",
+        "label": "搜索",
+        "labelOmitted": false,
+        "value": "0",
+        "x": 450,
+        "y": 37,
+        "w": 20,
+        "h": 20
+      },
+      {
+        "role": "AXMenuButton",
+        "label": "排序",
+        "labelOmitted": false,
+        "value": null,
+        "x": 487,
+        "y": 37,
+        "w": 20,
+        "h": 20
+      },
+      {
+        "role": "AXMenuButton",
+        "label": null,
+        "labelOmitted": false,
+        "value": null,
+        "x": 524,
+        "y": 37,
+        "w": 20,
+        "h": 20
+      },
+      {
+        "role": "AXButton",
+        "label": "添加智能媒体夹...",
+        "labelOmitted": false,
+        "value": null,
+        "x": 126,
+        "y": 309,
+        "w": 20,
+        "h": 20
+      },
+      {
+        "role": "AXButton",
+        "label": "添加媒体夹",
+        "labelOmitted": false,
+        "value": null,
+        "x": 126,
+        "y": 65,
+        "w": 20,
+        "h": 20
+      },
+      {
+        "role": "AXButton",
+        "label": null,
+        "labelOmitted": true,
+        "value": null,
+        "x": 822,
+        "y": 7,
+        "w": 81,
+        "h": 21
+      },
+      {
+        "role": "AXButton",
+        "label": null,
+        "labelOmitted": false,
+        "value": null,
+        "x": 11,
+        "y": 8,
+        "w": 16,
+        "h": 16
+      },
+      {
+        "role": "AXButton",
+        "label": null,
+        "labelOmitted": false,
+        "value": null,
+        "x": 57,
+        "y": 8,
+        "w": 16,
+        "h": 16
+      },
+      {
+        "role": "AXButton",
+        "label": null,
+        "labelOmitted": false,
+        "value": null,
+        "x": 34,
+        "y": 8,
+        "w": 16,
+        "h": 16
+      }
+    ],
+    "collapse": {
+      "control": "顶部「媒体池」复选框",
+      "off": "值从 1 变为 0 后，辅助功能树里原来的媒体池分组不再出现。",
+      "nodeRectWhilePoolOff": {
+        "x": 1176,
+        "y": 60,
+        "w": 552,
+        "h": 339,
+        "unit": "window points",
+        "note": "y 已减去窗口原点 33。节点分组矩形没有变。"
+      },
+      "restored": "随后把「媒体池」点回，值为 1。",
+      "minWidth": "没确认",
+      "dragSplitter": "没确认"
+    }
+  }
+}

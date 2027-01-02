@@ -1,0 +1,65 @@
+{
+  "source": {
+    "application": "DaVinci Resolve Studio",
+    "version": "21.2.2.9",
+    "locale": "zh",
+    "englishUi": null,
+    "platform": "macOS 26.5.2",
+    "date": "2027-01-01",
+    "keyboardPresetName": "DaVinci Resolve",
+    "method": "在本地项目库根目录的空时间线上放了一条纯色发生器，用脚本读版本和页面，用辅助功能树读控件，用窗口截图取样颜色。没有改偏好、缓存、数据库或界面语言，没有导出，没有打开其他项目。"
+  },
+  "note": "只记录菜单项上辅助功能给出的命令字符。调色、文件、编辑这些达芬奇自己的菜单项没有命令字符，也没有虚拟键。那些快捷键没确认。没有打开键盘自定义，没有导出键盘预设。",
+  "unconfirmed": [
+    {
+      "path": [
+        "DaVinci Resolve",
+        "键盘自定义…"
+      ],
+      "reason": "同一次调色页里读了两次。第一次命令字符是 K、修饰是 Opt Cmd。后来一次没有命令字符。没有写成已确认的快捷键。"
+    }
+  ],
+  "modifierBits": "Ctrl 是位 4，Opt 是位 2，Shift 是位 1。没有「无 Command」位时写成 Cmd。",
+  "items": [
+    {
+      "menu": "DaVinci Resolve",
+      "path": [
+        "偏好设置…"
+      ],
+      "shortcut": "Cmd ,",
+      "enabled": true
+    },
+    {
+      "menu": "DaVinci Resolve",
+      "path": [
+        "隐藏DaVinci Resolve"
+      ],
+      "shortcut": "Cmd H",
+      "enabled": true
+    },
+    {
+      "menu": "DaVinci Resolve",
+      "path": [
+        "隐藏其他"
+      ],
+      "shortcut": "Opt Cmd H",
+      "enabled": true
+    },
+    {
+      "menu": "DaVinci Resolve",
+      "path": [
+        "退出 DaVinci Resolve"
+      ],
+      "shortcut": "Cmd Q",
+      "enabled": true
+    },
+    {
+      "menu": "DaVinci Resolve",
+      "path": [
+        "Quit and Keep Windows"
+      ],
+      "shortcut": "Opt Cmd Q",
+      "enabled": true
+    }
+  ]
+}
