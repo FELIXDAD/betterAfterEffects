@@ -143,6 +143,25 @@ fn convert(source: &Path, dir: &Path, blender: &Path) -> Result<PathBuf, String>
         .output()
         .map_err(|e| format!("{} {e}", tr("Blender could not export the scene.")))?;
     if result.status.success() && out.metadata().is_ok_and(|f| f.len() > 0) {
+        // A separate converter is optional. Its failure must not discard
+        // the GLB that already lets the user edit and orbit this model.
+        if let Some(component) = bae_render::cycles::program()
+            && let Some(base) = component.parent()
+            && base.join("export_scene.py").is_file()
+        {
+            let result = without_console(&mut std::process::Command::new(blender))
+                .args(["--background", "--factory-startup", "--disable-autoexec"])
+                .arg(&source)
+                .args(["--python-exit-code", "1", "--python"])
+                .arg(base.join("export_scene.py"))
+                .args(["--", "--out"])
+                .arg(&folder)
+                .output();
+            if !result.is_ok_and(|v| v.status.success()) {
+                let _ = std::fs::remove_file(folder.join("scene.rim"));
+                tracing::warn!("Cycles conversion failed, using imported GLB meshes");
+            }
+        }
         return Ok(out);
     }
     let stdout = String::from_utf8_lossy(&result.stdout);
@@ -280,7 +299,7 @@ fn start(resources: &Resources, path: PathBuf, selected: Option<PathBuf>) {
             .flat_map(|m| &m.clips)
             .map(|c| (&c.name, c.seconds))
             .collect();
-        let source = bae_motion::ImportFile {
+        let mut source = bae_motion::ImportFile {
             path: file.to_string_lossy().into_owned(),
             name,
             markers: Vec::new(),
@@ -295,6 +314,21 @@ fn start(resources: &Resources, path: PathBuf, selected: Option<PathBuf>) {
                 ),
             ]
             .into(),
+        };
+        let package = file.parent().is_some_and(|p| {
+            p.join("scene.rim")
+                .metadata()
+                .is_ok_and(|m| m.is_file() && m.len() > 0)
+        });
+        let comp = if package {
+            // A complete evaluated scene has its own lights and camera. Keep
+            // the active composition intact and open this one separately.
+            source
+                .attrs
+                .insert("cycles:package".into(), bae_model::Value::Bool(true));
+            None
+        } else {
+            comp
         };
         let params = json!({"comp":comp,"file":source,"scene":scene,"centre":model.centre,"size":model.size,"unit_pixels":UNIT_PIXELS});
         actions.send(Invocation::with_params("item.import_scene", params));

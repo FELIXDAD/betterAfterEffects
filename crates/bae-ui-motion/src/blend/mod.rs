@@ -89,6 +89,11 @@ pub(crate) const ZH: &[(&str, &str)] = &[
         "Install the optional Cycles component to render this view.",
         "请安装可选的 Cycles 组件来渲染当前视图。",
     ),
+    ("Download / installed size", "下载大小 / 安装大小"),
+    (
+        "Preview builds use the component next to the application.",
+        "预览版使用程序旁的配套组件，请将组件放到下列目录。",
+    ),
     ("Download Cycles", "下载 Cycles"),
     (
         "Cycles unavailable. Showing real-time view.",

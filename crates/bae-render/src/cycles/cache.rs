@@ -54,7 +54,7 @@ impl Key {
                 bae_platform::AppDirs::resolve()
                     .ok()?
                     .cache
-                    .join("rimcycles/v1"),
+                    .join("rimcycles/v2"),
             )
         });
         Some(

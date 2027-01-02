@@ -23,6 +23,7 @@ struct Process {
     last: Option<Arc<Scene>>,
     serial: u32,
     device: String,
+    capabilities: u32,
 }
 
 impl Drop for Process {
@@ -70,6 +71,7 @@ impl Process {
             last: None,
             serial: 0,
             device: String::new(),
+            capabilities: 0,
         };
         std::thread::Builder::new()
             .name("rimcycles-output".into())
@@ -86,10 +88,15 @@ impl Process {
             .rx
             .recv_timeout(Duration::from_secs(30))
             .map_err(io::Error::other)?;
-        process.device = ready
+        let mut info = ready
             .strip_prefix("RIM1 READY ")
             .ok_or_else(|| io::Error::other(ready.clone()))?
+            .split_whitespace();
+        process.device = info
+            .next()
+            .ok_or_else(|| io::Error::other("missing device"))?
             .to_owned();
+        process.capabilities = info.next().and_then(|v| v.parse().ok()).unwrap_or(127);
         Ok(process)
     }
 
@@ -106,7 +113,7 @@ impl Process {
         receive: &mut impl FnMut(Image),
     ) -> io::Result<()> {
         self.serial = self.serial.wrapping_add(1).max(1);
-        let packet = scene.packet(self.last.as_deref(), self.serial, s);
+        let packet = scene.packet(self.last.as_deref(), self.serial, s, self.capabilities);
         if packet.len() > (512 << 20) + 4 {
             return Err(io::Error::other("scene message too large"));
         }

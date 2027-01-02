@@ -56,10 +56,26 @@ impl Viewport {
                 .pivot(Align2::RIGHT_TOP)
                 .fixed_pos(at)
                 .show(ui.ctx(), |ui| {
-                    if ui
-                        .add(egui::Button::new(text("Rendered · Cycles")).selected(enabled))
-                        .clicked()
-                    {
+                    let (rect, response) =
+                        ui.allocate_exact_size(vec2(26., 24.), egui::Sense::click());
+                    if enabled || response.hovered() {
+                        ui.painter().rect_filled(
+                            rect,
+                            4.,
+                            Color32::from_white_alpha(if enabled { 32 } else { 18 }),
+                        );
+                    }
+                    let center = rect.center();
+                    let ink = if enabled {
+                        theme::TEXT
+                    } else {
+                        theme::TEXT_DIM
+                    };
+                    ui.painter()
+                        .circle_stroke(center, 7., egui::Stroke::new(1.2, ink));
+                    ui.painter().circle_filled(center + vec2(-2., -2.), 3., ink);
+                    super::note_region(ui.ctx(), "cycles", rect);
+                    if response.on_hover_text(text("Rendered · Cycles")).clicked() {
                         select(ui, cx, !enabled);
                     }
                 });
@@ -204,10 +220,28 @@ fn installation(ui: &Ui) {
             ui.label(text(
                 "Install the optional Cycles component to render this view.",
             ));
-            ui.hyperlink_to(
-                text("Download Cycles"),
-                "https://github.com/FELIXDAD/BetterEffects/releases",
-            );
+            let default = if cfg!(windows) {
+                "76 MB / 120 MB"
+            } else {
+                "59 MB / 98 MB"
+            };
+            ui.label(format!(
+                "{} {}",
+                text("Download / installed size"),
+                option_env!("BETTER_CYCLES_SIZE").unwrap_or(default)
+            ));
+            // A trial can be provisioned locally before a signed installer is
+            // published. Never guess a release URL or run a fetched payload.
+            if let Some(url) =
+                option_env!("BETTER_CYCLES_INSTALLER").filter(|url| url.starts_with("https://"))
+            {
+                ui.hyperlink_to(text("Download Cycles"), url);
+            } else {
+                ui.label(text(
+                    "Preview builds use the component next to the application.",
+                ));
+                ui.monospace("components/rimcycles");
+            }
         });
     ui.ctx().data_mut(|d| d.insert_temp(id, open));
 }

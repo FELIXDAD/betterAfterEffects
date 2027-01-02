@@ -48,6 +48,8 @@ pub(super) fn drive(ctx: &Context, input: &mut RawInput) {
     }
     let alt = word.starts_with("alt-");
     let word = word.strip_prefix("alt-").unwrap_or(word);
+    let middle = word.starts_with("middle-");
+    let word = word.strip_prefix("middle-").unwrap_or(word);
     if matches!(word, "click" | "move" | "down" | "up" | "drop") {
         let mut next = || {
             it.next()
@@ -74,7 +76,11 @@ pub(super) fn drive(ctx: &Context, input: &mut RawInput) {
                 }
                 input.events.push(Event::PointerButton {
                     pos,
-                    button: egui::PointerButton::Primary,
+                    button: if middle {
+                        egui::PointerButton::Middle
+                    } else {
+                        egui::PointerButton::Primary
+                    },
                     pressed,
                     modifiers,
                 });

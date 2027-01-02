@@ -72,6 +72,7 @@ pub struct Scene {
     pub(crate) key: u64,
     layout: u64,
     camera: Fields,
+    external: Option<(PathBuf, Fields)>,
     world: Fields,
     materials: Fields,
     geometry: Vec<Geometry>,
@@ -196,6 +197,7 @@ impl Scene {
             key: 0,
             layout: 0,
             camera: Fields::default(),
+            external: None,
             world: Fields::default(),
             materials: Fields::default(),
             geometry: Vec::new(),
@@ -287,6 +289,32 @@ impl Scene {
             else {
                 continue;
             };
+            // The converted package and the real-time GLB are siblings. The
+            // latter uses layer coordinates (X, -Z, Y) and UNIT_PIXELS per metre.
+            if let LayerSource::Asset { asset: path, .. } = &l.source
+                && stage
+                    .prim(path)?
+                    .value("cycles:package")
+                    .and_then(Value::as_bool)
+                    == Some(true)
+                && let Some(file) = asset(stage, assets, l)
+                && let Some(folder) = file.parent()
+                && l.world_matrix.determinant().abs() > 1e-12
+            {
+                let layer_to_blender = DMat4::from_cols(
+                    glam::DVec4::X,
+                    -glam::DVec4::Z,
+                    glam::DVec4::Y,
+                    glam::DVec4::W,
+                ) * DMat4::from_scale(DVec3::splat(1. / model::UNIT_PIXELS));
+                let local = layer_to_blender * l.world_matrix.inverse() * camera.world;
+                let mut pose = axis_matrix(local, true);
+                pose.w_axis = local.w_axis;
+                let mut view = Fields::default();
+                view.matrix(pose);
+                view.0.extend_from_slice(&scene.camera.0[48..]);
+                scene.external = Some((folder.join("scene.rim"), view));
+            }
             let before = objects;
             for (part, p) in model.parts.iter().enumerate() {
                 if p.indices.len() < 3
@@ -334,6 +362,11 @@ impl Scene {
         if objects == 0 {
             return None;
         }
+        // Whole-scene packages own all geometry and lights. A mixed scene
+        // instead uses the normal incremental mesh path for every layer.
+        if scene.layers.len() != 1 {
+            scene.external = None;
+        }
         scene.materials.count(scene.geometry.len() as u32);
         scene.lights.count(lights);
         scene.objects.count(objects);
@@ -351,6 +384,7 @@ impl Scene {
         scene.layout = layout.finish();
         scene.key = hash((
             scene.layout,
+            &scene.external,
             stamp,
             &scene.camera,
             &scene.world,
@@ -361,9 +395,18 @@ impl Scene {
         Some(Arc::new(scene))
     }
 
-    pub(super) fn packet(&self, prev: Option<&Self>, serial: u32, settings: Settings) -> Vec<u8> {
+    pub(super) fn packet(
+        &self,
+        prev: Option<&Self>,
+        serial: u32,
+        settings: Settings,
+        capabilities: u32,
+    ) -> Vec<u8> {
         let full = prev.is_none_or(|p| p.layout != self.layout);
         let mut flags = if settings.final_only { 64 } else { 0 };
+        if settings.samples > 1 {
+            flags |= capabilities & 256;
+        }
         let mut out = Fields::default();
         for n in [
             0,
@@ -375,21 +418,37 @@ impl Scene {
         ] {
             out.int(n)
         }
-        fn fields(s: &Scene) -> [&Fields; 5] {
-            [&s.camera, &s.world, &s.materials, &s.objects, &s.lights]
-        }
-        let last = fields(prev.unwrap_or(self));
-        for (i, f) in fields(self).into_iter().enumerate() {
-            if full && i == 3 {
-                flags |= 8;
-                out.int(self.geometry.len() as u32);
-                for (id, m) in self.geometry.iter().enumerate() {
-                    m.write(&mut out, id as u32)
-                }
+        let native = capabilities & 128 != 0;
+        if native && let Some((path, camera)) = &self.external {
+            let previous = prev.and_then(|s| s.external.as_ref());
+            if previous.is_none_or(|(p, _)| p != path) {
+                flags |= 128;
+                let name = path.to_string_lossy();
+                out.int(name.len() as u32);
+                out.0.extend_from_slice(name.as_bytes());
             }
-            if full || f != last[i] {
-                flags |= [1u32, 2, 4, 16, 32][i];
-                out.0.extend_from_slice(&f.0);
+            if flags & 128 != 0 || previous.is_none_or(|(_, view)| view != camera) {
+                flags |= 1;
+                out.0.extend_from_slice(&camera.0);
+            }
+        } else {
+            let full = full || (native && prev.is_some_and(|s| s.external.is_some()));
+            fn fields(s: &Scene) -> [&Fields; 5] {
+                [&s.camera, &s.world, &s.materials, &s.objects, &s.lights]
+            }
+            let last = fields(prev.unwrap_or(self));
+            for (i, f) in fields(self).into_iter().enumerate() {
+                if full && i == 3 {
+                    flags |= 8;
+                    out.int(self.geometry.len() as u32);
+                    for (id, m) in self.geometry.iter().enumerate() {
+                        m.write(&mut out, id as u32)
+                    }
+                }
+                if full || f != last[i] {
+                    flags |= [1u32, 2, 4, 16, 32][i];
+                    out.0.extend_from_slice(&f.0);
+                }
             }
         }
         out.count((out.0.len() - 4) as u32);

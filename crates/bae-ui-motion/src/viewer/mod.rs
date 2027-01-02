@@ -2469,7 +2469,7 @@ impl Panel for CompositionViewer {
         };
         // AE: nulls and the parts of layers on the pasteboard, dotted (not in
         // the other 3D views, which show no comp frame).
-        if view_camera.is_none() && opts.layer_controls {
+        if !rendered && view_camera.is_none() && opts.layer_controls {
             let prefs = self.prefs;
             let frame = render::comp_rect(&view, info.width, info.height);
             (self.outlines).paint(&painter, cx.stage, &comp, &view, frame, &prefs);
@@ -2572,14 +2572,16 @@ impl Panel for CompositionViewer {
             None | Some(view3d::View3d::Active) => comp.camera.map(|i| comp.layers[i].path.clone()),
             Some(_) => None,
         };
-        scene_icons::paint(
-            &painter,
-            cx.stage,
-            &comp,
-            &view,
-            &selected,
-            through.as_ref(),
-        );
+        if !rendered {
+            scene_icons::paint(
+                &painter,
+                cx.stage,
+                &comp,
+                &view,
+                &selected,
+                through.as_ref(),
+            );
+        }
         if let Some(drag) = &self.camera_drag {
             drag.paint_point(
                 &painter,
@@ -3128,7 +3130,8 @@ impl Panel for CompositionViewer {
 
         // 3D Reference Axes: the world axes as the view's camera sees them.
         let opts = session.lock().view_options;
-        if !blender
+        if !rendered
+            && !blender
             && opts.axes
             && opts.layer_controls
             && comp.layers.iter().any(render::is_3d)

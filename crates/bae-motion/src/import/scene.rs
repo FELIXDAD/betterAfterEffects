@@ -125,6 +125,9 @@ impl Command for ImportScene {
             "model:scale".into(),
             Value::Vec3([100. * pixels / p.unit_pixels; 3]),
         );
+        if attrs.get("cycles:package").and_then(Value::as_bool) == Some(true) {
+            set(tx, &comp, "cycles:enabled", Value::Bool(true))?;
+        }
         let result = ImportItems.run(
             tx,
             ImportParams {
