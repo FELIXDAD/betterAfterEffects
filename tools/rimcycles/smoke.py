@@ -1,0 +1,132 @@
+"""Exercise the actual component over its public pipe and shared memory."""
+from array import array
+import math
+import mmap
+import os
+from pathlib import Path
+import socket
+import struct
+import subprocess
+import sys
+import tempfile
+import threading
+import time
+import uuid
+
+
+def ints(*values):
+    return struct.pack("<%dI" % len(values), *values)
+
+
+def floats(*values):
+    return struct.pack("<%df" % len(values), *values)
+
+
+def translate(x, y, z):
+    return floats(1, 0, 0, x, 0, 1, 0, y, 0, 0, 1, z)
+
+
+def material(r, g, b):
+    return ints(1) + floats(r, g, b, 1, 0, 0.6, 0, 1.5, 0, 0, 0)
+
+
+def scene():
+    return b"".join([
+        translate(0, 0, -4), floats(0.7),
+        floats(0.3, 0.3, 0.3), ints(1, 0),
+        material(0.8, 0.02, 0.01),
+        ints(1, 0, 3, 1),
+        floats(-1, -0.75, 0, 0, 1.2, 0, 1, -0.75, 0),
+        floats(0, 0, -1) * 3, ints(0, 1, 2),
+        ints(1, 0), translate(0, 0, 0),
+        ints(1, 0), translate(0, 1, -2), floats(80, 80, 80, 0.2, 0.2, 0, 0)
+    ])
+
+
+def run(path, device):
+    start = time.monotonic()
+    size = 320 * 180 * 16
+    name = "-"
+    if os.name == "nt":
+        name = "Local\\rim-" + uuid.uuid4().hex
+        mapped = mmap.mmap(-1, size, tagname=name)
+        child = subprocess.PIPE
+    else:
+        store = tempfile.TemporaryFile()
+        store.truncate(size)
+        mapped = mmap.mmap(store.fileno(), size)
+        host, child = socket.socketpair()
+
+    app = subprocess.Popen([path, "--serve", str(size), name, device],
+                           stdin=child, stdout=subprocess.PIPE, cwd=path.parent)
+    timeout = threading.Timer(360, app.kill)
+    timeout.start()
+    try:
+        if os.name == "nt":
+            pipe = app.stdin
+        else:
+            child.close()
+            host.sendmsg([b"\0"], [(socket.SOL_SOCKET, socket.SCM_RIGHTS,
+                                    array("i", [store.fileno()]))])
+            pipe = host.makefile("wb")
+            host.close()
+
+        def send(data):
+            pipe.write(data)
+            pipe.flush()
+
+        def event():
+            while True:
+                line = app.stdout.readline()
+                assert line, f"component exited {app.poll()}"
+                msg = line.decode(errors="replace").strip()
+                print(f"{time.monotonic() - start:.3f}s {msg}", flush=True)
+                if msg.startswith("RIM1 "):
+                    assert "ERROR" not in msg, msg
+                    return msg.split()[1:]
+
+        def request(serial, flags, data, samples, w=320, h=180):
+            packet = ints(flags, serial, w, h, samples) + data
+            send(ints(len(packet)) + packet)
+
+        def frame(serial, w=320, h=180):
+            while True:
+                kind, index, spp, final = event()
+                assert kind == "FRAME" and int(spp) > 0
+                pixels = array("f", mapped[:w*h*16])
+                send(ints(0xfffffffe))
+                if int(index) != serial or not int(final):
+                    continue
+                assert all(math.isfinite(x) for x in pixels)
+                assert pixels[3] < 0.01, "expected transparent corner"
+                mid = ((h//2)*w + w//2) * 4
+                return pixels[mid:mid+4]
+
+        assert event()[0] == "READY"
+        send(ints(0xffffffff))
+        assert event() == ["PONG"]
+        request(1, 63, scene(), 8)
+        red = frame(1)
+        assert red[0] > red[1] and red[3] > 0.95, red
+        request(2, 64 | 4, material(0.01, 0.8, 0.02), 4, 160, 90)
+        green = frame(2, 160, 90)
+        assert green[1] > green[0] and green[3] > 0.95, green
+        request(3, 1, translate(0, 0, -5) + floats(0.8), 1024)
+        send(ints(0))
+        request(4, 16, ints(1, 0) + translate(3, 0, 0), 2)
+        assert frame(4)[3] < 0.01
+        pipe.close()
+        assert app.wait(30) == 0
+        print("PASS", device, red, green)
+    finally:
+        timeout.cancel()
+        if app.poll() is None:
+            app.kill()
+            app.wait()
+        mapped.close()
+        if os.name != "nt":
+            store.close()
+
+
+if __name__ == "__main__":
+    run(Path(sys.argv[1]).resolve(), sys.argv[2] if len(sys.argv) > 2 else "AUTO")
