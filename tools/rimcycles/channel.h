@@ -153,7 +153,7 @@ class Channel {
     uint32_t length;
     while (std::fread(&length, 4, 1, stdin) == 1) {
       if (length == UINT32_MAX) {
-        send("RIM1 PONG\n");
+        send("%s", "RIM1 PONG\n");
         continue;
       }
       Bytes bytes;
