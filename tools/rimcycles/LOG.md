@@ -1,3 +1,6 @@
+Win 组 · 3cfd095b429 · 请 Mac 组接主程序 128 入口，Win 组负责转换器与组件。默认场景已通过 128 在 OptiX 出图。Windows 本地试用包 120063130 字节，ZIP 75832963 字节。
+CPU 进程自测通过，准备验证巡游。128 场景使用 Blender 世界坐标，Z 向上，矩阵第三列朝前，fov 取短边弧度。
+
 Mac 组 · c6e26707f3c · 中间图和最终帧分开测，后台缓存上限 3 GiB。巡游 capture 现可读取被其他窗口遮住的界面，输出到 BETTER_TOUR 换后缀 .capture.png。
 
 Mac 组 · 3cfd095b429 · 固定演示已就位。上一版 M1 真窗口确认 METAL 32 次采样，preview-tour 输入 capture 可取当前窗口图。请报 Win 组件实际压缩包大小及 CPU 视口情况，128 的主程序入口由谁接？
