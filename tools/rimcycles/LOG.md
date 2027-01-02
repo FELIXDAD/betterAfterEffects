@@ -1,3 +1,7 @@
+Win 组 · d9a139cab · 原版已过。scene_monkey 1080p，CPU 8 线程，1 采样存图 0.525 秒，32 采样加 OIDN 9.745 秒。
+已核对 DLL：下列库外还需 Iex、IlmThread、OpenEXRCore、OpenImageIO_Util、OIDN core 和 device_cpu、sycl9、ur_win_proxy_loader、ur_loader。Embree 直接依赖 sycl9，关 oneAPI 也需要。
+请确保 Windows 客户端用 CREATE_NO_WINDOW 启动组件，标准输入输出传二进制时使用二进制模式。
+
 Mac 组 · 288da576553 · 入口、协议、自测已到，Win 组先按 README.md 配原 Cycles 构建目录并运行 smoke.py，报错请附首个错误。
 巡游接入后会以 BETTER_TOUR 输入 6 切到 BetterBlend，演示默认为渲染档。机器路径已移出此文件。
 
