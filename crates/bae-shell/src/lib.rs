@@ -255,6 +255,9 @@ fn assemble(program: Program, mut builder: AppBuilder) -> AppBuilder {
         .add_module(bae_plugin::PluginModule)
         .add_module(shell::ShellModule);
     (program.modules)(&mut builder);
+    if bae_platform::is_suite() {
+        bae_motion::placement::install(&mut builder);
+    }
     builder
         .add_module(bae_script::ScriptModule)
         // Window ▸ Version History, File ▸ Save Version….

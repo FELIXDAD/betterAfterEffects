@@ -29,19 +29,20 @@ fn point(view: &PrimView<'_>, attr: &str) -> Option<[f64; 2]> {
 
 /// The drawing, a board or just the named subtree of artwork.
 pub fn is_art(view: &PrimView<'_>) -> bool {
-    [
-        PrimType::DRAWING,
-        PrimType::ARTBOARD,
-        PrimType::ART_LAYER,
-        PrimType::ART_GROUP,
-        PrimType::ART_PATH,
-        PrimType::ART_TEXT,
-        PrimType::ART_IMAGE,
-        PrimType::ART_INSTANCE,
-        PrimType::ART_MESH,
-    ]
-    .iter()
-    .any(|t| view.is_a(t))
+    view.prim_type().is_some_and(|kind| {
+        [
+            PrimType::DRAWING,
+            PrimType::ARTBOARD,
+            PrimType::ART_LAYER,
+            PrimType::ART_GROUP,
+            PrimType::ART_PATH,
+            PrimType::ART_TEXT,
+            PrimType::ART_IMAGE,
+            PrimType::ART_INSTANCE,
+            PrimType::ART_MESH,
+        ]
+        .contains(kind)
+    })
 }
 
 /// Whether a project item can be shown as its own still image.

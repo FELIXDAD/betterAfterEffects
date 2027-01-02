@@ -110,6 +110,7 @@ pub mod orient;
 pub mod paint;
 pub mod path;
 pub mod photoshop;
+pub mod placement;
 pub mod point_nulls;
 pub mod precompose;
 pub mod preset;
