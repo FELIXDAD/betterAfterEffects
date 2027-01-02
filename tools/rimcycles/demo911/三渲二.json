@@ -93,7 +93,7 @@
    "only": false
   }
  },
- "车漆": {
+ "车身": {
   "bands": [
    "#d9601c",
    "#ff8a3d",
@@ -165,7 +165,7 @@
    }
   ]
  },
- "玻璃": {
+ "车窗": {
   "bands": [
    "#141724",
    "#1b1f2e",
@@ -237,7 +237,79 @@
    }
   ]
  },
- "黑件_尾翼_进气口": {
+ "下裙": {
+  "bands": [
+   "#141217",
+   "#1b1f2e",
+   "#1b1f2e"
+  ],
+  "cuts": [
+   0.1,
+   0.72
+  ],
+  "softness": [
+   0,
+   0
+  ],
+  "outline": {
+   "color": "#141217",
+   "width": 3,
+   "perspective": false
+  },
+  "crease": {
+   "color": "#141217",
+   "width": 0,
+   "perspective": false
+  },
+  "keys": [
+   {
+    "frame": 270,
+    "outline": {
+     "width": 0
+    },
+    "crease": {
+     "width": 0
+    }
+   },
+   {
+    "frame": 276,
+    "outline": {
+     "width": 0
+    },
+    "crease": {
+     "width": 0
+    }
+   },
+   {
+    "frame": 284,
+    "outline": {
+     "width": 3
+    },
+    "crease": {
+     "width": 0
+    }
+   },
+   {
+    "frame": 796,
+    "outline": {
+     "width": 3
+    },
+    "crease": {
+     "width": 0
+    }
+   },
+   {
+    "frame": 805,
+    "outline": {
+     "width": 0
+    },
+    "crease": {
+     "width": 0
+    }
+   }
+  ]
+ },
+ "尾翼": {
   "bands": [
    "#141217",
    "#1b1f2e",
@@ -453,79 +525,7 @@
    }
   ]
  },
- "中心锁": {
-  "bands": [
-   "#ff8a3d",
-   "#ff8a3d",
-   "#ff8a3d"
-  ],
-  "cuts": [
-   0.1,
-   0.72
-  ],
-  "softness": [
-   0,
-   0
-  ],
-  "outline": {
-   "color": "#141217",
-   "width": 3,
-   "perspective": false
-  },
-  "crease": {
-   "color": "#141217",
-   "width": 0,
-   "perspective": false
-  },
-  "keys": [
-   {
-    "frame": 270,
-    "outline": {
-     "width": 0
-    },
-    "crease": {
-     "width": 0
-    }
-   },
-   {
-    "frame": 276,
-    "outline": {
-     "width": 0
-    },
-    "crease": {
-     "width": 0
-    }
-   },
-   {
-    "frame": 284,
-    "outline": {
-     "width": 3
-    },
-    "crease": {
-     "width": 0
-    }
-   },
-   {
-    "frame": 796,
-    "outline": {
-     "width": 3
-    },
-    "crease": {
-     "width": 0
-    }
-   },
-   {
-    "frame": 805,
-    "outline": {
-     "width": 0
-    },
-    "crease": {
-     "width": 0
-    }
-   }
-  ]
- },
- "大灯": {
+ "车灯": {
   "bands": [
    "#cfcabd",
    "#f4f1ea",
