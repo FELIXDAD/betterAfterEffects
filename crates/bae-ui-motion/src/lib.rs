@@ -70,6 +70,7 @@ mod path_nulls;
 mod playback;
 mod prefs;
 mod presets;
+mod toon;
 mod vision_bake;
 pub use presets::{RecentPresets, register_preset_index, register_recent_presets};
 pub use vision_bake::last_failure as generation_failure;
@@ -195,6 +196,7 @@ impl AppModule for MotionUiModule {
     fn build(&self, app: &mut AppBuilder) {
         if app.resource::<bae_ui::suite::Suite>().is_some() {
             blend::register(app);
+            toon::register();
         }
         app.add_module(bae_motion::MotionModule);
         app.add_module(bae_script::ScriptModule);

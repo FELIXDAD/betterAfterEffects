@@ -114,6 +114,9 @@ impl PropertiesPanel {
             let attrs = light_rows(cx.stage, &layers[0]);
             self.options(ui, cx, &session, &layers, "Light Options", &attrs, now);
         }
+        if layers.len() == 1 && bae_ui::suite::enabled(ui.ctx()) {
+            crate::toon::panel(ui, cx, &layers[0], now);
+        }
         // AE leaves 15 pt under the last row.
         ui.add_space(15.0);
     }

@@ -70,6 +70,17 @@ impl Panel for Properties {
         let content = body;
         let mut col =
             ui.new_child(egui::UiBuilder::new().max_rect(content.shrink2(vec2(4.0, 2.0))));
+        if self.tab == 7 {
+            egui::ScrollArea::vertical().show(&mut col, |ui| {
+                if !layer
+                    .as_ref()
+                    .is_some_and(|path| crate::toon::panel(ui, cx, path, time))
+                {
+                    ui.label(text("Select a mesh or a model"));
+                }
+            });
+            return;
+        }
         if self.tab != 5 {
             widgets::text_at(
                 &col,
@@ -134,7 +145,7 @@ fn tab_column(ui: &Ui, cx: &mut PanelContext<'_>, rect: Rect, tab: &mut usize) {
         }
         if resp.clicked() {
             *tab = i;
-            if i != 5 {
+            if i != 5 && i != 7 {
                 widgets::unfinished(cx);
             }
         }
