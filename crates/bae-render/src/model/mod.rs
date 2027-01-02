@@ -408,6 +408,8 @@ pub enum AlphaMode {
 /// A metallic-roughness material (glTF's PBR model; OBJ materials map onto it).
 #[derive(Clone, Debug)]
 pub struct Material {
+    /// Source name before upload. A missing name is addressed by slot.
+    pub name: String,
     /// Linear RGBA.
     pub base_color: [f32; 4],
     pub base_texture: Option<TextureMap>,
@@ -434,6 +436,7 @@ pub struct Material {
 impl Default for Material {
     fn default() -> Self {
         Self {
+            name: String::new(),
             base_color: [0.8, 0.8, 0.8, 1.0],
             base_texture: None,
             normal_texture: None,

@@ -281,6 +281,7 @@ pub struct MeshModel {
     pub layer: PrimPath,
     pub model: crate::model::Shown,
     pub material: crate::light::Material,
+    pub toon: Option<Arc<crate::toon::Palette>>,
     /// Model space → comp space.
     pub matrix: DMat4,
     /// The lights that reach the layer.
@@ -3612,7 +3613,11 @@ impl Builder<'_, '_> {
             Some(light) => self.environment_input(comp, light, depth)?,
             None => None,
         };
-        let key = hash_of(&(key, environment.map(|e| self.nodes[e.input.index()].key)));
+        let key = hash_of(&(
+            key,
+            environment.map(|e| self.nodes[e.input.index()].key),
+            layer.toon.as_ref().map(|t| t.key),
+        ));
         let linear = self.linear;
         let node = self.push(Node {
             kind: NodeKind::Mesh(Box::new(MeshNode {
@@ -3621,6 +3626,7 @@ impl Builder<'_, '_> {
                     layer: layer.path.clone(),
                     model: mesh,
                     material: layer.material,
+                    toon: layer.toon.clone(),
                     matrix,
                     lights,
                     opacity: opacity.clamp(0.0, 1.0),

@@ -198,6 +198,7 @@ fn read_mtl(
         let rest = rest.trim();
         if key == "newmtl" {
             materials.push(Material {
+                name: rest.to_owned(),
                 roughness: 0.6,
                 ..Material::default()
             });

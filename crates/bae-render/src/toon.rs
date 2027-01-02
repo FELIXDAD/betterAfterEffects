@@ -1,0 +1,212 @@
+//! Layer-local cel materials. Keep the keys in the project, never on a shared
+//! mesh: two instances can have different palettes, lighting and timing.
+use serde_json::{Value as Json, json};
+use std::hash::{Hash, Hasher};
+
+pub const ATTR: &str = "material:toon";
+
+#[derive(Debug)]
+pub struct Palette {
+    pub key: u64,
+    values: Json,
+}
+
+pub fn rgb(s: &str) -> Option<[u8; 3]> {
+    let code = s.strip_prefix('#')?;
+    if code.len() != 6 || !code.is_ascii() {
+        return None;
+    }
+    let v = u32::from_str_radix(code, 16).ok()?;
+    Some([(v >> 16) as u8, (v >> 8) as u8, v as u8])
+}
+
+fn mix(a: &Json, b: &Json, t: f64) -> Json {
+    if let (Some(x), Some(y)) = (a.as_f64(), b.as_f64()) {
+        return json!(x + (y - x) * t);
+    }
+    if let (Some(x), Some(y)) = (a.as_str().and_then(rgb), b.as_str().and_then(rgb)) {
+        let [r, g, b] =
+            [0, 1, 2].map(|i| (f64::from(x[i]) * (1. - t) + f64::from(y[i]) * t).round() as u8);
+        return Json::String(format!("#{r:02X}{g:02X}{b:02X}"));
+    }
+    if let (Some(x), Some(y)) = (a.as_array(), b.as_array())
+        && x.len() == y.len()
+    {
+        return Json::Array(x.iter().zip(y).map(|(x, y)| mix(x, y, t)).collect());
+    }
+    a.clone()
+}
+
+fn merge(into: &mut Json, value: &Json) {
+    if let Some(fields) = value.as_object() {
+        if !into.is_object() {
+            *into = json!({});
+        }
+        for (k, v) in fields {
+            if k != "keys" && k != "frame" {
+                merge(&mut into[k], v);
+            }
+        }
+    } else {
+        *into = value.clone();
+    }
+}
+
+/// A missing property at a key must not interrupt another property's ramp.
+fn animate(value: &Json, out: &mut Json, frame: f64) {
+    merge(out, value);
+    let Some(keys) = value.get("keys").and_then(Json::as_array) else {
+        return;
+    };
+    let mut tracks = std::collections::BTreeMap::<(&str, Option<&str>), Vec<(f64, &Json)>>::new();
+    for key in keys {
+        let Some(t) = key["frame"].as_f64() else {
+            continue;
+        };
+        let Some(fields) = key.as_object() else {
+            continue;
+        };
+        for (k, v) in fields {
+            if k == "frame" || k == "keys" {
+                continue;
+            }
+            if let Some(inner) = v.as_object() {
+                for (field, val) in inner {
+                    tracks.entry((k, Some(field))).or_default().push((t, val));
+                }
+            } else {
+                tracks.entry((k, None)).or_default().push((t, v));
+            }
+        }
+    }
+    for ((field, sub), mut track) in tracks {
+        track.sort_by(|x, y| x.0.total_cmp(&y.0));
+        let j = track.partition_point(|(t, _)| *t <= frame + 1.0e-7);
+        let (t, a) = track[j.saturating_sub(1)];
+        let value = if j != 0 && j < track.len() {
+            let (end, b) = track[j];
+            mix(a, b, ((frame - t) / (end - t)).clamp(0., 1.))
+        } else {
+            a.clone()
+        };
+        if let Some(k) = sub {
+            if !out[field].is_object() {
+                out[field] = json!({});
+            }
+            out[field][k] = value;
+        } else {
+            out[field] = value;
+        }
+    }
+}
+
+/// Sample once per timeline frame, independently of the size of the model.
+impl Palette {
+    pub fn parse(src: &str, frame: f64) -> Option<Self> {
+        let settings: Json = serde_json::from_str(src).ok()?;
+        let root = settings.as_object()?;
+        let mut values = json!({});
+        for (name, entry) in root {
+            if entry.is_object() {
+                let mut sample = json!({});
+                animate(entry, &mut sample, frame);
+                values[name] = sample;
+            }
+        }
+        if values.as_object()?.is_empty() {
+            return None;
+        }
+        let mut h = rustc_hash::FxHasher::default();
+        values.to_string().hash(&mut h);
+        Some(Self {
+            key: h.finish(),
+            values,
+        })
+    }
+
+    pub fn at(&self, name: &str, index: usize) -> Json {
+        let mut out = json!({});
+        for id in ["*", &format!("#{index}"), name] {
+            if !id.is_empty() && self.values[id].is_object() {
+                merge(&mut out, &self.values[id]);
+            }
+        }
+        out
+    }
+
+    pub fn named(&self, name: &str) -> Json {
+        let mut out = json!({});
+        for id in ["*", name] {
+            if self.values[id].is_object() {
+                merge(&mut out, &self.values[id]);
+            }
+        }
+        out
+    }
+}
+
+// Storage layout shared with gpu/toon.wgsl and gpu/ink.wgsl.
+pub(crate) type Record = [[f32; 4]; 14];
+
+pub(crate) fn record(j: &Json, linear: bool, scale: f32, focal: f32) -> Record {
+    let mut a = [[0.; 4]; 14];
+    if j.as_object().is_none_or(|o| o.is_empty()) || j["enabled"].as_bool() == Some(false) {
+        return a;
+    }
+    let n = |v: &Json, d: f32| v.as_f64().map_or(d, |x| x as f32).clamp(0., 1.);
+    let color = |v: &Json, d: u8, w: f32| {
+        let [r, g, b] = v.as_str().and_then(rgb).unwrap_or([d; 3]).map(|c| {
+            let x = f32::from(c) / 255.;
+            if !linear {
+                x
+            } else if x <= 0.04045 {
+                x / 12.92
+            } else {
+                ((x + 0.055) / 1.055).powf(2.4)
+            }
+        });
+        [r, g, b, w]
+    };
+    let count = j["bands"].as_array().map_or(3, Vec::len).clamp(2, 4);
+    for i in 0..4 {
+        a[i] = color(&j["bands"][i], [64, 128, 192, 240][i], 1.);
+    }
+    for i in 0..count - 1 {
+        a[4][i] = n(&j["cuts"][i], (i + 1) as f32 / count as f32);
+        if i > 0 {
+            a[4][i] = a[4][i].max(a[4][i - 1]);
+        }
+        a[5][i] = n(&j["softness"][i], 0.) * 0.5;
+    }
+    a[4][3] = count as f32;
+    for (i, key) in ["highlight", "rim", "shadow"].into_iter().enumerate() {
+        a[i + 6] = color(
+            &j[key]["color"],
+            if i == 2 { 0 } else { 255 },
+            n(&j[key]["opacity"], if i == 2 { 0.6 } else { 0. }),
+        );
+    }
+    a[9] = [
+        n(&j["highlight"]["threshold"], 0.98),
+        n(&j["rim"]["width"], 0.12),
+        f32::from(j["shadow"]["only"].as_bool().unwrap_or(false)),
+        focal,
+    ];
+    for (i, k) in ["outline", "crease", "seam"].into_iter().enumerate() {
+        let line = &j[k];
+        let width = (line["width"].as_f64().unwrap_or(0.) as f32).clamp(0., 32.) * scale;
+        let sign = if line["perspective"] == true && focal > 0. {
+            -1.
+        } else {
+            1.
+        };
+        a[i + 10] = color(&line["color"], 16, sign * width);
+    }
+    a[13][0] = (j["creaseAngle"]
+        .as_f64()
+        .unwrap_or(45.)
+        .clamp(0., 180.)
+        .to_radians()
+        .cos()) as f32;
+    a
+}

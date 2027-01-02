@@ -822,6 +822,15 @@ impl AnimEvaluator {
         {
             out.material = material(m, ec.advanced_3d);
         }
+        if out.matrix_3d.is_some()
+            && let Some(src) = stage
+                .prim(&l.path)
+                .and_then(|v| v.value(crate::toon::ATTR)?.as_str())
+        {
+            out.toon =
+                crate::toon::Palette::parse(src, ec.time.as_seconds() * ec.frame_rate.as_f64())
+                    .map(Arc::new);
+        }
         out.opacity = l.opacity.clamp(0.0, 1.0) as f32;
         out.blend_mode = BlendMode::from_token(&l.blend_mode).unwrap_or_else(|| {
             self.warn(format!("{}: unknown blend mode `{}`", l.path, l.blend_mode));

@@ -504,6 +504,7 @@ impl Reader<'_> {
             [v.x, v.y, v.z].map(|v| super::srgb_to_linear((v as f32).max(0.0)))
         };
         let mut out = Material {
+            name: m.element.name.to_string(),
             srgb_colors: true,
             alpha_mode: AlphaMode::Auto,
             ..Material::default()

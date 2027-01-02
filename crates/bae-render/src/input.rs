@@ -437,6 +437,8 @@ pub struct RenderLayer {
     pub content_samples: Arc<[LayerContent]>,
     /// Material Options of 3D layers (data only for now).
     pub material: Material,
+    /// Per-layer overrides, evaluated at this composition frame.
+    pub toon: Option<Arc<crate::toon::Palette>>,
     /// AE's Continuously Rasterize switch (`collapse_transformation`): vector
     /// footage is drawn at the layer's composition transform instead of at
     /// its own size and then transformed. Shape and text layers always are.
@@ -623,6 +625,7 @@ impl RenderLayer {
             motion_samples: Arc::new([]),
             content_samples: Arc::new([]),
             material: Material::default(),
+            toon: None,
             continuous: false,
             read_precomps: Vec::new(),
             transition: None,
@@ -707,6 +710,7 @@ impl RenderLayer {
         if let Some(m) = &self.matrix_3d {
             hash_mat4(m, h);
             self.material.hash_into(h);
+            self.toon.as_ref().map(|t| t.key).hash(h);
         }
         self.content_samples.len().hash(h);
         for content in self.content_samples.iter() {

@@ -5,6 +5,8 @@
 //! (`exec/env.rs`) live here too: models read them, and the background
 //! ([`crate::graph::SkyNode`]) draws them.
 
+mod ink;
+
 use std::sync::{Arc, Weak};
 
 use bae_gpu::wgpu;
@@ -89,12 +91,14 @@ fn draw_part(
     part: &GpuPart,
     moving: &wgpu::Buffer,
     material: &GpuMaterial,
+    offset: u32,
 ) {
     pass.set_bind_group(1, &material.group, &[]);
     pass.set_vertex_buffer(0, moving.slice(..));
     pass.set_vertex_buffer(1, part.fixed.slice(..));
     pass.set_index_buffer(part.indices.slice(..), wgpu::IndexFormat::Uint32);
-    pass.draw_indexed(0..part.count, 0, 0..1);
+    let index = offset + part.material as u32;
+    pass.draw_indexed(0..part.count, 0, index..index + 1);
 }
 
 /// A model on the GPU.
@@ -189,6 +193,7 @@ pub(crate) struct MeshPipelines {
     /// The poses of this frame and the last.
     poses: Vec<GpuPose>,
     attachments: Option<Attachments>,
+    ink: FxHashMap<(wgpu::TextureFormat, u32), ink::Ink>,
     env: EnvPipelines,
     /// Bound when no environment light has a picture.
     no_env: wgpu::TextureView,
@@ -256,8 +261,24 @@ fn camera_pipeline(
     module: &wgpu::ShaderModule,
     layout: &wgpu::PipelineLayout,
     (format, cull, count): (wgpu::TextureFormat, Option<wgpu::Face>, u32),
+    cel: bool,
 ) -> wgpu::RenderPipeline {
     crate::compiling("3D models");
+    let target = |format, blend| {
+        Some(wgpu::ColorTargetState {
+            format,
+            blend,
+            write_mask: wgpu::ColorWrites::ALL,
+        })
+    };
+    let targets = [
+        target(
+            format,
+            cull.map(|_| wgpu::BlendState::PREMULTIPLIED_ALPHA_BLENDING),
+        ),
+        target(DEPTH_OUT, None),
+        target(DEPTH_OUT, None),
+    ];
     device.create_render_pipeline(&wgpu::RenderPipelineDescriptor {
         label: Some("bae-render.mesh"),
         layout: Some(layout),
@@ -284,23 +305,12 @@ fn camera_pipeline(
         },
         fragment: Some(wgpu::FragmentState {
             module,
-            entry_point: Some("fs_mesh"),
+            entry_point: Some(if cel { "fs_cel" } else { "fs_mesh" }),
             compilation_options: wgpu::PipelineCompilationOptions {
                 constants: &[("SAMPLES", f64::from(count))],
                 ..Default::default()
             },
-            targets: &[
-                Some(wgpu::ColorTargetState {
-                    format,
-                    blend: cull.map(|_| wgpu::BlendState::PREMULTIPLIED_ALPHA_BLENDING),
-                    write_mask: wgpu::ColorWrites::ALL,
-                }),
-                Some(wgpu::ColorTargetState {
-                    format: DEPTH_OUT,
-                    blend: None,
-                    write_mask: wgpu::ColorWrites::ALL,
-                }),
-            ],
+            targets: &targets[..if cel { 3 } else { 2 }],
         }),
         multiview_mask: None,
         cache: None,
@@ -531,6 +541,7 @@ impl MeshPipelines {
                     wgsl!("../gpu/mesh_material.wgsl"),
                     wgsl!("../gpu/surface.wgsl"),
                     wgsl!("../gpu/mesh.wgsl"),
+                    wgsl!("../gpu/toon.wgsl"),
                 ]
                 .concat()
                 .into(),
@@ -695,6 +706,7 @@ impl MeshPipelines {
             pose: None,
             poses: Vec::new(),
             attachments: None,
+            ink: FxHashMap::default(),
             env: EnvPipelines::new(device),
             no_env,
             studio: None,
@@ -747,7 +759,7 @@ impl MeshPipelines {
                     {
                         continue;
                     }
-                    let made = camera_pipeline(device, &module, &layout, key);
+                    let made = camera_pipeline(device, &module, &layout, key, false);
                     with(&mut |p| {
                         p.pipelines.entry(key).or_insert_with(|| made.clone());
                     });
@@ -887,7 +899,7 @@ impl MeshPipelines {
         let key = (format, cull, count);
         self.pipelines
             .entry(key)
-            .or_insert_with(|| camera_pipeline(device, module, layout, key))
+            .or_insert_with(|| camera_pipeline(device, module, layout, key, false))
     }
 
     /// The model's GPU data (uploaded on first use; models gone are dropped).
@@ -1516,13 +1528,50 @@ pub(crate) fn encode(
     {
         p.attachments = Some(Attachments::new(device, size, format, samples));
     }
+    let cel = node.models.iter().any(|m| m.toon.is_some());
+    let mut cameras = FxHashMap::default();
+    let ink = if cel {
+        let ink = p.ink.entry((format, samples)).or_insert_with(|| {
+            ink::Ink::new(
+                device,
+                format,
+                samples,
+                size,
+                [&p.frame_layout, &p.material_layout, &p.env_layout],
+            )
+        });
+        for side in [None, Some(wgpu::Face::Front), Some(wgpu::Face::Back)] {
+            if side.is_none() || !transparent.is_empty() {
+                cameras.insert(side, ink.camera(device, &p.module, format, side, samples));
+            }
+        }
+        Some(ink.prepare(device, node, target, samples))
+    } else {
+        None
+    };
+    let pipeline = |side| {
+        cameras
+            .get(&side)
+            .unwrap_or_else(|| &p.pipelines[&(format, side, samples)])
+    };
     let attachments = p.attachments.as_ref().unwrap();
+    let features = cel.then(|| wgpu::RenderPassColorAttachment {
+        view: &p.ink[&(format, samples)].features,
+        depth_slice: None,
+        resolve_target: None,
+        ops: wgpu::Operations {
+            load: wgpu::LoadOp::Clear(wgpu::Color::TRANSPARENT),
+            store: wgpu::StoreOp::Store,
+        },
+    });
+    let targets = [
+        attachments.color(0, Some(&target.view)),
+        attachments.color(1, depth_out.map(|d| &d.view)),
+        features,
+    ];
     let mut pass = encoder.begin_render_pass(&wgpu::RenderPassDescriptor {
         label: Some("bae-render.mesh"),
-        color_attachments: &[
-            attachments.color(0, Some(&target.view)),
-            attachments.color(1, depth_out.map(|d| &d.view)),
-        ],
+        color_attachments: &targets[..if cel { 3 } else { 2 }],
         depth_stencil_attachment: Some(wgpu::RenderPassDepthStencilAttachment {
             view: &attachments.depth,
             depth_ops: Some(wgpu::Operations {
@@ -1537,16 +1586,20 @@ pub(crate) fn encode(
     });
     pass.set_viewport(0.0, 0.0, w.max(1) as f32, h.max(1) as f32, 0.0, 1.0);
     pass.set_scissor_rect(0, 0, w.max(1), h.max(1));
-    pass.set_pipeline(&p.pipelines[&(format, None, samples)]);
+    pass.set_pipeline(pipeline(None));
+    if let Some(draw) = &ink {
+        pass.set_bind_group(3, &draw.palette, &[]);
+    }
+    let offset = |i: usize| ink.as_ref().map_or(0, |draw| draw.offsets[i]);
     let mut count = map_draws;
-    for (drawn, frame, env_group) in &draws {
+    for (i, (drawn, frame, env_group)) in draws.iter().enumerate() {
         pass.set_bind_group(0, frame, &[]);
         pass.set_bind_group(2, env_group, &[]);
         let gpu = &p.models[&drawn.0];
         for (part, moving) in p.parts(*drawn) {
             let material = &gpu.materials[part.material];
             if !material.blend {
-                draw_part(&mut pass, part, moving, material);
+                draw_part(&mut pass, part, moving, material, offset(i));
                 count += 1;
             }
         }
@@ -1571,10 +1624,14 @@ pub(crate) fn encode(
             } else {
                 wgpu::Face::Back
             };
-            pass.set_pipeline(&p.pipelines[&(format, Some(cull), samples)]);
-            draw_part(&mut pass, part, moving, material);
+            pass.set_pipeline(pipeline(Some(cull)));
+            draw_part(&mut pass, part, moving, material, offset(i));
             count += 1;
         }
+    }
+    drop(pass);
+    if let Some(draw) = ink {
+        count += p.ink[&(format, samples)].paint(encoder, target, draw);
     }
     count
 }
@@ -1701,7 +1758,7 @@ pub(crate) fn encode_shadows(
         pass.set_bind_group(0, group, &[]);
         for (part, moving) in p.parts(*drawn) {
             let material = &p.models[&drawn.0].materials[part.material];
-            draw_part(&mut pass, part, moving, material);
+            draw_part(&mut pass, part, moving, material, 0);
             count += 1;
         }
     }
@@ -1965,7 +2022,7 @@ fn draw_light_maps(
             pass.set_bind_group(0, group, &[]);
             for (part, moving) in p.parts(*drawn) {
                 let material = &p.models[&drawn.0].materials[part.material];
-                draw_part(&mut pass, part, moving, material);
+                draw_part(&mut pass, part, moving, material, 0);
                 draws += 1;
             }
         }
