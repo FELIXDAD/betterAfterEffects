@@ -532,3 +532,60 @@ fn everything_has_chinese() {
         assert!(bae_ui::i18n::has_translation(text), "{text}");
     }
 }
+
+#[test]
+fn scrolling_four_thousand_sources() {
+    use std::{sync::atomic::Ordering, time::Instant};
+    let mut fx = Fx::new(true);
+    let mut last = None;
+    for i in 0..4000 {
+        let path = format!("/P{i:04}");
+        last = Some(fx.make(&path, "Comp", Some(&format!("Shot {i:04}")), 0));
+        fx.run("attr.set",json!({"path":path,"attr":"source:format","value":bae_model::Value::String(["psd","ai","aep","prproj","blend","drp"][i%6].into())}));
+    }
+    let scroll = || {
+        vec![
+            Event::PointerMoved(pos2(180., 420.)),
+            Event::MouseWheel {
+                unit: egui::MouseWheelUnit::Point,
+                delta: vec2(0., -48.),
+                phase: egui::TouchPhase::Move,
+                modifiers: Default::default(),
+            },
+        ]
+    };
+    for view in [View::List, View::Icons] {
+        fx.panel.set_view(view);
+        for before in [true, false] {
+            BASELINE.store(before, Ordering::Relaxed);
+            for _ in 0..12 {
+                fx.frame(scroll());
+            }
+            let start = Instant::now();
+            let mut rows = std::collections::BTreeSet::new();
+            for _ in 0..80 {
+                fx.frame(scroll());
+                for (s, _) in &fx.written {
+                    if s.starts_with("Shot") {
+                        rows.insert(s.clone());
+                    }
+                }
+            }
+            println!(
+                "SCROLL view={view:?} baseline={before} us_per_pass={} visited={}",
+                start.elapsed().as_micros() / 80,
+                rows.len()
+            );
+            assert!(rows.len() > 30);
+        }
+        fx.panel.scroll_to_item(last.clone().unwrap());
+        for _ in 0..25 {
+            fx.frame(vec![]);
+        }
+        assert!(fx.written.iter().any(|(s, _)| s.contains("3999")));
+        fx.panel.scroll_to_item(PrimPath::new("/P0000").unwrap());
+        for _ in 0..25 {
+            fx.frame(vec![]);
+        }
+    }
+}

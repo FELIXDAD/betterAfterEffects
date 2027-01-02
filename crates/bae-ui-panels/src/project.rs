@@ -530,7 +530,10 @@ impl ProjectPanel {
         item: Item<'_>,
         kinds: &Kinds,
     ) {
-        if *item.kind != Kind::Folder && bae_ui::file_icon::paint(p, stage, item.path, at) {
+        if !BASELINE.load(std::sync::atomic::Ordering::Relaxed)
+            && *item.kind != Kind::Folder
+            && bae_ui::file_icon::paint(p, stage, item.path, at)
+        {
             return;
         }
         // AE: footage that cannot be shown has the colour-bars icon.
@@ -1018,13 +1021,24 @@ impl ProjectPanel {
                 let width = ui.available_width();
                 let cell = CELL + PICTURE * (self.icon_scale - 1.0);
                 let across = ((width / cell.x).floor() as usize).max(1);
-                let (area, visible) = self.visible_bands(ui, list.rows, across, width, cell.y);
-                for band in visible {
-                    let line = &list.rows[band * across..];
-                    for (i, row) in line.iter().take(across).enumerate() {
-                        let at = area.min + vec2(cell.x * i as f32, band as f32 * cell.y);
-                        let at = Rect::from_min_size(at, cell);
-                        self.cell(ui, cx, list, row, at, selected, done);
+                if BASELINE.load(std::sync::atomic::Ordering::Relaxed) {
+                    for line in list.rows.chunks(across) {
+                        let (_, band) = ui.allocate_space(vec2(width, cell.y));
+                        for (i, row) in line.iter().enumerate() {
+                            let at = band.min + vec2(cell.x * i as f32, 0.0);
+                            let at = Rect::from_min_size(at, cell);
+                            self.cell(ui, cx, list, row, at, selected, done);
+                        }
+                    }
+                } else {
+                    let (area, visible) = self.visible_bands(ui, list.rows, across, width, cell.y);
+                    for band in visible {
+                        let line = &list.rows[band * across..];
+                        for (i, row) in line.iter().take(across).enumerate() {
+                            let at = area.min + vec2(cell.x * i as f32, band as f32 * cell.y);
+                            let at = Rect::from_min_size(at, cell);
+                            self.cell(ui, cx, list, row, at, selected, done);
+                        }
                     }
                 }
                 self.blank(ui, cx, selected);
@@ -1361,11 +1375,27 @@ impl Panel for ProjectPanel {
                         .show(ui, |ui| {
                             // Rows touch: each is 18 pt plus its line (AE).
                             ui.spacing_mut().item_spacing.y = 0.0;
-                            let (area, visible) = self.visible_bands(ui, &rows, 1, width, look.row);
-                            for i in visible {
-                                let at = area.min + vec2(0., i as f32 * look.row);
-                                let rect = Rect::from_min_size(at, vec2(width, look.row));
-                                self.row(ui, cx, &list, &rows[i], rect, &mut selected, &mut done);
+                            if BASELINE.load(std::sync::atomic::Ordering::Relaxed) {
+                                for row in &*rows {
+                                    let (_, rect) = ui.allocate_space(vec2(width, look.row));
+                                    self.row(ui, cx, &list, row, rect, &mut selected, &mut done);
+                                }
+                            } else {
+                                let (area, visible) =
+                                    self.visible_bands(ui, &rows, 1, width, look.row);
+                                for i in visible {
+                                    let at = area.min + vec2(0., i as f32 * look.row);
+                                    let rect = Rect::from_min_size(at, vec2(width, look.row));
+                                    self.row(
+                                        ui,
+                                        cx,
+                                        &list,
+                                        &rows[i],
+                                        rect,
+                                        &mut selected,
+                                        &mut done,
+                                    );
+                                }
                             }
                             self.blank(ui, cx, &mut selected);
                         });
@@ -1458,3 +1488,5 @@ pub const ZH: &[(&str, &str)] = &[
 
 #[cfg(test)]
 mod tests;
+
+static BASELINE: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
