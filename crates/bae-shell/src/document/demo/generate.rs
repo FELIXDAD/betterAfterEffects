@@ -1,7 +1,7 @@
 //! Rebuild the self-contained walkthrough with the same commands as the editors.
 //! Only the preview-tour build needs this authoring code.
-use super::author::{Builder, float, vec3, text, time};
 use super::Document;
+use super::author::{Builder, float, text, time, vec3};
 use anyhow::{Context, Result};
 use bae_model::TileFormat;
 use serde_json::{Value as Json, json};
@@ -31,7 +31,6 @@ const FACES: [&str; 6] = [
 fn color(v: [f64; 4]) -> Json {
     json!({"type":"color","value":v})
 }
-
 
 /// A single, editable filled outline, with mitered corners.
 fn ribbon(points: &[Point], half: f64) -> Vec<Point> {

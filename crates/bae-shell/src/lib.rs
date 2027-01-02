@@ -133,7 +133,11 @@ pub fn main(program: Program) -> ExitCode {
     let mut builder = AppBuilder::new();
     builder.insert_resource(dirs.clone());
     let app = assemble(program, builder).build();
-    if bae_platform::is_suite() && std::env::args_os().nth(1).is_some_and(|s| s == "--assemble-911") {
+    if bae_platform::is_suite()
+        && std::env::args_os()
+            .nth(1)
+            .is_some_and(|s| s == "--assemble-911")
+    {
         return document::demo::link::run(&app, &dirs);
     }
     startup::run(app, dirs)

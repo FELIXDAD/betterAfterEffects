@@ -10,7 +10,7 @@ use std::ops::RangeInclusive;
 
 pub(crate) fn register() {
     bae_ui::i18n::register(&[
-        ("Cel shading", "卡通"),
+        ("Cel shading", "卡通 · 平涂"),
         ("All materials", "全部材质"),
         ("Cel bands", "明暗阶数"),
         ("Threshold", "分界"),
@@ -208,7 +208,12 @@ pub(crate) fn panel(ui: &mut Ui, cx: &mut PanelContext<'_>, layer: &PrimPath, no
     let mut selected = ui
         .ctx()
         .data(|d| d.get_temp::<String>(key))
-        .unwrap_or_else(|| "*".to_string());
+        .unwrap_or_else(|| {
+            view.value("preview:paint")
+                .and_then(|v| v.as_str())
+                .unwrap_or("*")
+                .to_owned()
+        });
     let session = crate::common::session(cx.resources);
     let mut slots = vec!["*".to_string()];
     if let Some((_, model)) = crate::actions::model_layers(cx.stage, &session)

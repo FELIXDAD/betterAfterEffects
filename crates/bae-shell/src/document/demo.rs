@@ -5,9 +5,9 @@ use crate::ui::Workspace;
 use bae_model::{PrimPath, Time};
 use serde::Deserialize;
 use std::path::Path;
+mod author;
 #[cfg(feature = "preview-tour")]
 mod generate;
-mod author;
 pub(crate) mod link;
 
 pub(crate) fn load(doc: &mut Document, dirs: Option<&bae_platform::AppDirs>) -> anyhow::Result<()> {
@@ -52,6 +52,8 @@ pub(super) struct Views {
     cube: PrimPath,
     icons: PrimPath,
     clip: PrimPath,
+    #[serde(default)]
+    start: Option<f64>,
 }
 
 pub(super) fn bookmarks(stage: &bae_model::Stage) -> Option<Views> {
@@ -70,22 +72,24 @@ pub(crate) fn show(doc: &Document, work: &mut Workspace, file: Option<&Path>) ->
         return false;
     }
     let target = match file.and_then(Path::file_name).and_then(|s| s.to_str()) {
-        Some("1 标志.bai") => "draw",
-        Some("2 背景.bps") => "photo",
-        Some("3 片头.bae") => "motion",
-        Some("4 三维.bblend") => "blend",
-        Some("6 调色.brp") => "leonardo_color",
-        Some("5 成片.bpr" | "演示.bae") | None => "edit",
+        Some("1 标志.bai" | "911 标注.bai") => "draw",
+        Some("2 背景.bps" | "911 背景.bps") => "photo",
+        Some("3 片头.bae" | "911 包装.bae") => "motion",
+        Some("4 三维.bblend" | "911 影棚.bblend") => "blend",
+        Some("6 调色.brp" | "911 调色.brp") => "leonardo_color",
+        Some("5 成片.bpr" | "演示.bae" | "911 成片.bpr") | None => "edit",
         _ => return false,
     };
     let stage = doc.stage();
     let Some(v) = &doc.walkthrough else {
         return false;
     };
-    if let Some(comp) = v.cube.parent().and_then(|p| p.parent()) {
+    if v.start.is_none()
+        && let Some(comp) = v.cube.parent().and_then(|p| p.parent())
+    {
         bae_render::cycles::warm_walkthrough(stage, comp, doc.location().map(Path::to_owned));
     }
-    let t = Some(Time::from_seconds(2.16));
+    let t = Some(Time::from_seconds(v.start.unwrap_or(2.16)));
     let mut comps = [&v.icons, &v.cube, &v.intro];
     if target == "blend" {
         comps.swap(1, 2);

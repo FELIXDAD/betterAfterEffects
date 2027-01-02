@@ -485,8 +485,11 @@ pub fn warm_walkthrough(stage: &Stage, comp: PrimPath, place: Option<PathBuf>) {
                 let Ok(ec) = eval.evaluate_comp(&stage, &comp, time) else {
                     return;
                 };
-                let camera = crate::anim::active_camera(&stage, &ec, crate::LayerSwitchUse::CURRENT)
-                    .unwrap_or_else(|| Camera::default_for(ec.width, ec.height, ec.pixel_aspect));
+                let camera =
+                    crate::anim::active_camera(&stage, &ec, crate::LayerSwitchUse::CURRENT)
+                        .unwrap_or_else(|| {
+                            Camera::default_for(ec.width, ec.height, ec.pixel_aspect)
+                        });
                 let Some(scene) = Scene::evaluate(&stage, &ec, camera, &assets, true) else {
                     return;
                 };

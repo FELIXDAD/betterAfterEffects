@@ -190,7 +190,13 @@ pub(crate) fn expand(
         .prim(layer)
         .and_then(|v| v.value("source"))
         .and_then(|v| v.as_prim_ref());
-    let (face, path) = if crate::common::is_3d(stage, layer) {
+    let studio = source.and_then(|comp| {
+        let subject = stage.prim(comp)?.value("preview:subject")?.as_prim_ref()?;
+        (comp.is_ancestor_of(subject) && stage.has_prim(subject)).then_some(subject)
+    });
+    let (face, path) = if let Some(subject) = studio {
+        ("blend", subject)
+    } else if crate::common::is_3d(stage, layer) {
         ("blend", layer)
     } else if let Some(p) = source
         && bae_model::document::shown(stage, p, None).is_some()

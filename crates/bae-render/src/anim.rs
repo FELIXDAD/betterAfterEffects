@@ -1734,7 +1734,11 @@ fn draft_3d(stage: &Stage, comp: &PrimPath) -> bool {
 }
 
 /// The comp's active camera (03 picks it, AE-CMP-423).
-pub(crate) fn active_camera(stage: &Stage, ec: &EvaluatedComp, switches: LayerSwitchUse) -> Option<Camera> {
+pub(crate) fn active_camera(
+    stage: &Stage,
+    ec: &EvaluatedComp,
+    switches: LayerSwitchUse,
+) -> Option<Camera> {
     let layer = match switches.solo {
         true => ec.layers.get(ec.camera?)?,
         false => {
@@ -1745,12 +1749,17 @@ pub(crate) fn active_camera(stage: &Stage, ec: &EvaluatedComp, switches: LayerSw
     let c: &CameraState = layer.camera.as_ref()?;
     // A positive pixel scale selects an orthographic camera. No extra
     // evaluation on normal cameras, including imports from older versions.
-    let projection = stage.prim(&layer.path)
+    let projection = stage
+        .prim(&layer.path)
         .and_then(|v| v.attr("camera:ortho_scale"))
-        .and_then(|_| bae_anim::evaluate_attribute(stage, &layer.path, "camera:ortho_scale", ec.time).ok())
+        .and_then(|_| {
+            bae_anim::evaluate_attribute(stage, &layer.path, "camera:ortho_scale", ec.time).ok()
+        })
         .and_then(|v| v.as_f64())
         .filter(|s| *s > 0. && s.is_finite())
-        .map_or(crate::camera::Projection::Perspective, |scale| crate::camera::Projection::Orthographic { scale });
+        .map_or(crate::camera::Projection::Perspective, |scale| {
+            crate::camera::Projection::Orthographic { scale }
+        });
     Some(Camera {
         world: c.world_matrix,
         zoom: c.zoom,
