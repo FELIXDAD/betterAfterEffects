@@ -734,6 +734,7 @@ impl AppMenu {
 
     /// Use the same submenus for the compact caption. In particular, keep
     /// dynamic items, enabled states and key labels in sync with the shell.
+    #[cfg(any(target_os = "macos", windows))]
     pub fn show_heading(
         &self,
         window: &winit::window::Window,

@@ -18,7 +18,7 @@ use winit::window::Window;
 use crate::files::{FileDialogs, NoDialogs, UnsavedChoice};
 #[cfg(any(target_os = "macos", windows, target_os = "linux"))]
 use crate::i18n::tr;
-#[cfg(any(target_os = "macos", windows))]
+#[cfg(any(target_os = "macos", windows, target_os = "linux"))]
 use bae_model::project::{BAEZ_EXTENSION, PROJECT_EXTENSIONS};
 
 /// The native dialogs, as sheets / owned windows of `parent`.

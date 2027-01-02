@@ -6454,6 +6454,7 @@ impl Shell {
         let Some(view) = self.view.as_ref() else {
             return;
         };
+        #[cfg(any(target_os = "macos", windows))]
         if let Some((index, pos)) = bae_ui::suite::caption::take_menu(&view.egui_ctx)
             && let Some(menu) = &self.menu
         {
