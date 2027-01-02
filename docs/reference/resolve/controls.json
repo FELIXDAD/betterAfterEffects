@@ -6755,5 +6755,1107 @@
     "headerSample": "「一级 -校色轮」标题里，亮度高于 220 的像素纵向跨度是 14 点，按缩放 2 折合 28 物理像素。",
     "pointSize": "没确认",
     "fontName": "没确认"
+  },
+  "edit": {
+    "timeline": {
+      "tools": [
+        {
+          "role": "AXMenuButton",
+          "label": "时间线显示选项",
+          "x": 456,
+          "y": 515,
+          "w": 30,
+          "h": 30,
+          "value": null
+        },
+        {
+          "role": "AXCheckBox",
+          "label": "显示关键帧托盘",
+          "x": 496,
+          "y": 515,
+          "w": 30,
+          "h": 30,
+          "value": "0"
+        },
+        {
+          "role": "AXButton",
+          "label": "旁白",
+          "x": 536,
+          "y": 515,
+          "w": 30,
+          "h": 30,
+          "value": null
+        },
+        {
+          "role": "AXCheckBox",
+          "label": "动态修剪模式（滑移Slip）",
+          "x": 777,
+          "y": 515,
+          "w": 30,
+          "h": 30,
+          "value": "0"
+        },
+        {
+          "role": "AXCheckBox",
+          "label": "位置锁定",
+          "x": 1039,
+          "y": 515,
+          "w": 30,
+          "h": 30,
+          "value": "0"
+        },
+        {
+          "role": "AXButton",
+          "label": "旗标",
+          "x": 1090,
+          "y": 515,
+          "w": 18,
+          "h": 30,
+          "value": null
+        },
+        {
+          "role": "AXMenuButton",
+          "label": "旗标",
+          "x": 1112,
+          "y": 520,
+          "w": 11,
+          "h": 19,
+          "value": null
+        },
+        {
+          "role": "AXButton",
+          "label": "标记",
+          "x": 1133,
+          "y": 515,
+          "w": 18,
+          "h": 30,
+          "value": null
+        },
+        {
+          "role": "AXMenuButton",
+          "label": "标记",
+          "x": 1155,
+          "y": 520,
+          "w": 11,
+          "h": 19,
+          "value": null
+        },
+        {
+          "role": "AXButton",
+          "label": "缩小",
+          "x": 1307,
+          "y": 522,
+          "w": 16,
+          "h": 16,
+          "value": null
+        },
+        {
+          "role": "AXButton",
+          "label": "放大",
+          "x": 1415,
+          "y": 522,
+          "w": 16,
+          "h": 16,
+          "value": null
+        },
+        {
+          "role": "AXCheckBox",
+          "label": "全览缩放",
+          "x": 1187,
+          "y": 515,
+          "w": 30,
+          "h": 30,
+          "value": "0"
+        },
+        {
+          "role": "AXCheckBox",
+          "label": "细节缩放",
+          "x": 1227,
+          "y": 515,
+          "w": 30,
+          "h": 30,
+          "value": "0"
+        },
+        {
+          "role": "AXCheckBox",
+          "label": "自定缩放",
+          "x": 1267,
+          "y": 515,
+          "w": 30,
+          "h": 30,
+          "value": "1"
+        },
+        {
+          "role": "AXCheckBox",
+          "label": "选择模式",
+          "x": 657,
+          "y": 515,
+          "w": 30,
+          "h": 30,
+          "value": "1"
+        },
+        {
+          "role": "AXCheckBox",
+          "label": "修剪编辑模式",
+          "x": 697,
+          "y": 515,
+          "w": 30,
+          "h": 30,
+          "value": "0"
+        },
+        {
+          "role": "AXCheckBox",
+          "label": "刀片编辑模式",
+          "x": 737,
+          "y": 515,
+          "w": 30,
+          "h": 30,
+          "value": "0"
+        },
+        {
+          "role": "AXButton",
+          "label": "插入片段",
+          "x": 828,
+          "y": 515,
+          "w": 30,
+          "h": 30,
+          "value": null
+        },
+        {
+          "role": "AXButton",
+          "label": "覆盖片段",
+          "x": 868,
+          "y": 515,
+          "w": 30,
+          "h": 30,
+          "value": null
+        },
+        {
+          "role": "AXButton",
+          "label": "替换片段",
+          "x": 908,
+          "y": 515,
+          "w": 30,
+          "h": 30,
+          "value": null
+        },
+        {
+          "role": "AXCheckBox",
+          "label": "吸附",
+          "x": 959,
+          "y": 515,
+          "w": 30,
+          "h": 30,
+          "value": "1"
+        },
+        {
+          "role": "AXCheckBox",
+          "label": "链接所选",
+          "x": 999,
+          "y": 515,
+          "w": 30,
+          "h": 30,
+          "value": "1"
+        },
+        {
+          "role": "AXCheckBox",
+          "label": "静音",
+          "x": 1525,
+          "y": 517,
+          "w": 25,
+          "h": 25,
+          "value": "0"
+        },
+        {
+          "role": "AXCheckBox",
+          "label": "DIM",
+          "x": 1642,
+          "y": 520,
+          "w": 40,
+          "h": 19,
+          "value": "0"
+        }
+      ],
+      "snapping": "「吸附」初始值是 1。关掉之后时间线怎么对齐，没确认。",
+      "trimModes": [
+        "选择模式",
+        "修剪编辑模式",
+        "刀片编辑模式",
+        "动态修剪模式（滑移Slip）"
+      ],
+      "note": "打开剪辑页时，选择模式和吸附、链接所选是开的。细节缩放后来被打开，用来看清片段。"
+    },
+    "inspector": {
+      "emptyBeforeSelection": "没选中时间线片段时，检查器画面上是「没有可检查的项目」。这句话不在辅助功能树里，是从截图读到的。",
+      "tabs": [
+        "视频",
+        "音频",
+        "特效",
+        "转场",
+        "图像",
+        "文件"
+      ],
+      "tabsNotOpened": [
+        "特效",
+        "转场",
+        "图像"
+      ],
+      "tabsNotOpenedNote": "在这条纯色发生器上，特效、转场、图像三个标签点过，选中状态没有留在它们上面。里面的控件没确认。",
+      "audio": [
+        {
+          "role": "AXStaticText",
+          "label": "0.0",
+          "x": 1588,
+          "y": 148,
+          "w": 54,
+          "h": 20
+        },
+        {
+          "role": "AXStaticText",
+          "label": "音量",
+          "x": 1308,
+          "y": 148,
+          "w": 130,
+          "h": 20
+        },
+        {
+          "role": "AXStaticText",
+          "label": "音量",
+          "x": 1357,
+          "y": 119,
+          "w": 24,
+          "h": 18
+        },
+        {
+          "role": "AXButton",
+          "label": "Create Preset",
+          "x": 1634,
+          "y": 119,
+          "w": 18,
+          "h": 18,
+          "value": null
+        },
+        {
+          "role": "AXStaticText",
+          "label": "0.0",
+          "x": 1588,
+          "y": 213,
+          "w": 54,
+          "h": 20
+        },
+        {
+          "role": "AXStaticText",
+          "label": "声像",
+          "x": 1308,
+          "y": 213,
+          "w": 130,
+          "h": 20
+        },
+        {
+          "role": "AXStaticText",
+          "label": "声像",
+          "x": 1357,
+          "y": 184,
+          "w": 24,
+          "h": 18
+        },
+        {
+          "role": "AXButton",
+          "label": "Create Preset",
+          "x": 1634,
+          "y": 184,
+          "w": 18,
+          "h": 18,
+          "value": null
+        },
+        {
+          "role": "AXStaticText",
+          "label": "0",
+          "x": 1588,
+          "y": 278,
+          "w": 54,
+          "h": 20
+        },
+        {
+          "role": "AXStaticText",
+          "label": "半音",
+          "x": 1308,
+          "y": 278,
+          "w": 130,
+          "h": 20
+        },
+        {
+          "role": "AXStaticText",
+          "label": "0",
+          "x": 1588,
+          "y": 303,
+          "w": 54,
+          "h": 20
+        },
+        {
+          "role": "AXStaticText",
+          "label": "音分",
+          "x": 1308,
+          "y": 303,
+          "w": 130,
+          "h": 20
+        },
+        {
+          "role": "AXStaticText",
+          "label": "音调",
+          "x": 1357,
+          "y": 249,
+          "w": 24,
+          "h": 18
+        },
+        {
+          "role": "AXButton",
+          "label": "Create Preset",
+          "x": 1634,
+          "y": 249,
+          "w": 18,
+          "h": 18,
+          "value": null
+        },
+        {
+          "role": "AXStaticText",
+          "label": "方向",
+          "x": 1308,
+          "y": 368,
+          "w": 130,
+          "h": 20
+        },
+        {
+          "role": "AXComboBox",
+          "label": "线性",
+          "x": 1357,
+          "y": 393,
+          "w": 194,
+          "h": 20,
+          "value": null
+        },
+        {
+          "role": "AXStaticText",
+          "label": "缓动",
+          "x": 1308,
+          "y": 393,
+          "w": 130,
+          "h": 20
+        },
+        {
+          "role": "AXStaticText",
+          "label": "0.00",
+          "x": 1361,
+          "y": 418,
+          "w": 54,
+          "h": 20
+        },
+        {
+          "role": "AXStaticText",
+          "label": "更改速度",
+          "x": 1308,
+          "y": 418,
+          "w": 130,
+          "h": 20
+        },
+        {
+          "role": "AXStaticText",
+          "label": "0.000",
+          "x": 1361,
+          "y": 443,
+          "w": 54,
+          "h": 20
+        },
+        {
+          "role": "AXStaticText",
+          "label": "帧/秒",
+          "x": 1308,
+          "y": 443,
+          "w": 130,
+          "h": 20
+        },
+        {
+          "role": "AXStaticText",
+          "label": "时长",
+          "x": 1308,
+          "y": 468,
+          "w": 130,
+          "h": 20
+        },
+        {
+          "role": "AXCheckBox",
+          "label": "波纹时间线",
+          "x": 1357,
+          "y": 494,
+          "w": 33,
+          "h": 17,
+          "value": "0"
+        },
+        {
+          "role": "AXStaticText",
+          "label": "变速",
+          "x": 1357,
+          "y": 339,
+          "w": 24,
+          "h": 18
+        },
+        {
+          "role": "AXButton",
+          "label": "Create Preset",
+          "x": 1634,
+          "y": 339,
+          "w": 18,
+          "h": 18,
+          "value": null
+        },
+        {
+          "role": "AXStaticText",
+          "label": "均衡器",
+          "x": 1357,
+          "y": 370,
+          "w": 36,
+          "h": 18
+        },
+        {
+          "role": "AXButton",
+          "label": "Create Preset",
+          "x": 1634,
+          "y": 370,
+          "w": 18,
+          "h": 18,
+          "value": null
+        }
+      ],
+      "video": [
+        {
+          "role": "AXStaticText",
+          "label": "X",
+          "x": 1448,
+          "y": 148,
+          "w": 15,
+          "h": 22
+        },
+        {
+          "role": "AXStaticText",
+          "label": "1.000",
+          "x": 1465,
+          "y": 148,
+          "w": 54,
+          "h": 20
+        },
+        {
+          "role": "AXStaticText",
+          "label": "Y",
+          "x": 1571,
+          "y": 148,
+          "w": 15,
+          "h": 22
+        },
+        {
+          "role": "AXStaticText",
+          "label": "1.000",
+          "x": 1588,
+          "y": 148,
+          "w": 54,
+          "h": 20
+        },
+        {
+          "role": "AXStaticText",
+          "label": "缩放",
+          "x": 1308,
+          "y": 148,
+          "w": 130,
+          "h": 20
+        },
+        {
+          "role": "AXStaticText",
+          "label": "X",
+          "x": 1448,
+          "y": 173,
+          "w": 15,
+          "h": 22
+        },
+        {
+          "role": "AXStaticText",
+          "label": "0.000",
+          "x": 1465,
+          "y": 173,
+          "w": 54,
+          "h": 20
+        },
+        {
+          "role": "AXStaticText",
+          "label": "Y",
+          "x": 1571,
+          "y": 173,
+          "w": 15,
+          "h": 22
+        },
+        {
+          "role": "AXStaticText",
+          "label": "0.000",
+          "x": 1588,
+          "y": 173,
+          "w": 54,
+          "h": 20
+        },
+        {
+          "role": "AXStaticText",
+          "label": "位置",
+          "x": 1308,
+          "y": 173,
+          "w": 130,
+          "h": 20
+        },
+        {
+          "role": "AXStaticText",
+          "label": "0.000",
+          "x": 1588,
+          "y": 198,
+          "w": 54,
+          "h": 20
+        },
+        {
+          "role": "AXStaticText",
+          "label": "旋转角度",
+          "x": 1308,
+          "y": 198,
+          "w": 130,
+          "h": 20
+        },
+        {
+          "role": "AXStaticText",
+          "label": "X",
+          "x": 1448,
+          "y": 223,
+          "w": 15,
+          "h": 22
+        },
+        {
+          "role": "AXStaticText",
+          "label": "0.000",
+          "x": 1465,
+          "y": 223,
+          "w": 54,
+          "h": 20
+        },
+        {
+          "role": "AXStaticText",
+          "label": "Y",
+          "x": 1571,
+          "y": 223,
+          "w": 15,
+          "h": 22
+        },
+        {
+          "role": "AXStaticText",
+          "label": "0.000",
+          "x": 1588,
+          "y": 223,
+          "w": 54,
+          "h": 20
+        },
+        {
+          "role": "AXStaticText",
+          "label": "锚点",
+          "x": 1308,
+          "y": 223,
+          "w": 130,
+          "h": 20
+        },
+        {
+          "role": "AXStaticText",
+          "label": "0.000",
+          "x": 1588,
+          "y": 248,
+          "w": 54,
+          "h": 20
+        },
+        {
+          "role": "AXStaticText",
+          "label": "俯仰旋转",
+          "x": 1308,
+          "y": 248,
+          "w": 130,
+          "h": 20
+        },
+        {
+          "role": "AXStaticText",
+          "label": "0.000",
+          "x": 1588,
+          "y": 273,
+          "w": 54,
+          "h": 20
+        },
+        {
+          "role": "AXStaticText",
+          "label": "偏航旋转",
+          "x": 1308,
+          "y": 273,
+          "w": 130,
+          "h": 20
+        },
+        {
+          "role": "AXCheckBox",
+          "label": "Horizontal Flip",
+          "x": 1448,
+          "y": 299,
+          "w": 19,
+          "h": 19,
+          "value": "0"
+        },
+        {
+          "role": "AXCheckBox",
+          "label": "Vertical Flip",
+          "x": 1475,
+          "y": 299,
+          "w": 19,
+          "h": 19,
+          "value": "0"
+        },
+        {
+          "role": "AXStaticText",
+          "label": "翻转",
+          "x": 1308,
+          "y": 298,
+          "w": 130,
+          "h": 20
+        },
+        {
+          "role": "AXStaticText",
+          "label": "关注对象",
+          "x": 1308,
+          "y": 361,
+          "w": 130,
+          "h": 20
+        },
+        {
+          "role": "AXComboBox",
+          "label": "自动",
+          "x": 1359,
+          "y": 361,
+          "w": 194,
+          "h": 20,
+          "value": null
+        },
+        {
+          "role": "AXStaticText",
+          "label": "模式",
+          "x": 1308,
+          "y": 389,
+          "w": 130,
+          "h": 20
+        },
+        {
+          "role": "AXComboBox",
+          "label": "自动",
+          "x": 1359,
+          "y": 389,
+          "w": 194,
+          "h": 20,
+          "value": null
+        },
+        {
+          "role": "AXButton",
+          "label": "重新构图",
+          "x": 1359,
+          "y": 416,
+          "w": 116,
+          "h": 20,
+          "value": null
+        },
+        {
+          "role": "AXStaticText",
+          "label": "AI智能重新构图",
+          "x": 1343,
+          "y": 335,
+          "w": 374,
+          "h": 17
+        },
+        {
+          "role": "AXStaticText",
+          "label": "变换",
+          "x": 1357,
+          "y": 119,
+          "w": 24,
+          "h": 18
+        },
+        {
+          "role": "AXButton",
+          "label": "Create Preset",
+          "x": 1634,
+          "y": 119,
+          "w": 18,
+          "h": 18,
+          "value": null
+        },
+        {
+          "role": "AXStaticText",
+          "label": "0.000",
+          "x": 1588,
+          "y": 396,
+          "w": 54,
+          "h": 20
+        },
+        {
+          "role": "AXStaticText",
+          "label": "裁切左侧",
+          "x": 1308,
+          "y": 396,
+          "w": 130,
+          "h": 20
+        },
+        {
+          "role": "AXStaticText",
+          "label": "0.000",
+          "x": 1588,
+          "y": 421,
+          "w": 54,
+          "h": 20
+        },
+        {
+          "role": "AXStaticText",
+          "label": "裁切右侧",
+          "x": 1308,
+          "y": 421,
+          "w": 130,
+          "h": 20
+        },
+        {
+          "role": "AXStaticText",
+          "label": "0.000",
+          "x": 1588,
+          "y": 446,
+          "w": 54,
+          "h": 20
+        },
+        {
+          "role": "AXStaticText",
+          "label": "裁切顶部",
+          "x": 1308,
+          "y": 446,
+          "w": 130,
+          "h": 20
+        },
+        {
+          "role": "AXStaticText",
+          "label": "0.000",
+          "x": 1588,
+          "y": 471,
+          "w": 54,
+          "h": 20
+        },
+        {
+          "role": "AXStaticText",
+          "label": "裁切底部",
+          "x": 1308,
+          "y": 471,
+          "w": 130,
+          "h": 20
+        },
+        {
+          "role": "AXStaticText",
+          "label": "0.000",
+          "x": 1588,
+          "y": 496,
+          "w": 54,
+          "h": 20
+        },
+        {
+          "role": "AXStaticText",
+          "label": "柔化",
+          "x": 1308,
+          "y": 496,
+          "w": 130,
+          "h": 20
+        },
+        {
+          "role": "AXStaticText",
+          "label": "裁切",
+          "x": 1357,
+          "y": 367,
+          "w": 24,
+          "h": 18
+        },
+        {
+          "role": "AXButton",
+          "label": "Create Preset",
+          "x": 1634,
+          "y": 367,
+          "w": 18,
+          "h": 18,
+          "value": null
+        }
+      ],
+      "file": [
+        {
+          "role": "AXStaticText",
+          "label": "00:00:05:00",
+          "x": 1642,
+          "y": 123,
+          "w": 65,
+          "h": 18
+        },
+        {
+          "role": "AXStaticText",
+          "label": "视频编解码",
+          "x": 1324,
+          "y": 152,
+          "w": 124,
+          "h": 17
+        },
+        {
+          "role": "AXStaticText",
+          "label": "帧率",
+          "x": 1453,
+          "y": 152,
+          "w": 125,
+          "h": 17
+        },
+        {
+          "role": "AXStaticText",
+          "label": "24.000",
+          "x": 1453,
+          "y": 172,
+          "w": 125,
+          "h": 17
+        },
+        {
+          "role": "AXStaticText",
+          "label": "分辨率",
+          "x": 1583,
+          "y": 152,
+          "w": 124,
+          "h": 17
+        },
+        {
+          "role": "AXStaticText",
+          "label": "1920 x 1080",
+          "x": 1583,
+          "y": 172,
+          "w": 124,
+          "h": 17
+        },
+        {
+          "role": "AXStaticText",
+          "label": "音频编解码",
+          "x": 1324,
+          "y": 194,
+          "w": 124,
+          "h": 17
+        },
+        {
+          "role": "AXStaticText",
+          "label": "采样率",
+          "x": 1453,
+          "y": 194,
+          "w": 125,
+          "h": 17
+        },
+        {
+          "role": "AXStaticText",
+          "label": "48000",
+          "x": 1453,
+          "y": 214,
+          "w": 125,
+          "h": 17
+        },
+        {
+          "role": "AXStaticText",
+          "label": "音频格式",
+          "x": 1583,
+          "y": 194,
+          "w": 124,
+          "h": 17
+        },
+        {
+          "role": "AXStaticText",
+          "label": "Stereo",
+          "x": 1583,
+          "y": 214,
+          "w": 124,
+          "h": 17
+        },
+        {
+          "role": "AXStaticText",
+          "label": "镜头",
+          "x": 1308,
+          "y": 415,
+          "w": 130,
+          "h": 20
+        },
+        {
+          "role": "AXStaticText",
+          "label": "片段颜色",
+          "x": 1308,
+          "y": 505,
+          "w": 130,
+          "h": 20
+        },
+        {
+          "role": "AXStaticText",
+          "label": "创建日期",
+          "x": 1308,
+          "y": 315,
+          "w": 130,
+          "h": 20
+        },
+        {
+          "role": "AXStaticText",
+          "label": "卷",
+          "x": 1308,
+          "y": 365,
+          "w": 130,
+          "h": 20
+        },
+        {
+          "role": "AXStaticText",
+          "label": "场景",
+          "x": 1308,
+          "y": 390,
+          "w": 130,
+          "h": 20
+        },
+        {
+          "role": "AXStaticText",
+          "label": "标签",
+          "x": 1308,
+          "y": 465,
+          "w": 130,
+          "h": 20
+        },
+        {
+          "role": "AXCheckBox",
+          "label": "好镜次",
+          "x": 1443,
+          "y": 465,
+          "w": 88,
+          "h": 20,
+          "value": "0"
+        },
+        {
+          "role": "AXCheckBox",
+          "label": "未标记",
+          "x": 1531,
+          "y": 465,
+          "w": 88,
+          "h": 20,
+          "value": "1"
+        },
+        {
+          "role": "AXCheckBox",
+          "label": "已拒绝",
+          "x": 1619,
+          "y": 465,
+          "w": 88,
+          "h": 20,
+          "value": "0"
+        },
+        {
+          "role": "AXStaticText",
+          "label": "镜次",
+          "x": 1308,
+          "y": 440,
+          "w": 130,
+          "h": 20
+        },
+        {
+          "role": "AXStaticText",
+          "label": "摄影机",
+          "x": 1308,
+          "y": 340,
+          "w": 130,
+          "h": 20
+        },
+        {
+          "role": "AXCheckBox",
+          "label": "橘色",
+          "x": 1477,
+          "y": 494,
+          "w": 18,
+          "h": 18,
+          "value": "0"
+        },
+        {
+          "role": "AXCheckBox",
+          "label": "杏色",
+          "x": 1506,
+          "y": 494,
+          "w": 18,
+          "h": 18,
+          "value": "0"
+        },
+        {
+          "role": "AXCheckBox",
+          "label": "黄色",
+          "x": 1535,
+          "y": 494,
+          "w": 18,
+          "h": 18,
+          "value": "0"
+        },
+        {
+          "role": "AXCheckBox",
+          "label": "青柠色",
+          "x": 1564,
+          "y": 494,
+          "w": 18,
+          "h": 18,
+          "value": "0"
+        },
+        {
+          "role": "AXCheckBox",
+          "label": "橄榄绿",
+          "x": 1593,
+          "y": 494,
+          "w": 18,
+          "h": 18,
+          "value": "0"
+        },
+        {
+          "role": "AXCheckBox",
+          "label": "绿色",
+          "x": 1622,
+          "y": 494,
+          "w": 18,
+          "h": 18,
+          "value": "0"
+        },
+        {
+          "role": "AXCheckBox",
+          "label": "深青色",
+          "x": 1651,
+          "y": 494,
+          "w": 18,
+          "h": 18,
+          "value": "0"
+        },
+        {
+          "role": "AXCheckBox",
+          "label": "藏青色",
+          "x": 1680,
+          "y": 494,
+          "w": 18,
+          "h": 18,
+          "value": "0"
+        },
+        {
+          "role": "AXStaticText",
+          "label": "时间码",
+          "x": 1308,
+          "y": 290,
+          "w": 130,
+          "h": 20
+        },
+        {
+          "role": "AXStaticText",
+          "label": "元数据",
+          "x": 1328,
+          "y": 252,
+          "w": 39,
+          "h": 19
+        }
+      ]
+    }
   }
 }
