@@ -1,4 +1,4 @@
-// RIM1. One writer, one mapped float RGBA buffer, one outstanding FRAME.
+// RIM1. One writer, one mapped RGBA buffer, one outstanding FRAME.
 // The input reader stays responsive even during device/kernel initialization.
 #pragma once
 
@@ -10,8 +10,10 @@
 #include <cstdio>
 #include <cstring>
 #include <deque>
+#include <functional>
 #include <limits>
 #include <mutex>
+#include <span>
 #include <stdexcept>
 #include <string>
 #include <thread>
@@ -41,7 +43,7 @@ inline void require(bool valid, const char *why)
 }
 
 struct Reader {
-  const Bytes &data;
+  std::span<const uint8_t> data;
   size_t offset = 0;
 
   template<class T> T get()
@@ -134,6 +136,17 @@ class Channel {
   bool outstanding = false;
   bool closed = false;
   std::atomic<uint32_t> current{0};
+  std::mutex session_lock;
+  std::function<void()> interrupt;
+
+  void stop_superseded()
+  {
+    // Do not hold the packet lock. A cancelled final tile may be waiting for its ACK.
+    std::lock_guard guard(session_lock);
+    if (interrupt) {
+      interrupt();
+    }
+  }
 
  public:
   Mapping map;
@@ -147,6 +160,25 @@ class Channel {
   }
 
   bool active(uint32_t serial) const { return current.load() == serial; }
+
+  template<class Session> void render(uint32_t serial, Session &session)
+  {
+    {
+      std::lock_guard guard(session_lock);
+      if (!active(serial)) {
+        return;
+      }
+      session.start();
+      interrupt = [this, serial, &session] {
+        if (!active(serial)) {
+          session.cancel(true);
+        }
+      };
+    }
+    session.wait();
+    std::lock_guard guard(session_lock);
+    interrupt = {};
+  }
 
   void read()
   {
@@ -174,28 +206,45 @@ class Channel {
         }
         else {
           Reader r{bytes};
-          const auto flags = r.count(511);
+          const auto flags = r.count(2047);
           const auto id = r.get<uint32_t>();
           require(id != 0, "missing serial");
           current = id;
-          // A complete scene supersedes all queued edits. Deltas are ordered.
+          // Retain only edits needed to construct the latest state. A complete
+          // scene remains the base until another complete scene arrives.
           if ((flags & 63) == 63 || (flags & 128)) {
             jobs.clear();
           }
-          require(jobs.size() < 256, "too many queued edits");
+          else {
+            constexpr uint32_t edits = 63 | 512;
+            uint32_t replaced = flags & edits;
+            for (size_t i = jobs.size(); i > 0; --i) {
+              const auto old = Reader{jobs[i - 1]}.get<uint32_t>() & (128 | edits);
+              if ((old & ~replaced) == 0) {
+                jobs.erase(jobs.begin() + (i - 1));
+              }
+              replaced |= old;
+            }
+          }
           jobs.emplace_back(std::move(bytes));
         }
       }
       changed.notify_all();
+      if (length != UINT32_MAX - 1) {
+        stop_superseded();
+      }
     }
   }
 
   void shutdown()
   {
-    std::lock_guard guard(lock);
-    current = 0;
-    closed = true;
+    {
+      std::lock_guard guard(lock);
+      current = 0;
+      closed = true;
+    }
     changed.notify_all();
+    stop_superseded();
   }
 
   bool next(Bytes &payload)
@@ -208,6 +257,13 @@ class Channel {
     payload = std::move(jobs.front());
     jobs.pop_front();
     return true;
+  }
+
+  bool wait_for_buffer(uint32_t serial)
+  {
+    std::unique_lock guard(lock);
+    changed.wait(guard, [&] { return !outstanding || !active(serial); });
+    return active(serial);
   }
 
   bool claim(uint32_t serial, bool final)

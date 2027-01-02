@@ -102,19 +102,26 @@ def run(path, device):
                 mid = ((h//2)*w + w//2) * 4
                 return pixels[mid:mid+4]
 
-        assert event()[0] == "READY"
+        ready = event()
+        assert ready[0] == "READY" and int(ready[2]) == 2047, ready
         send(ints(0xffffffff))
         assert event() == ["PONG"]
         request(1, 63, scene(), 8)
         red = frame(1)
         assert red[0] > red[1] and red[3] > 0.95, red
-        request(2, 64 | 4, material(0.01, 0.8, 0.02), 4, 160, 90)
-        green = frame(2, 160, 90)
+        request(2, 1024 | 64, b"", 1)
+        assert event() == ["FRAME", "2", "1", "1"]
+        mid = ((180 // 2) * 320 + 320 // 2) * 8
+        r, g, _, a = struct.unpack_from("<4e", mapped, mid)
+        assert r > g and a > .95, (r, g, a)
+        send(ints(0xfffffffe))
+        request(3, 64 | 4, material(0.01, 0.8, 0.02), 4, 160, 90)
+        green = frame(3, 160, 90)
         assert green[1] > green[0] and green[3] > 0.95, green
-        request(3, 1, translate(0, 0, -5) + floats(0.8), 1024)
+        request(4, 1, translate(0, 0, -5) + floats(0.8), 1024)
         send(ints(0))
-        request(4, 16, ints(1, 0) + translate(3, 0, 0), 2)
-        assert frame(4)[3] < 0.01
+        request(5, 16, ints(1, 0) + translate(3, 0, 0), 2)
+        assert frame(5)[3] < 0.01
         pipe.close()
         assert app.wait(30) == 0
         print("PASS", device, red, green)

@@ -14,6 +14,9 @@
 #include "scene/shader_nodes.h"
 #include <filesystem>
 #include <fstream>
+#include <array>
+#include <map>
+#include <memory>
 
 namespace rim::scene_io {
 using namespace ccl;
@@ -44,7 +47,10 @@ template<class T> T *socket(ccl::unique_ptr_vector<T> &sockets, const char *name
   throw std::runtime_error(std::string("Unknown shader socket: ") + name);
 }
 
-inline void graph(Scene *scene, Shader *shader, xml_node description, const fs::path &base)
+using Tint = std::array<float, 3>;
+
+inline void graph(Scene *scene, Shader *shader, xml_node description, const fs::path &base,
+                  const Tint *tint = nullptr)
 {
   auto tree = ccl::make_unique<ShaderGraph>();
   std::vector<ShaderNode *> nodes{tree->output()};
@@ -55,7 +61,13 @@ inline void graph(Scene *scene, Shader *shader, xml_node description, const fs::
       throw std::runtime_error(std::string("Unknown shader type: ") + n.attribute("type").value());
     }
     auto *node = tree->create_node(type);
-    auto values = n.child("values");
+    // Stage resolved filenames and socket constants separately. The source
+    // tree is also the template for later color edits and restoring a tint.
+    xml_document scratch;
+    auto values = scratch.append_child("values");
+    for (auto attr : n.child("values").attributes()) {
+      values.append_attribute(attr.name()).set_value(attr.value());
+    }
     for (auto constant : n.children("input")) {
       const auto *in = socket<ShaderInput>(node->inputs, constant.attribute("socket").value());
       values.append_attribute(in->socket_type.name.c_str()).set_value(constant.attribute("value").value());
@@ -71,6 +83,18 @@ inline void graph(Scene *scene, Shader *shader, xml_node description, const fs::
       file.set_value(reinterpret_cast<const char *>(utf8.c_str()));
     }
     properties(node, values);
+    if (tint && description.attribute("base").as_uint() == nodes.size()) {
+      const auto rgb = make_float3((*tint)[0], (*tint)[1], (*tint)[2]);
+      if (auto *constant = dynamic_cast<ColorNode *>(node)) {
+        constant->set_value(rgb);
+      }
+      else if (auto *surface = dynamic_cast<PrincipledBsdfNode *>(node)) {
+        surface->set_base_color(rgb);
+      }
+      else {
+        throw std::runtime_error("invalid base color control");
+      }
+    }
     nodes.push_back(node);
   }
   for (auto edge : description.children("link")) {
@@ -86,6 +110,40 @@ inline void graph(Scene *scene, Shader *shader, xml_node description, const fs::
   shader->set_graph(std::move(tree));
   shader->tag_update(scene);
 }
+
+// Cycles simplifies its graphs during compilation. Keep the original description
+// for each editable shader, never a pointer into an optimized graph.
+struct Materials {
+  struct Entry {
+    Shader *shader;
+    xml_node source;
+  };
+  fs::path folder;
+  xml_document originals;
+  std::map<std::string, Entry> entries;
+  std::map<std::string, Tint> active;
+
+  void update(Scene *scene, Reader &reader)
+  {
+    std::map<std::string, Tint> next;
+    const auto count = reader.count(65536);
+    for (uint32_t i = 0; i < count; ++i) {
+      const auto name = reader.path();
+      const Tint tint{reader.number(), reader.number(), reader.number()};
+      require(next.emplace(name, tint).second, "duplicate material override");
+    }
+    for (const auto &[name, entry] : entries) {
+      auto before = active.find(name), after = next.find(name);
+      if (before == active.end() ? after == next.end() :
+          after != next.end() && before->second == after->second) {
+        continue;
+      }
+      graph(scene, entry.shader, entry.source, folder,
+            after == next.end() ? nullptr : &after->second);
+    }
+    active = std::move(next);
+  }
+};
 
 inline float3 vector3(Reader &r)
 {
@@ -160,31 +218,36 @@ inline Mesh *geometry(Scene *scene, Reader &r, const std::vector<Shader *> &mate
   return mesh;
 }
 
-inline void load(Scene *scene, const std::string &path)
+inline void load(Scene *scene, const std::string &path, Materials &materials)
 {
   const auto file = fs::canonical(fs::u8path(path));
   require(file.extension() == ".rim" && fs::is_regular_file(file), "expected local .rim scene");
   const auto size = fs::file_size(file);
   require(size >= 8 && size <= (size_t(2) << 30), "invalid scene size");
   std::ifstream input(file, std::ios::binary);
-  Bytes data(size);
-  require(bool(input.read(reinterpret_cast<char *>(data.data()), size)), "short scene file");
-  Reader r{data};
+  const auto data = std::make_unique_for_overwrite<uint8_t[]>(size);
+  require(bool(input.read(reinterpret_cast<char *>(data.get()), size)), "short scene file");
+  Reader r{{data.get(), size}};
   require(r.get<uint32_t>() == 0x31435352, "expected RSC1");
   const auto length = r.count(64 << 20);
-  require(length <= data.size() - r.offset, "short scene description");
-  xml_document xml;
-  require(bool(xml.load_buffer(data.data() + r.offset, length)), "invalid scene description");
+  require(length <= size - r.offset, "short scene description");
+  require(bool(materials.originals.load_buffer(data.get() + r.offset, length)),
+          "invalid scene description");
   r.offset += length;
-  const auto root = xml.child("scene");
+  const auto root = materials.originals.child("scene");
   require(root.child("camera") && root.child("world"), "incomplete scene");
   properties(scene->camera, root.child("camera"));
   properties(scene->integrator, root.child("integrator"));
   properties(scene->background, root.child("background"));
   graph(scene, scene->default_background, root.child("world"), file.parent_path());
+  materials.folder = file.parent_path();
   std::vector<Shader *> shaders;
   for (auto material : root.children("shader")) {
     auto *s = scene->create_node<Shader>();
+    if (material.attribute("name") && material.attribute("base")) {
+      materials.entries.emplace(material.attribute("name").value(),
+          Materials::Entry{s, material});
+    }
     graph(scene, s, material, file.parent_path());
     shaders.push_back(s);
   }
@@ -193,7 +256,7 @@ inline void load(Scene *scene, const std::string &path)
   for (uint32_t i = 0; i < count; ++i) {
     meshes.push_back(geometry(scene, r, shaders));
   }
-  require(r.offset == data.size(), "trailing geometry data");
+  require(r.offset == size, "trailing geometry data");
   for (auto instance : root.children("instance")) {
     auto *object = scene->create_node<Object>();
     object->set_geometry(meshes.at(instance.attribute("mesh").as_uint()));

@@ -271,3 +271,22 @@ def graph(parent, owner, textures, output_type):
         return index
 
     visit(root, ())
+    # Bind the paint control upstream of the flake, tint and coating layers.
+    # A simple unlinked Principled color is also directly editable.
+    if output_type == "OUTPUT_MATERIAL":
+        for (node, stack), index in known.items():
+            if node.type != "BSDF_PRINCIPLED":
+                continue
+            base = node.inputs["Base Color"]
+            if not base.is_linked:
+                parent.set("base", str(index))
+                break
+            src, context = source(base, stack)
+            while src.is_output and src.node.type in {"MIX_RGB", "MIX"}:
+                inputs = [i for i in src.node.inputs if i.enabled and i.type == "RGBA"]
+                if not inputs:
+                    break
+                src, context = source(inputs[0], context)
+            if src.is_output and src.node.type == "RGB":
+                parent.set("base", str(known[(src.node, context)]))
+                break
