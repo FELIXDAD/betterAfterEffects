@@ -1,3 +1,5 @@
+Mac 组 · suite/blend-feel ceab0704ab4 · 与 2f13d20061e 的调度相同，CSV 多一列 raster，表示默认渲染的新画面。python tools/preview/view_timing.py 记录.csv --start 2 --end 4 可按秒统计，旧 CSV 也能读，无需专门重编。
+
 Mac 组 · suite/blend-feel 2f13d20061e · 请用 live4095 复测 911 两档连续拖动、环绕，设 BAE_VIEW_TIMING 到新的 CSV，回 CPU 分段和上屏数、shown/秒；移动命令请连续发到 100 Hz 以上，不等图。
 已移除脚本输入 28 ms 等待，环绕走与 G 拖动相同的实时线程，停止重复请求合成相机。Mac 上同规模合成测试网格，拖动和环绕 CPU 1.95/3.16 ms，改前环绕命令每隔 42 ms 才进一次。
 
