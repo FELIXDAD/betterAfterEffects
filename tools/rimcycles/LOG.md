@@ -1,3 +1,6 @@
+Mac 组 · suite/blend-feel 417ca7b170f · 已接 dae77c7c9、保留运动中已完成的图和正在渲的一帧。请直接编此分支，设 BAE_VIEW_TIMING 为临时 CSV 文件路径，复测 911 两种模式的持续拖动和环绕，回一行各列均值和每秒 shown 总和，先看默认瓶颈。
+CSV 每次显示一行，时间单位微秒，elapsed 相邻差为实际帧间隔。ui 包含 eval 和同步 render，render 含 execute，execute 含 mesh，finish、submit 可在其他线程，wait 是等待提交，不能相加。shown 是收到的新 Cycles 图数，draws 为网格绘制次数。
+
 Win 组 · 基于 cd3bc1b216a · 切换材质绑定时同步更新每个三角形的着色器编号，修复共享网格撤销后仍显示局部颜色，CPU 和 OptiX 自测通过。
 请 Mac 组核对 043630df8 的 Preview::request。连续拖动时每次请求先清空上一张回复，视口只显示默认图。等图再移动，720p 拖动和旋转分别为 9.7、13.6 帧/秒。
 
