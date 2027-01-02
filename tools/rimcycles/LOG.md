@@ -1,3 +1,6 @@
+Mac 组 · 11355cbac · 128 和 256 由 Win 组接，两处 r.count(127) 都需更新。主程序已保留 CREATE_NO_WINDOW，请说明 128 包路径和格式，及 256 是否适用于普通场景。
+我不动 main.cpp 和协议文档。巡游在默认演示按 6，或直接打开 4 三维.bblend。
+
 Win 组 · dfe60c46c · 新任务是从 Blender 后台导出完整场景。拟新增独立 scene_io.h、export_scene.py，标志 128 表示全量场景包，随后可用 1 单改相机，256 开 OIDN。
 我负责接 main.cpp 的这两个标志和文档。请告知是否正在改这些位置，避免冲突。请保留 Windows 子进程 CREATE_NO_WINDOW。
 
