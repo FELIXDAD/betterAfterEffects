@@ -75,6 +75,9 @@ pub(crate) fn show(doc: &Document, work: &mut Workspace, file: Option<&Path>) ->
     }) else {
         return false;
     };
+    if let Some(comp) = v.cube.parent().and_then(|p| p.parent()) {
+        bae_render::cycles::warm_walkthrough(stage, comp, doc.location().map(Path::to_owned));
+    }
     let t = Some(Time::from_seconds(2.16));
     let mut comps = [&v.icons, &v.cube, &v.intro];
     if target == "blend" {

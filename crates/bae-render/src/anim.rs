@@ -142,6 +142,8 @@ pub enum ProxyUse {
 /// frames; forward [`StageEvent`]s to [`CompEvaluator::invalidate`]).
 #[derive(Debug)]
 pub struct AnimEvaluator {
+    cycles_pending: Vec<crate::cycles::Pending>,
+    cycles_monitor: bool,
     #[cfg(feature = "media")]
     audio_windows: bae_media::visual_audio::AudioWindows,
     #[cfg(feature = "media")]
@@ -202,6 +204,8 @@ impl AnimEvaluator {
     /// project's directory).
     pub fn new(base_dir: Option<PathBuf>) -> Self {
         Self {
+            cycles_pending: Vec::new(),
+            cycles_monitor: false,
             #[cfg(feature = "media")]
             audio_windows: Default::default(),
             #[cfg(feature = "media")]
@@ -236,6 +240,15 @@ impl AnimEvaluator {
     /// Finds footage files with `assets` from now on.
     pub fn set_assets(&mut self, assets: AssetFiles) {
         self.assets = assets;
+    }
+
+    /// Edit and grade monitors may show a 3D composition as their root.
+    pub fn follow_cycles(&mut self) {
+        self.cycles_monitor = true;
+    }
+
+    pub fn cycles_pending(&self) -> &[crate::cycles::Pending] {
+        &self.cycles_pending
     }
 
     /// Preview conversion, including nested comps, must never probe the filesystem.
@@ -442,6 +455,9 @@ impl AnimEvaluator {
         ec: &EvaluatedComp,
         depth: usize,
     ) -> Result<RenderComp, RenderError> {
+        if depth == 0 {
+            self.cycles_pending.clear();
+        }
         self.convert_nested(stage, ec, depth, &[], None)
     }
 
@@ -544,6 +560,20 @@ impl AnimEvaluator {
                 }
             }
             rc.layers.push(out);
+        }
+        if (depth > 0 || self.cycles_monitor || self.purpose == RenderPurpose::Final)
+            && crate::cycles::enabled(stage, &ec.path)
+            && crate::cycles::program().is_some()
+        {
+            let wait = self.purpose == RenderPurpose::Final && !crate::is_interactive_thread();
+            crate::cycles::composite(
+                stage,
+                ec,
+                &self.assets,
+                &mut rc,
+                wait,
+                &mut self.cycles_pending,
+            )?;
         }
         crate::sequence::assemble(&mut rc, ec);
         rc.photoshop_clipping_visibility(stage);
@@ -1695,7 +1725,7 @@ fn draft_3d(stage: &Stage, comp: &PrimPath) -> bool {
 }
 
 /// The comp's active camera (03 picks it, AE-CMP-423).
-fn active_camera(ec: &EvaluatedComp, switches: LayerSwitchUse) -> Option<Camera> {
+pub(crate) fn active_camera(ec: &EvaluatedComp, switches: LayerSwitchUse) -> Option<Camera> {
     let layer = match switches.solo {
         true => ec.layers.get(ec.camera?)?,
         false => {

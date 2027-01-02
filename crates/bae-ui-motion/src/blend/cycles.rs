@@ -104,7 +104,7 @@ impl Viewport {
             .as_ref()
             .is_none_or(|a| a.location() != project.as_deref())
         {
-            self.assets = Some(AssetFiles::open(project.as_deref()));
+            self.assets = Some(crate::import::asset_files(project.as_deref()));
             self.last_scene = None;
         }
         if self.last_scene.as_ref() != Some(&key) || editing || self.shown.is_none() {

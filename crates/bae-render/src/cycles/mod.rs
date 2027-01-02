@@ -1,6 +1,9 @@
 //! Optional, out-of-process path tracing. There is no Cycles code or device
 //! discovery in the application. Non-rendered views never launch the helper.
+mod cache;
 mod client;
+pub use cache::{Pending, warm_walkthrough};
+pub(crate) use cache::{composite, resolve};
 mod scene;
 
 use client::Client;
@@ -57,22 +60,23 @@ struct Image {
     pixels: Vec<[f32; 4]>,
 }
 
+fn display_channel(linear: f32, alpha: f32) -> f32 {
+    let x = (linear / alpha.max(1e-6)).max(0.);
+    // Soft shoulder above middle grey, then the sRGB transfer.
+    let x = if x > 0.7 { 1. - 0.09 / (x - 0.4) } else { x };
+    if x <= 0.0031308 {
+        12.92 * x
+    } else {
+        1.055 * x.powf(1. / 2.4) - 0.055
+    }
+}
+
 impl Image {
     fn display(&self) -> Vec<u8> {
         let mut bytes = Vec::with_capacity(self.pixels.len() * 4);
         for &[r, g, b, a] in &self.pixels {
             let alpha = a.clamp(0., 1.);
-            let one = |linear: f32| {
-                let x = (linear / alpha.max(1e-6)).max(0.);
-                // Soft shoulder above middle grey, then the sRGB transfer.
-                let x = if x > 0.7 { 1. - 0.09 / (x - 0.4) } else { x };
-                let srgb = if x <= 0.0031308 {
-                    12.92 * x
-                } else {
-                    1.055 * x.powf(1. / 2.4) - 0.055
-                };
-                (srgb * 255. + 0.5) as u8
-            };
+            let one = |linear: f32| (display_channel(linear, alpha) * 255. + 0.5) as u8;
             bytes.extend_from_slice(&[one(r), one(g), one(b), (alpha * 255. + 0.5) as u8]);
         }
         bytes

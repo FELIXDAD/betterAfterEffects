@@ -255,13 +255,8 @@ impl Scene {
                 if kind == 3 {
                     let pos = world.w_axis.truncate();
                     if pos.distance_squared(light.point_of_interest) > 1e-8 {
-                        let dir = (light.point_of_interest - pos).normalize();
-                        let up = if dir.y.abs() > 0.999 {
-                            DVec3::Z
-                        } else {
-                            DVec3::Y
-                        };
-                        world = DMat4::look_at_lh(pos, light.point_of_interest, up).inverse();
+                        world = DMat4::from_translation(pos)
+                            * crate::camera::look_at(light.point_of_interest - pos);
                     }
                 }
                 scene.lights.matrix(axis_matrix(world, false));
