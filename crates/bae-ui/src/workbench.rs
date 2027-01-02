@@ -866,6 +866,10 @@ impl Workbench {
 
         let full = ui.max_rect();
         let chrome = self.suite.as_ref().map(|_| suite::mark(ui));
+        let first_panel = self
+            .suite
+            .as_ref()
+            .and_then(|nav| nav.first_panel(ui, &self.active));
         let leo = self.suite.is_some() && self.suite_index() == 4;
         ui.painter().rect_filled(
             full,
@@ -936,7 +940,7 @@ impl Workbench {
             // The Blender face paints one bar over the title and this strip.
             if !blender_face {
                 let center = self.suite_bar(ui, cx.stage, toolbar, caption.is_some());
-                if center.width() > 90. {
+                if first_panel.is_none() && center.width() > 90. {
                     let key = self.keymap_id();
                     if let Some(tb) = self.toolbars.get(&key) {
                         self.module_toolbar(ui, cx, &*tb, &key, center, center.right());
@@ -1057,6 +1061,7 @@ impl Workbench {
             .is_some_and(|p| p.current().bool("appearance.show_coachmarks"))
             && !self.modal_open(cx.resources);
         let mut host = Host {
+            first_panel,
             dismissed_coachmarks: show_coachmarks.then_some(&mut self.state.dismissed_coachmarks),
             save_requested: &mut self.save_requested,
             panels: &mut self.panels,
@@ -1125,6 +1130,7 @@ impl Workbench {
         }
         let kinds = self.kinds.snapshot();
         let mut host = Host {
+            first_panel: None,
             dismissed_coachmarks: None,
             save_requested: &mut self.save_requested,
             panels: &mut self.panels,
@@ -1831,6 +1837,7 @@ fn reserved_while_typing(chord: &Chord, has_text: bool) -> bool {
 
 /// Adapts registered panels to the dock.
 struct Host<'a, 'c> {
+    first_panel: Option<&'static str>,
     dismissed_coachmarks: Option<&'a mut BTreeSet<String>>,
     save_requested: &'a mut bool,
     panels: &'a mut HashMap<PanelId, Box<dyn Panel>>,
@@ -1917,6 +1924,9 @@ impl PanelHost for Host<'_, '_> {
     }
 
     fn ui(&mut self, ui: &mut Ui, panel: &PanelId) {
+        if self.first_panel.is_some_and(|kind| panel.kind() != kind) {
+            return;
+        }
         let anchor = ui.max_rect().left_top() + vec2(8.0, 8.0);
         // A project that may only be read: the values and switches of the
         // panels that change it are disabled (one switch, `read_only`).
