@@ -76,6 +76,24 @@ fn folder(tx: &mut Transaction<'_>, path: &PrimPath) -> Result<(), CommandError>
     Ok(())
 }
 
+/// A later branch may reuse a deleted path. It must not inherit that cable.
+fn disconnect(
+    tx: &mut Transaction<'_>,
+    clip: &PrimPath,
+    removed: &PrimPath,
+) -> Result<(), CommandError> {
+    if graph::output(tx.stage(), clip).is_some_and(|p| p == *removed || removed.is_ancestor_of(&p))
+    {
+        set(
+            tx,
+            &child(clip, "grade")?,
+            "grade:output",
+            Value::String(String::new()),
+        )?;
+    }
+    Ok(())
+}
+
 pub(super) fn remove(tx: &mut Transaction<'_>, paths: &[PrimPath]) -> Result<(), CommandError> {
     let mut extra = Vec::new();
     for path in paths {
@@ -91,27 +109,27 @@ pub(super) fn remove(tx: &mut Transaction<'_>, paths: &[PrimPath]) -> Result<(),
             if let Some(group) = graph::mixer(path)
                 && graph::mode(tx.stage(), &group).is_some()
             {
-                extra.push(group);
+                disconnect(tx, &parent, &group)?;
+                if !extra.contains(&group) {
+                    extra.push(group);
+                }
             }
-            if graph::output(tx.stage(), &parent).as_ref() == Some(path) {
-                set(
-                    tx,
-                    &child(&parent, "grade")?,
-                    "grade:output",
-                    Value::String(String::new()),
-                )?;
-            }
+            disconnect(tx, &parent, path)?;
         } else if let Some(root) = parent.parent()
             && root.name() == "grade"
             && let Some(clip) = root.parent()
             && is_clip(tx.stage(), &clip)?
             && graph::mode(tx.stage(), &parent).is_some()
-            && effects_of(tx.stage(), &parent)
+        {
+            disconnect(tx, &clip, path)?;
+            if effects_of(tx.stage(), &parent)
                 .iter()
                 .all(|n| paths.contains(n))
-            && !extra.contains(&parent)
-        {
-            extra.push(parent);
+                && !extra.contains(&parent)
+            {
+                disconnect(tx, &clip, &parent)?;
+                extra.push(parent);
+            }
         }
     }
     delete_all(tx, paths)?;
@@ -140,7 +158,10 @@ impl bae_model::Command for Mix {
         let current = graph::mode(tx.stage(), &group);
         let mut effects = vec![];
         match p.action.as_str() {
-            "remove" if current.is_some() => delete_all(tx, &[group])?,
+            "remove" if current.is_some() => {
+                disconnect(tx, &p.clip, &group)?;
+                delete_all(tx, &[group])?;
+            }
             "mode" if current.is_some() && graph::MODES.contains(&p.mode.as_str()) => {
                 set(tx, &group, graph::MODE, Value::String(p.mode))?;
             }

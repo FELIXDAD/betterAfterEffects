@@ -120,6 +120,13 @@ fn grade_forks_keep_the_serial_path_undo_and_save() {
     assert_eq!(grade::output(&stage, &clip), Some(trunk[0].clone()));
     stage.undo(&user).unwrap();
     assert_eq!(grade::output(&stage, &clip), Some(first.clone()));
+    run(&mut stage, "effect.remove", json!({"effects":[first]}));
+    assert!(grade::output(&stage, &clip).is_none());
+    fork(&mut stage, &trunk[0]);
+    assert!(grade::output(&stage, &clip).is_none());
+    stage.undo(&user).unwrap();
+    stage.undo(&user).unwrap();
+    assert_eq!(grade::output(&stage, &clip), Some(first.clone()));
     let mut project = Project::from_stage(stage);
     project.save_as(&path).unwrap();
     let read = std::env::var_os("GRADE_TEST_READ")
