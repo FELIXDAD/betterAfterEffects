@@ -8,9 +8,32 @@ struct Cel {
     shadow: vec4<f32>,
     flags: vec4<f32>,
     lines: array<vec4<f32>, 3>,
-    crease: vec4<f32>,
+    crease: vec4<f32>, // angle cosine, fold Z, rotation sine and cosine
+    bounds: vec4<f32>,
+    plane: vec4<f32>,
+    below: vec4<f32>,
+    pivots: vec4<f32>,
 }
 @group(3) @binding(0) var<storage, read> styles: array<Cel>;
+
+// The two pivots are in file units (AE axes). This also works for a single
+// primitive containing both axles and keeps the source vertex buffer immutable.
+@vertex
+fn vs_cel(v: VsIn, @builtin(instance_index) index: u32) -> VsOut {
+    let turn = styles[index].crease.zw;
+    var vertex = v;
+    if any(turn != vec2<f32>(0.0)) {
+        let p = styles[index].pivots;
+        let b = styles[index].bounds;
+        let xy = v.pos.xy * b.w + b.xy;
+        let centre = select(p.xy, p.zw, xy.x > (p.x + p.z) * 0.5);
+        let r = mat2x2<f32>(turn.y,turn.x,-turn.x,turn.y);
+        vertex.pos = vec3<f32>((r*(xy-centre)+centre-b.xy)/b.w,v.pos.z);
+        vertex.normal = vec3<f32>(r*v.normal.xy,v.normal.z);
+        vertex.tangent = vec4<f32>(r*v.tangent.xy,v.tangent.zw);
+    }
+    return project_mesh(vertex,index);
+}
 
 struct CelOut {
     @location(0) color: vec4<f32>,
@@ -39,7 +62,7 @@ fn cel_shadow(l: Light, point: vec3<f32>) -> f32 {
 fn fs_cel(i: VsOut, @builtin(front_facing) front: bool) -> CelOut {
     let s = styles[i.style];
     if s.cuts.w < 1.0 {
-        let o = shade_mesh(i,front,s.bands[0]);
+        let o = shade_mesh(i,front);
         return CelOut(o.color,o.depth,vec4<f32>(0.0),o.samples);
     }
     let facing = front == (f.out.w > 0.0);
@@ -67,6 +90,14 @@ fn fs_cel(i: VsOut, @builtin(front_facing) front: bool) -> CelOut {
         let w = max(s.soft[k],halftone);
         let x = smoothstep(s.cuts[k]-w,s.cuts[k]+w,value);
         c=mix(c,s.bands[k+1u].rgb,x);
+    }
+    // Half-space cuts stay attached to the part under camera and model motion.
+    if s.below.a > 0.0 {
+        let p = i.model_pos * s.bounds.w + s.bounds.xyz;
+        let z = select(p.z,abs(p.z),s.crease.y > 0.0);
+        let d = dot(vec4<f32>(p.xy,z,1.0),s.plane);
+        let w = max(0.5*fwidth(d),1e-7);
+        c = mix(s.below.rgb,c,smoothstep(-w,w,d));
     }
     let sum = eye + light;
     let shine = dot(n,sum) / max(length(sum),1e-6);

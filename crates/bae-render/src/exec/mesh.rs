@@ -286,7 +286,7 @@ fn camera_pipeline(
         layout: Some(layout),
         vertex: wgpu::VertexState {
             module,
-            entry_point: Some("vs_mesh"),
+            entry_point: Some(if cel { "vs_cel" } else { "vs_mesh" }),
             compilation_options: Default::default(),
             buffers: &vertex_layouts(),
         },

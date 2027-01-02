@@ -1,6 +1,6 @@
 // Draw only on visible fragments. The blend state retains both the silhouette
 // coverage from the camera pass and the transparency of cut-out textures.
-struct Record { data: array<vec4<f32>,14>, }
+struct Record { data: array<vec4<f32>,18>, }
 @group(0) @binding(0) var<storage, read> styles: array<Record>;
 
 @vertex

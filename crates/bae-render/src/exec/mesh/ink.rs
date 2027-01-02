@@ -48,7 +48,7 @@ impl Ink {
             label: Some("bae-render.cel.palette"),
             entries: &[wgpu::BindGroupLayoutEntry {
                 binding: 0,
-                visibility: wgpu::ShaderStages::FRAGMENT,
+                visibility: wgpu::ShaderStages::VERTEX_FRAGMENT,
                 ty: wgpu::BindingType::Buffer {
                     ty: wgpu::BufferBindingType::Storage { read_only: true },
                     has_dynamic_offset: false,
@@ -138,7 +138,10 @@ impl Ink {
             for (slot, source) in model.model.materials.iter().enumerate() {
                 let style = model.toon.as_ref().map_or_else(Default::default, |t| {
                     let j = t.at(&source.name, slot);
-                    crate::toon::record(&j, node.linear, 1. / target.pixel_scale as f32, focal)
+                    let mut data=crate::toon::record(&j, node.linear, 1. / target.pixel_scale as f32, focal);
+                    let [x,y,z]=model.model.centre;
+                    data[14]=[x,y,z,model.model.size];
+                    data
                 });
                 lines |= style[10..13].iter().any(|l| l[3] != 0.);
                 styles.push(style);

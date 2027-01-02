@@ -182,6 +182,7 @@ impl Panel for Properties {
                 ],
             );
             if self.tab == 7 {
+                egui::ScrollArea::vertical().show(&mut col, |ui| { crate::toon::panel(ui, cx, &layer, time); });
                 return;
             }
         }

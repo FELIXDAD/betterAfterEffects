@@ -169,11 +169,8 @@ impl Palette {
             && let [r, g, b, _] = base.as_slice()
         {
             let rgba = [r, g, b].map(|v| v.as_f64().unwrap_or_default());
-            let pbr = out.as_object().is_none_or(|o| o.is_empty()) || out["enabled"] == false;
-            if pbr {
-                out = json!({"enabled":false,"base":rgba});
-            } else {
-                out["bands"] = paint_bands([rgba[0], rgba[1], rgba[2], 1.]);
+            if out["enabled"]!=false && out.as_object().is_some_and(|o|!o.is_empty()) {
+                out["bands"]=paint_bands([rgba[0],rgba[1],rgba[2],1.]);
             }
         }
         out
@@ -191,17 +188,11 @@ impl Palette {
 }
 
 // Storage layout shared with gpu/toon.wgsl and gpu/ink.wgsl.
-pub(crate) type Record = [[f32; 4]; 14];
+pub(crate) type Record = [[f32; 4]; 18];
 
 pub(crate) fn record(j: &Json, linear: bool, scale: f32, focal: f32) -> Record {
-    let mut a = [[0.; 4]; 14];
+    let mut a = [[0.; 4]; 18];
     if j.as_object().is_none_or(|o| o.is_empty()) || j["enabled"].as_bool() == Some(false) {
-        if let Some(color) = j["base"].as_array() {
-            for (dst, src) in a[0][..3].iter_mut().zip(color) {
-                *dst = src.as_f64().unwrap_or(0.) as f32;
-            }
-            a[0][3] = 1.;
-        }
         return a;
     }
     let n = |v: &Json, d: f32| v.as_f64().map_or(d, |x| x as f32).clamp(0., 1.);
@@ -259,5 +250,21 @@ pub(crate) fn record(j: &Json, linear: bool, scale: f32, focal: f32) -> Record {
         .clamp(0., 180.)
         .to_radians()
         .cos()) as f32;
+    let vector = |v:&Json| -> Option<[f32;4]> {
+        let [x,y,z,w] = v.as_array()?.as_slice() else { return None };
+        let row=[x.as_f64()?,y.as_f64()?,z.as_f64()?,w.as_f64()?].map(|x|x as f32);
+        row.iter().all(|v|v.is_finite()).then_some(row)
+    };
+    if let Some(plane)=vector(&j["cutPlane"]["normalOffset"]){
+        a[13][1]=f32::from(j["cutPlane"]["mirrorZ"]==true);
+        a[15]=plane;
+        a[16]=if j["cutPlane"]["color"].is_string(){ color(&j["cutPlane"]["color"],0,1.) } else { a[0] };
+    }
+    if let (Some(pivots),Some(degrees))=(vector(&j["spin"]["pivots"]),j["spin"]["angle"].as_f64()){
+        let (s,c)=degrees.to_radians().sin_cos();
+        a[13][2]=s as f32;
+        a[13][3]=c as f32;
+        a[17]=pivots;
+    }
     a
 }

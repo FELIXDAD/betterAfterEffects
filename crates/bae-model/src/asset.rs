@@ -571,6 +571,14 @@ impl AssetResolver {
         if file.trim_start.is_none() && is_absolute(&file.original) && original.is_file() {
             return Resolution::Original(original);
         }
+        // A self-contained studio folder can replace a proxy with the full
+        // model. Its size, timestamp and hash need not match the previous one.
+        if file.trim_start.is_none() && let Some(base)=&self.base_dir
+            && let Some(name)=Path::new(file.file_name()).file_name()
+            && matches!(name.to_str(),Some("car_studio.glb"|"car_proxy.glb")) {
+            let beside=base.join(name);
+            if beside.is_file() {return Resolution::Relative(beside);}
+        }
         for m in self.mappings.iter().filter(|_| file.trim_start.is_none()) {
             if let Some(mapped) = m.apply(&file.original) {
                 let p = PathBuf::from(from_slash(&mapped));

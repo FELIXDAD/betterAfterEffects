@@ -15,6 +15,11 @@ pub(crate) fn load(doc: &mut Document, dirs: Option<&bae_platform::AppDirs>) -> 
     if std::env::var_os("BETTER_SAMPLE").is_some() && std::env::var_os("BETTER_TOUR").is_some() {
         return generate::build(doc);
     }
+    if let Some(path)=std::env::current_exe().ok().and_then(|p|p.parent().map(Path::to_owned))
+        .and_then(|root| [root.join("演示/911 成片.bpr"),root.join("911 成片.bpr")].into_iter().find(|p|p.is_file())){
+        doc.replace(Document::load_template(&path)?);
+        return Ok(());
+    }
     use std::{fs, io::Write};
     // Open a template copy. Keep the packed file available for deferred
     // pixel reads even when the preview was launched without its repository.

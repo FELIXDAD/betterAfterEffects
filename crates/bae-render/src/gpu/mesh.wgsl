@@ -76,6 +76,7 @@ struct VsOut {
     @interpolate(perspective, centroid) @location(4) tangent: vec4<f32>,
     @interpolate(perspective, centroid) @location(5) color: vec4<f32>,
     @interpolate(flat) @location(6) style: u32,
+    @interpolate(perspective, centroid) @location(7) model_pos: vec3<f32>,
     // Camera depth.
     @interpolate(perspective, centroid) @location(3) depth: f32,
 }
@@ -95,9 +96,14 @@ struct FsOut {
 
 @vertex
 fn vs_mesh(v: VsIn, @builtin(instance_index) index: u32) -> VsOut {
+    return project_mesh(v,index);
+}
+
+fn project_mesh(v: VsIn, index: u32) -> VsOut {
     let world = f.model * vec4<f32>(v.pos, 1.0);
     var o: VsOut;
     o.style = index;
+    o.model_pos = v.pos;
     let camera = f.view * world;
     o.clip = f.clip * camera;
     o.depth = camera.z;
@@ -175,15 +181,14 @@ fn highlight_width(rough: f32, normal: vec3<f32>) -> f32 {
 
 @fragment
 fn fs_mesh(i: VsOut, @builtin(front_facing) front: bool) -> FsOut {
-    return shade_mesh(i, front, vec4<f32>(0.0));
+    return shade_mesh(i, front);
 }
 
-fn shade_mesh(i: VsOut, front: bool, paint: vec4<f32>) -> FsOut {
+fn shade_mesh(i: VsOut, front: bool) -> FsOut {
     let facing = front == (f.out.w > 0.0);
     // The inside of a closed shape is behind it: nothing to work out.
     if !facing && m.surface.z < 0.5 { discard; }
-    let source = albedo(i.uv, i.color);
-    let base = vec4<f32>(select(source.rgb,from_srgb(paint).rgb,paint.a > 0.0),source.a);
+    let base = albedo(i.uv, i.color);
     let mr = metal_rough(i.uv);
     let metallic = clamp(mr.x * f.out.z, 0.0, 1.0);
     let rough = clamp(mr.y * f.layer.w, 0.04, 1.0);

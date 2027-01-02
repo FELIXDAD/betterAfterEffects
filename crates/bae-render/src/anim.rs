@@ -866,25 +866,11 @@ impl AnimEvaluator {
         {
             out.material = material(m, ec.advanced_3d);
         }
-        if out.matrix_3d.is_some()
-            && let Some(view) = stage.prim(&l.path)
+        if out.matrix_3d.is_some() && let Some(view)=stage.prim(&l.path)
+            && let Some(src)=view.value(crate::toon::ATTR).and_then(|v|v.as_str())
         {
-            let src = view.value(crate::toon::ATTR).and_then(|v| v.as_str());
-            let asset = view
-                .value("source")
-                .and_then(|s| stage.prim(s.as_prim_ref()?));
-            if src.is_some()
-                || asset.as_ref().is_some_and(|a| {
-                    a.value("model:body_color").is_some() || a.value("model:roof_color").is_some()
-                })
-            {
-                out.toon = crate::toon::Palette::sample(
-                    src.unwrap_or("{}"),
-                    ec.time.as_seconds() * ec.frame_rate.as_f64(),
-                    asset.as_ref(),
-                )
-                .map(Arc::new);
-            }
+            let asset=view.value("source").and_then(|s| stage.prim(s.as_prim_ref()?));
+            out.toon=crate::toon::Palette::sample(src,ec.time.as_seconds()*ec.frame_rate.as_f64(),asset.as_ref()).map(Arc::new);
         }
         out.opacity = l.opacity.clamp(0.0, 1.0) as f32;
         out.blend_mode = BlendMode::from_token(&l.blend_mode).unwrap_or_else(|| {
