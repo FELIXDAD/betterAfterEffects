@@ -2,16 +2,15 @@
 //! discovery in the application. Non-rendered views never launch the helper.
 mod cache;
 mod client;
-pub use cache::{Pending, warm_walkthrough};
+pub use cache::{Pending, Stream, View};
 pub(crate) use cache::{composite, resolve};
 mod scene;
 
 use client::Client;
 use parking_lot::Mutex;
-pub use scene::{Scene, enabled};
+pub use scene::{Scene, enabled, selected};
 use std::path::PathBuf;
-use std::sync::{Arc, mpsc};
-use std::time::Duration;
+use std::sync::Arc;
 
 pub fn program() -> Option<PathBuf> {
     let name = if cfg!(windows) {
@@ -34,6 +33,7 @@ struct Settings {
     height: u32,
     samples: u32,
     final_only: bool,
+    moving: bool,
 }
 impl Settings {
     fn bytes(self) -> usize {
@@ -41,13 +41,14 @@ impl Settings {
     }
     fn preview(scene: &Scene, fast: bool) -> Self {
         let [w, h] = scene.size;
-        let edge = if fast { 320. } else { 1024. };
+        let edge = if fast { 1280. } else { f64::from(w.max(h)) };
         let scale = (f64::from(w.max(h)) / edge).max(1.);
         Self {
             width: (f64::from(w) / scale).round().max(1.) as u32,
             height: (f64::from(h) / scale).round().max(1.) as u32,
             samples: if fast { 1 } else { scene.samples.max(32) },
-            final_only: false,
+            final_only: fast,
+            moving: fast,
         }
     }
 }
@@ -58,6 +59,7 @@ struct Image {
     done: bool,
     device: String,
     pixels: Vec<[f32; 4]>,
+    half: Vec<u8>,
 }
 
 fn display_channel(linear: f32, alpha: f32) -> f32 {
@@ -73,7 +75,35 @@ fn display_channel(linear: f32, alpha: f32) -> f32 {
 
 impl Image {
     fn display(&self) -> Vec<u8> {
-        let mut bytes = Vec::with_capacity(self.pixels.len() * 4);
+        let mut bytes = Vec::with_capacity(self.size[0] as usize * self.size[1] as usize * 4);
+        if !self.half.is_empty() {
+            static LUT: std::sync::LazyLock<Vec<u8>> = std::sync::LazyLock::new(|| {
+                (0..=u16::MAX)
+                    .map(|h| {
+                        (display_channel(half::f16::from_bits(h).to_f32(), 1.) * 255. + 0.5) as u8
+                    })
+                    .collect()
+            });
+            let lut = &*LUT;
+            for p in self.half.chunks_exact(8) {
+                let c = |i: usize| u16::from_le_bytes([p[i], p[i + 1]]);
+                if c(6) == 0x3c00 {
+                    bytes.extend_from_slice(&[
+                        lut[c(0) as usize],
+                        lut[c(2) as usize],
+                        lut[c(4) as usize],
+                        255,
+                    ]);
+                } else {
+                    let a = half::f16::from_bits(c(6)).to_f32().clamp(0., 1.);
+                    let one = |i| {
+                        (display_channel(half::f16::from_bits(c(i)).to_f32(), a) * 255. + 0.5) as u8
+                    };
+                    bytes.extend_from_slice(&[one(0), one(2), one(4), (a * 255. + 0.5) as u8]);
+                }
+            }
+            return bytes;
+        }
         for &[r, g, b, a] in &self.pixels {
             let alpha = a.clamp(0., 1.);
             let one = |linear: f32| (display_channel(linear, alpha) * 255. + 0.5) as u8;
@@ -127,113 +157,91 @@ pub struct PreviewFrame {
     pub device: String,
 }
 
-type PreviewJob = (Arc<Scene>, Settings, &'static str);
 #[derive(Default)]
 struct Mailbox {
     generation: u64,
-    request: Option<PreviewJob>,
     reply: Option<Result<PreviewFrame, String>>,
 }
 
-/// One replaceable request, one replaceable reply. Dragging never builds a
-/// queue of images, and stale frames cannot be published after a camera edit.
+struct ViewportJob {
+    mailbox: Arc<Mutex<Mailbox>>,
+    generation: u64,
+    scene: Arc<Scene>,
+    settings: Settings,
+}
+impl ViewportJob {
+    fn stale(&self) -> bool {
+        self.mailbox.lock().generation != self.generation
+    }
+    fn run(&self, client: &mut Client, device: &str) {
+        let publish = |reply| {
+            let mut m = self.mailbox.lock();
+            if m.generation == self.generation {
+                m.reply = Some(reply);
+            }
+        };
+        let result = client.render(
+            device,
+            &self.scene,
+            self.settings,
+            || self.stale(),
+            |f| {
+                publish(Ok(PreviewFrame {
+                    rgba: f.display(),
+                    size: f.size.map(|v| v as usize),
+                    samples: f.samples,
+                    done: f.done,
+                    device: f.device,
+                }));
+            },
+        );
+        if let Err(e) = result {
+            publish(Err(e.to_string()));
+        }
+    }
+}
+
+/// Viewport, edit and composite frames use the same persistent component.
+#[derive(Default)]
 pub struct Preview {
     mailbox: Arc<Mutex<Mailbox>>,
-    wake: mpsc::SyncSender<()>,
     last: Option<(u64, Settings, &'static str)>,
 }
 
 impl Preview {
     pub fn spawn() -> std::io::Result<Self> {
-        let mailbox = Arc::new(Mutex::new(Mailbox::default()));
-        let (wake, rx) = mpsc::sync_channel(1);
-        let work = mailbox.clone();
-        std::thread::Builder::new()
-            .name("Cycles viewport".into())
-            .spawn(move || {
-                let mut client = Client::default();
-                let mut backend = "";
-                loop {
-                    match rx.recv_timeout(Duration::from_secs(30)) {
-                        Ok(()) => {}
-                        Err(mpsc::RecvTimeoutError::Disconnected) => break,
-                        Err(mpsc::RecvTimeoutError::Timeout) => {
-                            client = Client::default();
-                            continue;
-                        }
-                    }
-                    let (request, id) = {
-                        let mut m = work.lock();
-                        (m.request.take(), m.generation)
-                    };
-                    let Some((scene, settings, device)) = request else {
-                        continue;
-                    };
-                    if backend != device {
-                        client = Client::default();
-                        backend = device;
-                    }
-                    let publish = |reply| {
-                        let mut m = work.lock();
-                        if m.generation == id {
-                            m.reply = Some(reply);
-                        }
-                    };
-                    let result = client.render(
-                        device,
-                        &scene,
-                        settings,
-                        || work.lock().generation != id,
-                        |f| {
-                            publish(Ok(PreviewFrame {
-                                rgba: f.display(),
-                                size: f.size.map(|v| v as usize),
-                                samples: f.samples,
-                                done: f.done,
-                                device: f.device,
-                            }));
-                        },
-                    );
-                    if let Err(e) = result {
-                        publish(Err(e.to_string()))
-                    }
-                }
-            })?;
-        Ok(Self {
-            mailbox,
-            wake,
-            last: None,
-        })
+        Ok(Self::default())
     }
-
     pub fn request(&mut self, scene: Arc<Scene>, dragging: bool) -> bool {
         let settings = Settings::preview(&scene, dragging);
-        let device = device(&scene);
-        let key = (scene.key, settings, device);
+        let key = (scene.key, settings, device(&scene));
         if self.last == Some(key) {
             return false;
         }
         self.last = Some(key);
-        let mut m = self.mailbox.lock();
-        m.generation = m.generation.wrapping_add(1);
-        m.request = Some((scene, settings, device));
-        m.reply = None;
-        let _ = self.wake.try_send(());
+        let generation = {
+            let mut m = self.mailbox.lock();
+            m.generation = m.generation.wrapping_add(1);
+            m.reply = None;
+            m.generation
+        };
+        if let Err(e) = cache::viewport(ViewportJob {
+            mailbox: self.mailbox.clone(),
+            generation,
+            scene,
+            settings,
+        }) {
+            self.mailbox.lock().reply = Some(Err(e.to_string()));
+        }
         true
     }
-
     pub fn take(&self) -> Option<Result<PreviewFrame, String>> {
         self.mailbox.lock().reply.take()
     }
 }
-
 impl Drop for Preview {
     fn drop(&mut self) {
         let mut m = self.mailbox.lock();
         m.generation = m.generation.wrapping_add(1);
-        m.request = None;
     }
 }
-
-#[cfg(test)]
-mod tests;

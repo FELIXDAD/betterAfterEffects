@@ -170,6 +170,14 @@ pub fn enabled(stage: &Stage, comp: &PrimPath) -> bool {
         .unwrap_or(false)
 }
 
+/// Instance switches let an occlusion matte stay rasterized when the source
+/// behind it is path traced in a different track.
+pub fn selected(stage: &Stage, comp: &PrimPath, instance: Option<&PrimPath>) -> bool {
+    instance
+        .and_then(|path| stage.prim(path)?.value("cycles:enabled")?.as_bool())
+        .unwrap_or_else(|| enabled(stage, comp))
+}
+
 impl Scene {
     pub fn evaluate(
         stage: &Stage,
@@ -404,8 +412,9 @@ impl Scene {
     ) -> Vec<u8> {
         let full = prev.is_none_or(|p| p.layout != self.layout);
         let mut flags = if settings.final_only { 64 } else { 0 };
-        if settings.samples > 1 {
-            flags |= capabilities & 256;
+        flags |= capabilities & 256;
+        if settings.moving {
+            flags |= capabilities & 1024;
         }
         let mut out = Fields::default();
         for n in [

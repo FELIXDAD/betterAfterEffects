@@ -71,8 +71,8 @@ fn instances_share_geometry_and_scrubs_use_low_resolution() {
     assert_eq!(b.layers.len(), 5);
     let full = Settings::preview(&b, false);
     let fast = Settings::preview(&b, true);
-    assert_eq!((fast.width, fast.height, fast.samples), (320, 180, 1));
-    assert_eq!((full.width, full.height), (1024, 576));
+    assert_eq!((fast.width, fast.height, fast.samples), (1280, 720, 1));
+    assert_eq!((full.width, full.height), (1920, 1080));
     assert_eq!(
         b.packet(None, 1, full, 127).len(),
         a.packet(None, 1, full, 127).len() + 52
@@ -101,6 +101,7 @@ fn transparent_preview_uses_straight_alpha() {
         samples: 1,
         done: true,
         device: "CPU".into(),
+        half:Vec::new(),
         pixels: vec![[0., 0., 0., 0.], [0.125, 0., 0., 0.5]],
     };
     assert_eq!(frame.display(), [0, 0, 0, 0, 137, 0, 0, 128]);
