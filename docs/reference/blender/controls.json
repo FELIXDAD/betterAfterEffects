@@ -5134,5 +5134,208 @@
         "value": false
       }
     ]
+  },
+  "viewport": {
+    "note": "颜色来自出厂主题 Default。byte 是把主题浮点乘 255 后四舍五入，不是屏幕取色，也没有做色彩空间转换。叠层绘制时会再把主题色转成显示线性，所以这里的 byte 不是帧缓冲里的像素。已经打开的那个窗口没有取样。",
+    "background": {
+      "type": "SINGLE_COLOR",
+      "typeLabel": "Single Color",
+      "color": {
+        "path": "view_3d.space.gradients.high_gradient",
+        "rnaLabel": "Gradient High/Off",
+        "rgba": [
+          0.239216,
+          0.239216,
+          0.239216
+        ],
+        "byte": [
+          61,
+          61,
+          61
+        ],
+        "usedAs": "主题里 TH_BACK 读的是 ThemeSpace.back，RNA 名 high_gradient。单色背景用这一项。"
+      },
+      "gradientLow": {
+        "path": "view_3d.space.gradients.gradient",
+        "rnaLabel": "Gradient Low",
+        "rgba": [
+          0.188235,
+          0.188235,
+          0.188235
+        ],
+        "byte": [
+          48,
+          48,
+          48
+        ],
+        "usedAs": "TH_BACK_GRAD。类型是单色时，画面上的平涂背景不用这一项。"
+      }
+    },
+    "grid": {
+      "path": "view_3d.grid",
+      "subtype": "COLOR_GAMMA",
+      "rgba": [
+        0.329412,
+        0.329412,
+        0.329412,
+        0.501961
+      ],
+      "byte": [
+        84,
+        84,
+        84,
+        128
+      ]
+    },
+    "gridMajor": {
+      "path": "view_3d.grid_major",
+      "subtype": "COLOR_GAMMA",
+      "rgba": [
+        0.329412,
+        0.329412,
+        0.329412,
+        1.0
+      ],
+      "byte": [
+        84,
+        84,
+        84,
+        255
+      ]
+    },
+    "axes": {
+      "x": {
+        "rgba": [
+          1.0,
+          0.2,
+          0.321569
+        ],
+        "byte": [
+          255,
+          51,
+          82
+        ]
+      },
+      "y": {
+        "rgba": [
+          0.545098,
+          0.862745,
+          0.0
+        ],
+        "byte": [
+          139,
+          220,
+          0
+        ]
+      },
+      "z": {
+        "rgba": [
+          0.156863,
+          0.564706,
+          1.0
+        ],
+        "byte": [
+          40,
+          144,
+          255
+        ]
+      },
+      "w": {
+        "rgba": [
+          0.929412,
+          0.729412,
+          0.094118
+        ],
+        "byte": [
+          237,
+          186,
+          24
+        ]
+      }
+    },
+    "selectionOutline": {
+      "selected": {
+        "path": "view_3d.object_selected",
+        "rgba": [
+          0.929412,
+          0.341176,
+          0.0
+        ],
+        "byte": [
+          237,
+          87,
+          0
+        ]
+      },
+      "active": {
+        "path": "view_3d.object_active",
+        "rgba": [
+          1.0,
+          0.627451,
+          0.156863
+        ],
+        "byte": [
+          255,
+          160,
+          40
+        ]
+      },
+      "width": {
+        "path": "view_3d.outline_width",
+        "value": 1,
+        "subtype": "PIXEL",
+        "hardMin": 1,
+        "hardMax": 5,
+        "rnaDefault": 0,
+        "note": "出厂主题载入后的值是 1。RNA 自己的 default 是 0，硬范围是 1 到 5。"
+      },
+      "editEdge": {
+        "path": "view_3d.edge_select",
+        "rgba": [
+          1.0,
+          0.6,
+          0.0
+        ],
+        "byte": [
+          255,
+          153,
+          0
+        ],
+        "note": "这是编辑模式里选中边的颜色，和物体描边不是同一个值。"
+      }
+    },
+    "navigateGizmo": {
+      "source": "Blender 5.1.0 的 source/blender/editors/space_view3d/view3d_gizmo_navigate.cc。安装包里没有这份源码，对照的是同一版本标签。",
+      "showNavigate": true,
+      "miniAxisType": "GIZMO",
+      "miniAxisTypeLabel": "Interactive Navigation",
+      "diameter": {
+        "preference": "gizmo_size_navigate_v3d",
+        "value": 80,
+        "subtype": "PIXEL",
+        "hardMin": 30,
+        "hardMax": 200,
+        "scaleBasis": "GIZMO_SIZE / 2，出厂是 40。直径是 80 个未缩放像素。"
+      },
+      "inset": "GIZMO_OFFSET 是 10 个未缩放像素。",
+      "center": "可见区域右上角减去 icon_offset。旋转小球显示时，icon_offset = UI_SCALE_FAC * (10 + 80 / 2)，也就是 UI_SCALE_FAC * 50。",
+      "miniButtons": "小按钮未缩放边长 28，间距 2。scale_basis 先写成 14。出厂 mini_axis_type 是 GIZMO 时，小按钮相对小球的偏移是 icon_offset * 2.2。",
+      "miniAxisSize": {
+        "preference": "mini_axis_size",
+        "value": 25,
+        "subtype": "PIXEL",
+        "hardMin": 10,
+        "hardMax": 64,
+        "note": "这是 Simple Axes 那种小坐标轴的尺寸。出厂类型是 GIZMO，导航小球用的是上面的 80，不是 25。"
+      },
+      "gizmoSize": {
+        "preference": "gizmo_size",
+        "value": 75,
+        "subtype": "PIXEL",
+        "description": "Diameter of the gizmo",
+        "note": "这是变换控件的直径，不是右上角导航小球。"
+      },
+      "onScreen": "出厂 ui_scale 是 1.0。已经打开的那个窗口的 UI_SCALE_FAC 没有读，屏幕上的点没确认。"
+    }
   }
 }

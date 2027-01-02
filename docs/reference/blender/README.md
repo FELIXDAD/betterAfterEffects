@@ -13,7 +13,7 @@ Blender 5.1.0，构建哈希 `adfe2921d5f3`，构建提交日期 2026-03-16。ma
 | [panels.json](panels.json) | 11 个出厂工作区的区域类型、坐标和相对区域并集的比例；1229 个面板的空间、区域、分组、父级和 `bl_order` | 屏幕像素、顶栏和状态栏的矩形、面板在打开窗口里的实际收起状态 |
 | [menus.json](menus.json) | 954 个菜单类。717 个在出厂物体模式里 `draw` 成功。3 个基类没有自己的 `draw` | 234 个菜单 `draw` 失败。预设目录没有展开 |
 | [shortcuts.json](shortcuts.json) | 激活安装包自带的 Blender 键位预设后，名为 Blender 的键图：278 个键图，3863 条 | 激活前那 12 条不是完整预设。没有导出 Blender user |
-| [controls.json](controls.json) | 主题 Default 的 489 个颜色和 126 个非颜色值。界面字号 11 pt | 没有用取色器对屏幕。没有把浮点换算成像素颜色 |
+| [controls.json](controls.json) | 主题 Default 的 489 个颜色和 126 个非颜色值。界面字号 11 pt。`viewport` 补了视口背景、网格、坐标轴、选中描边和导航小球 | 没有用取色器对屏幕。`theme` 里的浮点没有改成像素颜色 |
 
 出厂启用的插件模块是 `io_anim_bvh`、`io_curve_svg`、`io_mesh_uv_layout`、`io_scene_fbx`、`io_scene_gltf2`、`cycles`、`pose_library`、`bl_pkg`。
 
@@ -64,9 +64,21 @@ Blender 5.1.0，构建哈希 `adfe2921d5f3`，构建提交日期 2026-03-16。ma
 
 出厂 `ui_styles`：`panel_title`、`widget`、`tooltip` 的 points 都是 11，RNA 给出的范围是 6 到 32。`panel_title` 的 shadow 是 3，另外两个是 1。`ui_scale` 是 1.0，`ui_line_width` 是 AUTO。屏幕上的像素字号没量。
 
+## 视口
+
+`theme` 里仍是浮点。`viewport` 把这次要的几项乘 255 后四舍五入，得到 byte。这不是屏幕取色，也不是色彩空间转换。
+
+出厂背景类型是 Single Color。单色用的是 `high_gradient`，界面名 Gradient High/Off，浮点 0.239216，byte (61, 61, 61)。Gradient Low 是 0.188235，byte (48, 48, 48)，单色时不用它做平涂。
+
+网格和主网格的 RGB 都是 0.329412，byte (84, 84, 84)。网格 alpha 0.501961，byte 128。主网格 alpha 是 1。坐标轴 X (255, 51, 82)，Y (139, 220, 0)，Z (40, 144, 255)，W (237, 186, 24)。
+
+物体选中描边是 `object_selected` (237, 87, 0)。活动物体是 `object_active` (255, 160, 40)。描边宽度 `outline_width` 载入后是 1，单位 PIXEL，硬范围 1 到 5。RNA 自己的 default 是 0。编辑模式选中边是另一个颜色，`edge_select` (255, 153, 0)。
+
+导航小球的直径来自 `gizmo_size_navigate_v3d`，出厂 80 像素，`scale_basis` 是 40。离可见区域右上角的边距是未缩放的 10 像素。旋转小球显示时，中心再往里收 `UI_SCALE_FAC * 50`。出厂 `mini_axis_type` 是 GIZMO。`mini_axis_size` 的 25 是 Simple Axes 的尺寸，不是这个小球。变换控件的 `gizmo_size` 是 75，也不是这个小球。出厂 `ui_scale` 是 1.0。已经打开的窗口没有读它的缩放，屏幕上的点没确认。234 个没画出来的菜单没有改。
+
 ## 已知缺口
 
-- 没有打开窗口，所以没有鼠标悬停、拖动一像素的变化、焦点和灰显外观。
+- 没有对已经打开的窗口取样，所以没有鼠标悬停、拖动一像素的变化、焦点和灰显外观。导航小球的屏幕坐标没确认。
 - 中文只来自界面翻译函数。编辑器类型 EMPTY 的英文名 Empty 译成了“空物体”，和物体类型重名，界面上是否这样显示没确认。着色方式等同理，只表示翻译函数的返回值。
 - 234 个菜单和所有未展开的预设目录，条目都没确认。
 - 非物体模式、视频序列编辑器、影片剪辑编辑器、曲线编辑器、非线性动画、偏好设置这些默认工作区里没有的编辑器，只记录了注册信息，没有在对应上下文里重画菜单。
