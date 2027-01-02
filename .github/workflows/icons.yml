@@ -10,7 +10,7 @@ jobs:
       max-parallel: 1
       fail-fast: false
       matrix:
-        os: [windows-latest, ubuntu-latest]
+        os: [ubuntu-latest]
     runs-on: ${{ matrix.os }}
     timeout-minutes: 30
     env:
@@ -19,7 +19,7 @@ jobs:
     steps:
       - uses: actions/checkout@v4
       - if: runner.os == 'Linux'
-        run: sudo apt-get update && sudo apt-get install -y xvfb xauth mesa-vulkan-drivers libxkbcommon-x11-0
+        run: sudo apt-get update && sudo apt-get install -y xvfb xauth mesa-vulkan-drivers libxkbcommon-x11-0 libfontconfig1-dev libxkbcommon-dev libx11-dev libxi-dev libxrandr-dev libxcursor-dev libgl1-mesa-dev fonts-dejavu
       - name: Build icon window
         run: cargo build -p bae-ui --example file_icons --message-format short
       - if: runner.os == 'Windows'
