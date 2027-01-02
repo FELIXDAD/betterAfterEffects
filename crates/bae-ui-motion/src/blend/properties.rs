@@ -139,6 +139,52 @@ impl Panel for Properties {
         );
         col.add_space(18.0);
         let kind = query::layer_kind(cx.stage, &layer);
+        if let Some(asset) = cx
+            .stage
+            .prim(&layer)
+            .and_then(|v| v.value("source")?.as_prim_ref().cloned())
+            && let Some(view) = cx.stage.prim(&asset)
+            && view.value("cycles:package").and_then(Value::as_bool) == Some(true)
+        {
+            use bae_render::model;
+            let mut colors = [[0.5, 0.5, 0.5, 1.]; 2];
+            let files = crate::import::asset_files(common::project_place(cx.resources).as_deref());
+            if let Ok(Some(path)) = files.file(&view)
+                && let model::State::Ready(model) =
+                    model::get_file(&model::ModelFile::of(&view, path), false)
+            {
+                for material in &model.materials {
+                    if let Some(slot) = material.paint_slot {
+                        for (out, v) in colors[slot][..3].iter_mut().zip(material.base_color) {
+                            *out = f64::from(egui::ecolor::gamma_from_linear(v));
+                        }
+                    }
+                }
+            }
+            self.fields(
+                &mut col,
+                cx,
+                &asset,
+                time,
+                &[
+                    (
+                        "Body paint",
+                        model::PAINT_ATTRS[0],
+                        Value::Color(colors[0]),
+                        None,
+                    ),
+                    (
+                        "Roof paint",
+                        model::PAINT_ATTRS[1],
+                        Value::Color(colors[1]),
+                        None,
+                    ),
+                ],
+            );
+            if self.tab == 7 {
+                return;
+            }
+        }
         if self.tab == 7 || kind.as_deref() == Some("light") {
             if kind.as_deref() == Some("light") {
                 self.fields(
@@ -279,6 +325,14 @@ impl Properties {
                 && let common::Edit::Commit(Value::Bool(on)) = &edit
             {
                 super::cycles::select(ui, cx, *on);
+            } else if bae_render::model::PAINT_ATTRS.contains(attr)
+                && let common::Edit::Commit(value) = &edit
+            {
+                session.lock().scrub = None;
+                cx.invoke_with(
+                    "attr.set",
+                    serde_json::json!({"path":path,"attr":attr,"value":value}),
+                );
             } else {
                 common::apply_edit(cx, &session, path, attr, time, edit);
             }

@@ -84,6 +84,7 @@ struct State {
 }
 
 struct Shared {
+    cycles: bae_render::cycles::Stream,
     state: Mutex<State>,
     wake: Condvar,
 }
@@ -104,6 +105,7 @@ pub(crate) struct Screen {
 impl Screen {
     pub fn new(gpu: Arc<GpuContext>, registry: Arc<ViewportTextureRegistry>, kit: Kit) -> Self {
         let shared = Arc::new(Shared {
+            cycles: Default::default(),
             state: Mutex::default(),
             wake: Condvar::new(),
         });
@@ -144,7 +146,12 @@ impl Screen {
             }));
         }
         let still = w.speed == 0.0;
-        if !known || state.speed != w.speed || (still && state.at != w.at) {
+        let jump = !still && (state.at.0 - w.at.0).abs() > w.frame.0.abs() * 4;
+        if !known || state.speed != w.speed || jump || (still && state.at != w.at) {
+            self.shared.cycles.invalidate();
+            while let Some(old) = state.ready.pop_front() {
+                state.spare.push(old.target);
+            }
             state.turn += 1;
             if state.speed != w.speed {
                 state.late = 0;
@@ -318,6 +325,7 @@ impl Posters {
 
 impl Drop for Screen {
     fn drop(&mut self) {
+        self.shared.cycles.invalidate();
         self.shared.lock().quit = true;
         self.shared.wake.notify_all();
         self.registry.remove(self.id);
@@ -361,19 +369,25 @@ impl Painter {
     }
 
     fn run(mut self, shared: &Shared) {
-        self.anim.follow_cycles();
         let mut state = shared.lock();
         loop {
             if state.quit {
                 return;
             }
             let Some((scene, time)) = self.next(&mut state) else {
-                if state.speed == 0.0 && !self.anim.cycles_pending().is_empty() {
+                if state.speed == 0.0
+                    && !self.anim.cycles_pending().is_empty()
+                    && self
+                        .anim
+                        .cycles_pending()
+                        .iter()
+                        .any(|t| t.ready() || !t.finished())
+                {
                     if self
                         .anim
                         .cycles_pending()
                         .iter()
-                        .any(bae_render::cycles::Pending::finished)
+                        .any(bae_render::cycles::Pending::ready)
                     {
                         self.last = None;
                         continue;
@@ -390,6 +404,7 @@ impl Painter {
                 continue;
             };
             let (turn, plays) = (state.turn, state.speed != 0.0);
+            self.anim.follow_cycles(shared.cycles.view(plays, false));
             let spare = state.spare.pop();
             drop(state);
             let drawn = self.follow(&scene).and_then(|()| {
@@ -422,7 +437,7 @@ impl Painter {
                         target,
                     };
                     // (It plays on from elsewhere: what was drawn for that is of no use.)
-                    if state.turn == turn || state.speed == 0.0 {
+                    if state.turn == turn {
                         state.ready.push_back(drawn);
                     } else {
                         state.spare.push(drawn.target);

@@ -277,6 +277,7 @@ pub struct PlaneCaster {
 /// One model layer of a [`MeshNode`].
 #[derive(Debug)]
 pub struct MeshModel {
+    pub paint: crate::model::Paint,
     /// The layer (diagnostics).
     pub layer: PrimPath,
     pub model: crate::model::Shown,
@@ -3599,6 +3600,7 @@ impl Builder<'_, '_> {
             .collect();
         let key = hash_of(&(
             "3d model",
+            layer.paint,
             &layer.path,
             mesh.key(),
             matrix.to_cols_array().map(f64::to_bits),
@@ -3623,6 +3625,7 @@ impl Builder<'_, '_> {
             kind: NodeKind::Mesh(Box::new(MeshNode {
                 msaa: self.mesh_aa(scale) && !self.float_output,
                 models: vec![MeshModel {
+                    paint: layer.paint,
                     layer: layer.path.clone(),
                     model: mesh,
                     material: layer.material,

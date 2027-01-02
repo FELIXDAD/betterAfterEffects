@@ -73,6 +73,7 @@ pub struct Scene {
     layout: u64,
     camera: Fields,
     external: Option<(PathBuf, Fields)>,
+    paint: model::Paint,
     world: Fields,
     materials: Fields,
     geometry: Vec<Geometry>,
@@ -170,6 +171,14 @@ pub fn enabled(stage: &Stage, comp: &PrimPath) -> bool {
         .unwrap_or(false)
 }
 
+/// Instance switches let an occlusion matte stay rasterized when the source
+/// behind it is path traced in a different track.
+pub fn selected(stage: &Stage, comp: &PrimPath, instance: Option<&PrimPath>) -> bool {
+    instance
+        .and_then(|path| stage.prim(path)?.value("cycles:enabled")?.as_bool())
+        .unwrap_or_else(|| enabled(stage, comp))
+}
+
 impl Scene {
     pub fn evaluate(
         stage: &Stage,
@@ -198,6 +207,7 @@ impl Scene {
             layout: 0,
             camera: Fields::default(),
             external: None,
+            paint: Default::default(),
             world: Fields::default(),
             materials: Fields::default(),
             geometry: Vec::new(),
@@ -315,6 +325,14 @@ impl Scene {
                 view.0.extend_from_slice(&scene.camera.0[48..]);
                 scene.external = Some((folder.join("scene.rim"), view));
             }
+            let paint = if let LayerSource::Asset { asset, .. } = &l.source {
+                model::Paint::from_asset(&stage.prim(asset)?)
+            } else {
+                model::Paint::default()
+            };
+            if scene.external.is_some() {
+                scene.paint = paint;
+            }
             let before = objects;
             for (part, p) in model.parts.iter().enumerate() {
                 if p.indices.len() < 3
@@ -325,6 +343,9 @@ impl Scene {
                 }
                 let m = model.materials.get(p.material)?;
                 let mut base = m.base_color;
+                if let Some(rgb) = m.paint_slot.and_then(|slot| paint.color(slot)) {
+                    base[..3].copy_from_slice(&rgb);
+                }
                 base[3] *= l.opacity as f32;
                 let transmission = number("cycles:transmission", m.transmission).clamp(0., 1.);
                 let mut mat = Fields::default();
@@ -385,6 +406,7 @@ impl Scene {
         scene.key = hash((
             scene.layout,
             &scene.external,
+            scene.paint,
             stamp,
             &scene.camera,
             &scene.world,
@@ -404,8 +426,9 @@ impl Scene {
     ) -> Vec<u8> {
         let full = prev.is_none_or(|p| p.layout != self.layout);
         let mut flags = if settings.final_only { 64 } else { 0 };
-        if settings.samples > 1 {
-            flags |= capabilities & 256;
+        flags |= capabilities & 256;
+        if settings.moving {
+            flags |= capabilities & 1024;
         }
         let mut out = Fields::default();
         for n in [
@@ -430,6 +453,26 @@ impl Scene {
             if flags & 128 != 0 || previous.is_none_or(|(_, view)| view != camera) {
                 flags |= 1;
                 out.0.extend_from_slice(&camera.0);
+            }
+            let previous_color = if flags & 128 != 0 {
+                model::Paint::default()
+            } else {
+                prev.map(|p| p.paint).unwrap_or_default()
+            };
+            if capabilities & 512 != 0 && self.paint != previous_color {
+                flags |= 512;
+                out.int(
+                    (0..model::PAINT_NAMES.len())
+                        .filter(|&i| self.paint.color(i).is_some())
+                        .count() as u32,
+                );
+                for (i, name) in model::PAINT_NAMES.iter().enumerate() {
+                    if let Some(rgb) = self.paint.color(i) {
+                        out.int(name.len() as u32);
+                        out.0.extend_from_slice(name.as_bytes());
+                        out.floats(&rgb);
+                    }
+                }
             }
         } else {
             let full = full || (native && prev.is_some_and(|s| s.external.is_some()));

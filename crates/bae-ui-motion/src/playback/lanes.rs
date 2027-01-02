@@ -667,7 +667,25 @@ fn run_lane(
                 version.stage.clone(),
                 shared.state.lock().unwrap().soon(time),
             );
+            let view = {
+                let state = shared.state.lock().unwrap();
+                let moving = state.demand.as_ref().is_some_and(|d| !d.stands_still());
+                let idle = state
+                    .demand
+                    .as_ref()
+                    .is_some_and(|d| d.at != time && !moving);
+                state.cycles.view(moving, idle)
+            };
+            local.anim.follow_cycles(view);
             let prepared = local.frame(version, epoch, time, stride).and_then(|job| {
+                if !local.anim.cycles_pending().is_empty() {
+                    let mut state = shared.state.lock().unwrap();
+                    if state.epoch == epoch {
+                        state
+                            .tracing_frames
+                            .insert(time, local.anim.cycles_pending().to_vec());
+                    }
+                }
                 // Superseded meanwhile: no graph for it.
                 let soon = soon.clone();
                 wanted().then(|| local.plan(job, disk, soon)).transpose()

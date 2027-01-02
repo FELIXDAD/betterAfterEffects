@@ -216,7 +216,7 @@ pub fn mesh(m: &MeshState) -> Option<Model> {
     })
 }
 
-fn srgb(c: f32) -> f32 {
+pub(super) fn srgb(c: f32) -> f32 {
     if c <= 0.04045 {
         c / 12.92
     } else {

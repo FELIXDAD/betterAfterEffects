@@ -143,7 +143,8 @@ pub enum ProxyUse {
 #[derive(Debug)]
 pub struct AnimEvaluator {
     cycles_pending: Vec<crate::cycles::Pending>,
-    cycles_monitor: bool,
+    cycles_view: Option<crate::cycles::View>,
+    cycles_stream: crate::cycles::Stream,
     #[cfg(feature = "media")]
     audio_windows: bae_media::visual_audio::AudioWindows,
     #[cfg(feature = "media")]
@@ -205,7 +206,8 @@ impl AnimEvaluator {
     pub fn new(base_dir: Option<PathBuf>) -> Self {
         Self {
             cycles_pending: Vec::new(),
-            cycles_monitor: false,
+            cycles_view: None,
+            cycles_stream: Default::default(),
             #[cfg(feature = "media")]
             audio_windows: Default::default(),
             #[cfg(feature = "media")]
@@ -243,8 +245,8 @@ impl AnimEvaluator {
     }
 
     /// Edit and grade monitors may show a 3D composition as their root.
-    pub fn follow_cycles(&mut self) {
-        self.cycles_monitor = true;
+    pub fn follow_cycles(&mut self, view: crate::cycles::View) {
+        self.cycles_view = Some(view);
     }
 
     pub fn cycles_pending(&self) -> &[crate::cycles::Pending] {
@@ -561,17 +563,23 @@ impl AnimEvaluator {
             }
             rc.layers.push(out);
         }
-        if (depth > 0 || self.cycles_monitor || self.purpose == RenderPurpose::Final)
-            && crate::cycles::enabled(stage, &ec.path)
+        if (depth > 0 || self.cycles_view.is_some() || self.purpose == RenderPurpose::Final)
+            && crate::cycles::selected(stage, &ec.path, instance.first().map(|(layer, _)| *layer))
             && crate::cycles::program().is_some()
         {
             let wait = self.purpose == RenderPurpose::Final && !crate::is_interactive_thread();
+            let fallback = self.cycles_stream.view(true, false);
+            let view = if wait {
+                None
+            } else {
+                Some(self.cycles_view.as_ref().unwrap_or(&fallback))
+            };
             crate::cycles::composite(
                 stage,
                 ec,
                 &self.assets,
                 &mut rc,
-                wait,
+                view,
                 &mut self.cycles_pending,
             )?;
         }
@@ -775,6 +783,12 @@ impl AnimEvaluator {
         let guide_ok = !l.switches.guide || (depth == 0 && switches.guides);
         let mut out = RenderLayer::new(l.path.clone(), LayerContent::None);
         out.pace = l.pace;
+        if let LayerSource::Asset { asset, info, .. } = &l.source
+            && info.kind == "model"
+            && let Some(view) = stage.prim(asset)
+        {
+            out.paint = crate::model::Paint::from_asset(&view);
+        }
         // Advanced 3D extrudes 3D text and shape layers.
         out.extrusion = match (&l.geometry, ec.advanced_3d, l.switches.three_d) {
             (Some(g), true, true) => g.extrusion_depth,

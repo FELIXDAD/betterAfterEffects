@@ -700,6 +700,8 @@ impl std::ops::Deref for Ready {
 
 #[derive(Default)]
 struct Mailbox {
+    cycles: bae_render::cycles::Stream,
+    tracing_frames: std::collections::HashMap<Time, Vec<bae_render::cycles::Pending>>,
     cache: DisplayCache,
     demand: Option<Demand>,
     ready: VecDeque<Ready>,
@@ -815,6 +817,7 @@ impl Mailbox {
 
     /// Whatever is on its way is not wanted any more.
     fn start_over(&mut self) {
+        self.cycles.invalidate();
         self.epoch += 1;
         self.done = None;
         self.scrub_from = self.epoch;
@@ -1697,6 +1700,35 @@ impl PlaybackPreview {
             ram_budget_now(&self.shared, reserved_gb, explicit),
             PlayOrder::playing(time, range, looping, reverse, rate),
         );
+        // The rasterized picture is valid only until the path-traced version
+        // of this exact source time has arrived. Do not retain it in RAM
+        // across a loop, and never replace a different frame's annotations.
+        if !state.tracing_frames.is_empty() {
+            let mut replace = Vec::new();
+            let stopped = range.duration() <= rate.frame_duration();
+            let queued = state.queued.clone();
+            state.tracing_frames.retain(|at, pending| {
+                if queued.contains(at) {
+                    return true;
+                }
+                if pending.iter().any(bae_render::cycles::Pending::finished) {
+                    replace.push(*at);
+                    return false;
+                }
+                true
+            });
+            for at in replace {
+                let key = key.frame(at);
+                state.cache.frames.remove(&key);
+                state.cache.ram.remove(&key);
+                state.cache.uncached.retain(|t| *t != at);
+                state.ready.retain(|r| r.time != at);
+                state.cache.revision += 1;
+            }
+            if stopped && state.tracing_frames.contains_key(&time) {
+                repaint.request_repaint_after(Duration::from_millis(32));
+            }
+        }
         let frame_key = key.frame(time);
         let replaced = !kept_scene && state.demand.as_ref().is_none_or(|d| d.scene.key != key);
         // While playing, an edit after an edit no frame has followed yet.
@@ -1889,6 +1921,7 @@ impl PlaybackPreview {
                 d.idle = None;
                 d.idle_index = 0;
                 if scrubbed {
+                    state.cycles.invalidate();
                     state.epoch += 1;
                 } else {
                     state.start_over();

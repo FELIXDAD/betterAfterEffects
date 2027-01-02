@@ -81,6 +81,7 @@ struct GpuPart {
 }
 
 struct GpuMaterial {
+    uniform: wgpu::Buffer,
     group: wgpu::BindGroup,
     blend: bool,
     double_sided: bool,
@@ -103,6 +104,7 @@ fn draw_part(
 
 /// A model on the GPU.
 struct GpuModel {
+    paint: crate::model::Paint,
     model: Weak<Model>,
     parts: Vec<GpuPart>,
     materials: Vec<GpuMaterial>,
@@ -1008,7 +1010,7 @@ impl MeshPipelines {
                 let uniform = device.create_buffer_init(&wgpu::util::BufferInitDescriptor {
                     label: Some("bae-render.mesh.material"),
                     contents: bytemuck::cast_slice(&data),
-                    usage: wgpu::BufferUsages::UNIFORM,
+                    usage: wgpu::BufferUsages::UNIFORM | wgpu::BufferUsages::COPY_DST,
                 });
                 entries.push(wgpu::BindGroupEntry {
                     binding: 0,
@@ -1024,6 +1026,7 @@ impl MeshPipelines {
                     entries: &entries,
                 });
                 GpuMaterial {
+                    uniform,
                     group,
                     blend: blend || m.transmission > 0.,
                     double_sided: m.double_sided,
@@ -1076,6 +1079,7 @@ impl MeshPipelines {
         self.models.insert(
             key,
             GpuModel {
+                paint: Default::default(),
                 model: Arc::downgrade(model),
                 parts,
                 materials,
@@ -1434,6 +1438,19 @@ pub(crate) fn encode(
     let mut draws = Vec::with_capacity(node.models.len());
     for (i, model) in node.models.iter().enumerate() {
         let drawn = p.ready(device, queue, encoder, owner, &model.model);
+        let gpu = p.models.get_mut(&drawn.0).expect("prepared above");
+        if gpu.paint != model.paint {
+            for (material, uploaded) in model.model.materials.iter().zip(&gpu.materials) {
+                if let Some(slot) = material.paint_slot
+                    && gpu.paint.color(slot) != model.paint.color(slot)
+                {
+                    let [r, g, b, _] = material.base_color;
+                    let rgb = model.paint.color(slot).unwrap_or([r, g, b]);
+                    queue.write_buffer(&uploaded.uniform, 0, bytemuck::bytes_of(&rgb));
+                }
+            }
+            gpu.paint = model.paint;
+        }
         let map = match (
             &model.environment,
             environments.get(i).and_then(Option::as_ref),

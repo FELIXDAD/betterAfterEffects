@@ -1084,8 +1084,16 @@ impl TimelinePanel {
         };
         let habits = session.habits;
         let mut menu = |r: &egui::Response, name: &str| {
-            let shown = egui::Popup::context_menu(r)
-                .show(|ui| windows::menu(ui, cx, (habits, name), &state));
+            let shown = egui::Popup::context_menu(r).show(|ui| {
+                if name != "ruler" {
+                    for clip in &own {
+                        if bae_ui_panels::cycles::menu(ui, cx, &clip.path) {
+                            break;
+                        }
+                    }
+                }
+                windows::menu(ui, cx, (habits, name), &state)
+            });
             shown.and_then(|r| r.inner)
         };
         let done = menu(ruler, "ruler");

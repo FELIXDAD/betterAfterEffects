@@ -162,8 +162,19 @@ impl Process {
                 self.command(ACK)?;
                 continue;
             }
-            let pixels =
-                bytemuck::cast_slice::<u8, [f32; 4]>(&self.buffer.map[..s.bytes()]).to_vec();
+            let (pixels, half) = if s.moving && self.capabilities & 1024 != 0 {
+                let row = s.width as usize * 8;
+                let mut bytes = Vec::with_capacity(s.bytes() / 2);
+                for line in self.buffer.map[..s.bytes() / 2].rchunks_exact(row) {
+                    bytes.extend_from_slice(line);
+                }
+                (Vec::new(), bytes)
+            } else {
+                (
+                    bytemuck::cast_slice::<u8, [f32; 4]>(&self.buffer.map[..s.bytes()]).to_vec(),
+                    Vec::new(),
+                )
+            };
             self.command(ACK)?;
             receive(Image {
                 size: [s.width, s.height],
@@ -171,6 +182,7 @@ impl Process {
                 done,
                 device: self.device.clone(),
                 pixels,
+                half,
             });
             if done {
                 return Ok(());
@@ -215,7 +227,7 @@ impl Client {
             let result = (|| {
                 if self.0.is_none() {
                     self.0 = Some(Process::start(
-                        s.bytes().max(1024 * 1024 * 16),
+                        s.bytes().max(1920 * 1080 * 16),
                         if attempt == 0 { device } else { "CPU" },
                     )?);
                 }
