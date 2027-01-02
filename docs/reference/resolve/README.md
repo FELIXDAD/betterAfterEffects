@@ -24,6 +24,8 @@ DaVinci Resolve Studio 21.2.2.9。界面语言是中文。macOS 26.5.2。2027-01
 | [interaction/keyboard.txt](interaction/keyboard.txt) | 键盘自定义窗口里按页面抄的命令和键 | 键帽图形拆开的那几条写了没确认 |
 | [interaction/timeline.txt](interaction/timeline.txt) | 剪辑页时间线的拖动死区、吸附、滚轮平移、双击和右键 | 修饰键拖动、修饰键滚轮、修剪光标的像素范围、右键菜单里的项 |
 | [interaction/wheels.txt](interaction/wheels.txt) | 一级校色轮上的点拖 10、50、100 点走多远，双击轮心和重置 | 亮部、偏移、修饰键。白条上的完整数字 |
+| [interaction/nodes.txt](interaction/nodes.txt) | 调色页 Alt+S 加一个节点，Cmd+D 停用第二个 | 拖动节点、连线 |
+| [interaction/viewer.txt](interaction/viewer.txt) | 空格、J、K、L 之后停稳的时间码 | 播放途中的方向。滚轮、中键、左右箭头 |
 | [controls.json](controls.json) | 调色页打开过的工具。`primary` 是有画面之后，校色轮、校色条、Log 上每个数字的默认和左右拖 10、50、100 点的结果。剪辑页时间线工具，以及检查器的音频、视频、文件。第二轮补了限定器 RGB、亮度、3D，稳定器，锐化，雾化，和分量图刻度 | 检查器的特效、转场、图像。并行、图层、外部、分离器的节点。这些新工具没有拖范围 |
 
 ## 调色页上看到的工具
@@ -127,7 +129,7 @@ Fusion 没有单独的画布分组，边缘没确认。检查器是开的。能�
 - 限定器的 RGB、亮度、3D，稳定器，锐化，雾化，打开过，没有拖范围。特效 FX 没打开。调整大小里除了「调整输入大小」的模式，没打开。
 - 快编和剪辑的检查器里，特效、转场、图像点过，选中状态没有留在这三个标签上。
 - 剪辑页时间线的拖动和滚轮在 interaction/timeline.txt。修饰键拖动、修饰键滚轮、修剪光标离剪辑点多少点会变，没确认。右键没有弹出菜单。
-- 一级校色轮的点拖在 interaction/wheels.txt。亮部、偏移和修饰键没拖。曲线加点、节点拖动、数字框的 Tab 顺序还没记。
+- 一级校色轮的点拖在 interaction/wheels.txt。亮部、偏移和修饰键没拖。Alt+S 和 Cmd+D 在 interaction/nodes.txt。检视器的空格和 J、K、L 只记下停稳的时间码，途中方向没确认，见 interaction/viewer.txt。曲线加点、节点拖动和连线、数字框 Tab、修饰键拖动还没记。
 - 悬停提示大多是空的。没有单独逐个悬停。
 - 并行、图层、外部、分离器/结合器没加上。节点右键菜单和这些命令的快捷键没确认。没选中的节点被关掉之后什么样，没确认。
 
