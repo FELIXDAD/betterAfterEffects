@@ -865,6 +865,17 @@ fn cache() -> &'static Cache {
     CACHE.get_or_init(Cache::default)
 }
 
+/// Version of the model actually loaded, independent of which viewer resolved it.
+pub(crate) fn loaded_stamp(file: &ModelFile) -> Stamp {
+    let key = (file.path.clone(), file.pictures.clone(), file.top);
+    cache()
+        .models
+        .lock()
+        .unwrap()
+        .get(&key)
+        .and_then(|held| held.stamp)
+}
+
 /// The model at `path`: read once on a background thread and shared by
 /// every renderer. `wait`: block until it is read (exports and the render
 /// queue); otherwise `Loading` until then (viewers redraw when it is ready).

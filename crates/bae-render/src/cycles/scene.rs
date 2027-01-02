@@ -154,7 +154,7 @@ fn mesh_layer(
         return None;
     };
     let playing = crate::anim::playing(stage, l, *time);
-    let key = hash((&file, assets.stamp(&file.path), &playing));
+    let key = hash((&file, model::loaded_stamp(&file), &playing));
     let matrix = l.world_matrix * model.layer_matrix();
     Some(MeshLayer {
         model,
