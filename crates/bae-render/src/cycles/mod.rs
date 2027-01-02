@@ -245,3 +245,6 @@ impl Drop for Preview {
         m.generation = m.generation.wrapping_add(1);
     }
 }
+
+#[cfg(test)]
+mod tests;
