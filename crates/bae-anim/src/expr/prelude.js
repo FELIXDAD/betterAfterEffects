@@ -1600,7 +1600,7 @@ Layer.prototype = {
   },
   sourceTime: function (t) {
     if (t === undefined) t = __now;
-    return (t - this.startTime) * 100 / this.stretch;
+    return __h.sourceTime(this.__c, this.__l, +t);
   },
   // A pre-comp layer's Essential Property (AE): its own value of a property
   // its comp publishes, else the comp's (at the layer's source time).
