@@ -28,6 +28,7 @@ class Textures:
     def __init__(self, folder):
         self.folder = folder
         self.paths = {}
+        self.approximations = set()
 
     def store(self, image):
         if image in self.paths:
@@ -62,14 +63,36 @@ NODE_TYPES = {
     "PRINCIPLED_VOLUME": "principled_volume", "VERTEX_COLOR": "vertex_color",
     "SUBSURFACE_SCATTERING": "subsurface_scattering", "LIGHT_PATH": "light_path",
     "TEX_WHITE_NOISE": "white_noise_texture", "AMBIENT_OCCLUSION": "ambient_occlusion",
+    "BSDF_HAIR_PRINCIPLED": "principled_hair_bsdf", "TEX_IES": "ies_light",
+    "VOLUME_COEFFICIENTS": "volume_coefficients", "LIGHT_FALLOFF": "light_falloff",
 }
+
+# Registered standalone shader names in the pinned Cycles release. Do not
+# infer support merely because a Blender node has a plausible type name.
+NATIVE = frozenset("""
+    image_texture environment_texture sky_texture gradient_texture noise_texture
+    gabor_texture voronoi_texture ies_light white_noise_texture wave_texture
+    magic_texture checker_texture brick_texture normal mapping rgb_to_bw metallic_bsdf
+    glossy_bsdf glass_bsdf refraction_bsdf toon_bsdf sheen_bsdf diffuse_bsdf
+    principled_bsdf translucent_bsdf transparent_bsdf ray_portal_bsdf subsurface_scattering
+    emission background_shader holdout ambient_occlusion absorption_volume scatter_volume
+    volume_coefficients principled_volume principled_hair_bsdf hair_bsdf geometry
+    texture_coordinate uvmap light_path light_falloff object_info particle_info hair_info
+    point_info volume_info vertex_color value color add_closure mix_closure invert mix
+    mix_color mix_float mix_vector mix_vector_non_uniform combine_color combine_xyz gamma
+    brightness_contrast separate_color separate_xyz hsv attribute camera_info fresnel
+    layer_weight wireframe wavelength blackbody map_range vector_map_range clamp math
+    boolean_math integer_math vector_math vector_rotate vector_transform bump rgb_curves
+    vector_curves float_curve rgb_ramp set_normal normal_map radial_tiling tangent bevel
+    displacement vector_displacement raycast scene_time
+""".split())
 
 
 def node_type(n):
     if n.type == "MIX":
         if n.data_type == "VECTOR" and n.factor_mode == "NON_UNIFORM":
             return "mix_vector_non_uniform"
-        return {"RGBA": "mix_color", "VECTOR": "mix_vector", "FLOAT": "mix_float"}[n.data_type]
+        return {"RGBA": "mix_color", "VECTOR": "mix_vector", "FLOAT": "mix_float"}.get(n.data_type)
     if n.type == "MAP_RANGE" and n.data_type == "FLOAT_VECTOR":
         return "vector_map_range"
     if n.type in NODE_TYPES:
@@ -220,6 +243,26 @@ def source(socket, stack):
     raise ValueError("Cyclic shader group")
 
 
+def substitute(out, stack):
+    """Prefer an upstream signal with the same meaning and data type."""
+    node = out.node
+    if node.bl_idname == "ShaderNodeShaderToRGB":
+        # Cycles has no EEVEE lighting pass at this point in the graph.
+        shader, stack = source(node.inputs["Shader"], stack)
+        if not shader.is_output:
+            return None, stack
+        node = shader.node
+    candidates = [s for s in node.inputs if s.enabled and s.type == out.type]
+    names = [out.name, "Base Color", "Color", "Tint"] if out.type == "RGBA" else [out.name]
+    for name in names:
+        for socket in candidates:
+            if socket.name == name:
+                return socket, stack
+    if len(candidates) == 1 and out.name != "Alpha":
+        return candidates[0], stack
+    return None, stack
+
+
 def graph(parent, owner, textures, output_type):
     tree = owner and owner.node_tree
     root = tree and next((n for n in tree.nodes if n.type == output_type and n.is_active_output
@@ -238,6 +281,54 @@ def graph(parent, owner, textures, output_type):
         element(parent, "link", **{"from": 1, "out": out, "to": 0, "in": "Surface"})
         return
     known = {}
+    extra = {}
+
+    def resolve(inp, stack):
+        for _ in range(256):
+            out, context = source(inp, stack)
+            if not out.is_output or node_type(out.node) in NATIVE:
+                return out, context
+            replacement, stack = substitute(out, context)
+            if replacement is None:
+                return out, context
+            textures.approximations.add((out.node.bl_idname,
+                                         f"{replacement.node.bl_idname}.{replacement.identifier}"))
+            inp = replacement
+        raise ValueError("Cyclic shader substitution")
+
+    def approximate(out, context):
+        key = (out, context)
+        if key in extra:
+            return extra[key]
+        if out.type == "SHADER":
+            if output_type == "OUTPUT_WORLD":
+                kind, port_name = "background_shader", "Background"
+                opts = dict(color=owner.color[:], strength=1)
+            elif output_type == "OUTPUT_LIGHT":
+                kind, port_name = "emission", "Emission"
+                opts = dict(color=owner.color[:], strength=1)
+            elif out.name == "Volume":
+                kind, port_name, opts = "principled_volume", "Volume", {}
+            else:
+                kind, port_name = "principled_bsdf", "BSDF"
+                opts = dict(base_color=owner.diffuse_color[:3],
+                            metallic=owner.metallic, roughness=owner.roughness)
+        elif out.node.type.startswith("TEX_"):
+            kind = "noise_texture"
+            port_name = "Color" if out.type == "RGBA" else "Fac"
+            opts = {}
+        elif out.type in {"RGBA", "VECTOR"}:
+            kind, port_name = "color", "Color"
+            opts = dict(value=getattr(out, "default_value", (.8, .8, .8))[:3])
+        else:
+            kind, port_name = "value", "Value"
+            value = getattr(out, "default_value", 0)
+            opts = dict(value=1 if out.name == "Alpha" else
+                        value if isinstance(value, (int, float)) else 0)
+        textures.approximations.add((out.node.bl_idname, f"{kind}.{port_name}"))
+        element(element(parent, "node", type=kind), "values", **opts)
+        extra[key] = (len(known) + len(extra) + 1, port_name)
+        return extra[key]
 
     def visit(node, stack):
         key = (node, stack)
@@ -250,9 +341,13 @@ def graph(parent, owner, textures, output_type):
                 continue
             if node == root and inp.name not in {"Surface", "Volume", "Displacement"}:
                 continue
-            src, context = source(inp, stack)
+            src, context = resolve(inp, stack)
             if src.is_output:
-                links.append((visit(src.node, context), port(src), port(inp)))
+                if node_type(src.node) in NATIVE:
+                    origin, output = visit(src.node, context), port(src)
+                else:
+                    origin, output = approximate(src, context)
+                links.append((origin, output, port(inp)))
             elif node != root and src.type != "SHADER" and not src.hide_value and hasattr(src, "default_value"):
                 value = src.default_value
                 if src.type in {"RGBA", "VECTOR", "ROTATION"}:
@@ -260,7 +355,7 @@ def graph(parent, owner, textures, output_type):
                 constants.append((port(inp), value))
         index = 0
         if node != root:
-            index = len(known) + 1
+            index = len(known) + len(extra) + 1
             known[key] = index
             item = element(parent, "node", type=node_type(node))
             element(item, "values", **settings(node, textures))
@@ -281,12 +376,12 @@ def graph(parent, owner, textures, output_type):
             if not base.is_linked:
                 parent.set("base", str(index))
                 break
-            src, context = source(base, stack)
+            src, context = resolve(base, stack)
             while src.is_output and src.node.type in {"MIX_RGB", "MIX"}:
                 inputs = [i for i in src.node.inputs if i.enabled and i.type == "RGBA"]
                 if not inputs:
                     break
-                src, context = source(inputs[0], context)
+                src, context = resolve(inputs[0], context)
             if src.is_output and src.node.type == "RGB":
                 parent.set("base", str(known[(src.node, context)]))
                 break

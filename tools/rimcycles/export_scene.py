@@ -199,6 +199,8 @@ def export(depsgraph, folder):
             out.write(b"RSC1" + integers(len(xml)) + xml + integers(len(meshes)))
             shutil.copyfileobj(geometry, out, 1 << 20)
         target.with_suffix(".part").replace(target)
+    for node, replacement in sorted(textures.approximations):
+        print(f"RIM_APPROX {node} -> {replacement}", flush=True)
     print("EXPORTED", scene.name, len(meshes), "meshes", triangles, "triangles",
           len(root.findall("instance")), "instances", len(materials), "shaders",
           len(root.findall(".//node")), "nodes", len(textures.paths), "textures", flush=True)

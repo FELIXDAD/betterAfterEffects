@@ -46,4 +46,15 @@ python tools/rimcycles/smoke.py "$env:CYCLES/install/rimcycles.exe" CPU
 blender --background --factory-startup --disable-autoexec --threads 8 --python-exit-code 1 input.blend --python tools/rimcycles/export_scene.py -- --out converted
 ```
 
-导出器保留求值后的网格、实例、材质槽、逐角法线、UV、灯光、世界和相机。它从活动输出开始解析着色器连接，并展开节点组。当前支持透视和正交相机以及静态图片。转换器和组件在遇到无法识别的节点或接口时报告错误。成像结果是线性 RGBA，显示变换由调用方执行。
+导出器保留求值后的网格、实例、材质槽、逐角法线、UV、灯光、世界和相机。它从活动输出开始解析着色器连接，并展开节点组。当前支持透视和正交相机以及静态图片。成像结果是线性 RGBA，显示变换由调用方执行。
+
+遇到不支持的着色器节点时，导出器优先沿用含义相近、类型相同的上游输入。找不到对应输入时，按输出类型使用材质参数、噪波纹理或常量。导出日志用 `RIM_APPROX` 标明原节点和替代方式，导入时也会显示提示。若场景转换失败，主程序会提示已采用模型的预览材质。
+
+以下命令生成两个独立的材质测试场景。两者都有名为 `Accent` 的底座材质，可用于检查局部换色和撤销。
+
+```powershell
+blender --background --factory-startup --disable-autoexec --threads 8 --python-exit-code 1 --python tools/rimcycles/material_scenes.py -- tile tile
+blender --background --factory-startup --disable-autoexec --threads 8 --python-exit-code 1 --python tools/rimcycles/material_scenes.py -- shades shades
+```
+
+圆角方块使用噪波、渐变、凹凸和涂层，无需替代。棋盘球会输出 `RIM_APPROX ShaderNodeShaderToRGB -> ShaderNodeBsdfDiffuse.Color`，保留上游棋盘颜色，无法复现 EEVEE 在该节点计算的光照。

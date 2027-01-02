@@ -34,6 +34,14 @@ pub(super) fn register(app: &mut AppBuilder) {
         ),
         ("Import 3D Scene", "导入三维场景"),
         (
+            "Cycles used approximate shading for {nodes}.",
+            "Cycles 对下列节点使用了近似着色方式。{nodes}",
+        ),
+        (
+            "Cycles scene conversion failed. Using the model's preview materials.",
+            "Cycles 场景转换失败，已采用模型的预览材质。",
+        ),
+        (
             "Unsupported lights or cameras were skipped: {names}",
             "未导入不支持的灯光或摄像机：{names}",
         ),
@@ -119,7 +127,12 @@ fn saved_version(source: &Path) -> Option<blender::Version> {
     Some((v / 100, v % 100, 0))
 }
 
-fn convert(source: &Path, dir: &Path, blender: &Path) -> Result<PathBuf, String> {
+fn convert(
+    source: &Path,
+    dir: &Path,
+    blender: &Path,
+    notes: &mut Vec<String>,
+) -> Result<PathBuf, String> {
     let stamp = std::time::SystemTime::now()
         .duration_since(std::time::UNIX_EPOCH)
         .unwrap_or_default()
@@ -157,9 +170,27 @@ fn convert(source: &Path, dir: &Path, blender: &Path) -> Result<PathBuf, String>
                 .args(["--", "--out"])
                 .arg(&folder)
                 .output();
-            if !result.is_ok_and(|v| v.status.success()) {
+            if let Ok(output) = result
+                && output.status.success()
+            {
+                let stdout = String::from_utf8_lossy(&output.stdout);
+                let nodes = stdout
+                    .lines()
+                    .filter_map(|line| line.strip_prefix("RIM_APPROX "))
+                    .collect::<Vec<_>>();
+                if !nodes.is_empty() {
+                    notes.push(
+                        tr("Cycles used approximate shading for {nodes}.")
+                            .replace("{nodes}", &nodes.join(", ")),
+                    );
+                }
+            } else {
                 let _ = std::fs::remove_file(folder.join("scene.rim"));
                 tracing::warn!("Cycles conversion failed, using imported GLB meshes");
+                notes.push(
+                    tr("Cycles scene conversion failed. Using the model's preview materials.")
+                        .to_owned(),
+                );
             }
         }
         return Ok(out);
@@ -204,6 +235,7 @@ fn start(resources: &Resources, path: PathBuf, selected: Option<PathBuf>) {
                 json!({"text":text}),
             ))
         };
+        let mut notes = Vec::new();
         let file = if is_blend(&path) {
             say(tr("Converting in Blender…"));
             let config = dir.join(CHOICE);
@@ -228,7 +260,7 @@ fn start(resources: &Resources, path: PathBuf, selected: Option<PathBuf>) {
                 exe
             };
             tracing::info!("Converting with {} (minimum {required:?})", exe.display());
-            match convert(&path, &dir, &exe) {
+            match convert(&path, &dir, &exe, &mut notes) {
                 Ok(file) => file,
                 Err(e) => {
                     tracing::warn!("Blender: {e}");
@@ -239,7 +271,6 @@ fn start(resources: &Resources, path: PathBuf, selected: Option<PathBuf>) {
         } else {
             path.clone()
         };
-        let mut notes = Vec::new();
         let scene = if is_blend(&path) {
             let settings = file.with_extension("glb.json");
             let Ok(data) = std::fs::read(&settings).and_then(|b| {
