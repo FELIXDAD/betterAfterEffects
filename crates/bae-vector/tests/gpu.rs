@@ -580,3 +580,94 @@ fn group_blend_modes_drawn_in_passes_match_ae() {
     assert_eq!(texel(20, 20), [255, 0, 0, 255]);
     assert!(near(texel(35, 20), [0, 0, 0]), "{:?}", texel(35, 20));
 }
+
+/// On the frame where a flat vector becomes a model, compare the whole frame,
+/// including both sides of each edge and the transparent surround.
+#[test]
+fn orthographic_cel_matches_vector_fill() {
+    use bae_model::PrimPath;
+    use bae_render::{
+        CustomContent, LayerContent, ModelRef, OutputAlpha, RenderComp, RenderLayer, RenderRequest,
+        Renderer,
+        camera::{Camera, OrthoView},
+        model::ModelFile,
+        toon::Palette,
+    };
+    use bae_vector::render::ShapeProvider;
+    use glam::{DMat4, DVec3};
+    let Some(gpu) = gpu() else { return };
+    let mut r = Renderer::new(gpu);
+    r.providers_mut().register(Arc::new(ShapeProvider::new()));
+    let path = |s: &str| PrimPath::new(s).unwrap();
+    let mut frame = RenderComp::new(path("/comps/match"), 128, 96);
+    let center = DVec3::new(64., 48., 0.);
+    frame.camera = Some(Camera::orthographic(OrthoView::Front, center, 1.));
+    let srgb = [39., 123., 201., 255.].map(|n| n / 255.);
+    let board = ShapeGroup::new()
+        .with(rect(80., 40., 64., 48.))
+        .with(fill(srgb));
+    let drawing = path("/comps/match/layers/vector");
+    frame.layers.push(RenderLayer::new(
+        drawing.clone(),
+        LayerContent::Custom(CustomContent {
+            provider: bae_vector::SHAPE_PROVIDER.into(),
+            prim: drawing,
+            size: Some([128, 96]),
+            hash: 1,
+            data: Arc::new(VectorScene::from_group(&board)),
+        }),
+    ));
+    let mut read = |comp: &RenderComp| {
+        let picture = r.render_frame(comp, &RenderRequest::full()).unwrap();
+        assert!(
+            !picture.incomplete && picture.warnings.is_empty(),
+            "{:?}",
+            picture.warnings
+        );
+        r.read_rgba8(&picture, OutputAlpha::Premultiplied)
+            .unwrap()
+            .data
+    };
+    let vector = read(&frame);
+    let file =
+        std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../bae-render/tests/models/box.glb");
+    let mut layer = RenderLayer::new(
+        path("/comps/match/layers/cel"),
+        LayerContent::Model(ModelRef {
+            asset: path("/assets/box"),
+            file: Some(ModelFile::from(file.as_path())),
+            playing: None,
+        }),
+    );
+    // The test box measures 2 x 1 x 3 model units.
+    layer.matrix_3d = Some(
+        DMat4::from_translation(center)
+            * DMat4::from_scale(DVec3::splat(40. / bae_render::model::UNIT_PIXELS)),
+    );
+    layer.toon = Palette::parse(r##"{"*":{"bands":["#277BC9","#277BC9"]}}"##, 0.).map(Arc::new);
+    frame.layers = vec![layer];
+    let model = read(&frame);
+    let mid = 4 * (48 * 128 + 64);
+    assert_eq!(vector.len(), model.len());
+    assert_eq!(model[mid + 3], 255);
+    assert_eq!(&model[..4], &[0; 4]);
+    let delta = vector
+        .iter()
+        .zip(&model)
+        .map(|(x, y)| x.abs_diff(*y))
+        .max()
+        .unwrap();
+    eprintln!(
+        "vector {:?}, cel {:?}, max RGBA difference {delta}",
+        &vector[mid..mid + 4],
+        &model[mid..mid + 4]
+    );
+    assert!(
+        delta <= 1,
+        "first differing channel {:?}",
+        vector
+            .iter()
+            .zip(&model)
+            .position(|(a, b)| a.abs_diff(*b) > 1)
+    );
+}
