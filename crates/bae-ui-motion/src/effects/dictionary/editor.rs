@@ -326,7 +326,9 @@ impl Editor {
             dialog::line(ui, HEIGHT, |ui| {
                 start(ui, label, 0.0);
                 let field = dialog::text_edit(value, ui.available_width()).char_limit(limit);
-                if ui.add(field).changed() {
+                let r = ui.add(field);
+                dialog::select_on_entry(&r, value);
+                if r.changed() {
                     self.reset = false;
                     self.message.clear();
                 }

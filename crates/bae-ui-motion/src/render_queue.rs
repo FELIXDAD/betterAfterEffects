@@ -4038,11 +4038,12 @@ fn item_ui(
             },
             "Comment" => {
                 ui.add_space(4.0);
-                ui.add(
+                let r = ui.add(
                     egui::TextEdit::singleline(&mut item.comment)
                         .frame(egui::Frame::NONE)
                         .desired_width(col.width - 8.0),
                 );
+                bae_ui::dialog::select_on_entry(&r, &item.comment);
                 continue;
             }
             "Notify" => {

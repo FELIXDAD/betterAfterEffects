@@ -253,6 +253,7 @@ impl MetadataPanel {
                                 .hint_text(if mixed { tr("<Multiple Values>") } else { "" })
                                 .desired_width(ui.available_width());
                             let resp = ui.add(edit).labelled_by(caption.id);
+                            bae_ui::dialog::select_on_entry(&resp, &text);
                             if resp.changed() {
                                 ui.data_mut(|d| d.insert_temp(key, text.clone()));
                             }

@@ -246,8 +246,11 @@ impl Editor {
             });
             let edit = dialog::row(ui, column, labels[1], |ui| {
                 let width = ui.available_width();
-                ui.add(dialog::text_edit(&mut self.pattern, width))
-                    .labeled(egui::WidgetType::TextEdit, labels[1])
+                let r = ui
+                    .add(dialog::text_edit(&mut self.pattern, width))
+                    .labeled(egui::WidgetType::TextEdit, labels[1]);
+                dialog::select_on_entry(&r, &self.pattern);
+                r
             });
             dialog::row(ui, column, "", |ui| {
                 let label = tr("Add Property...");
@@ -276,8 +279,10 @@ impl Editor {
             dialog::row(ui, column, labels[2], |ui| {
                 let button = dialog::widest(ui, &[tr("Save")]) + 28.0;
                 let width = ui.available_width() - button - ui.spacing().item_spacing.x;
-                ui.add(dialog::text_edit(&mut self.name, width))
+                let r = ui
+                    .add(dialog::text_edit(&mut self.name, width))
                     .labeled(egui::WidgetType::TextEdit, labels[2]);
+                dialog::select_on_entry(&r, &self.name);
                 let enabled = path.is_some() && free;
                 let add = |ui: &mut egui::Ui| dialog::button(ui, tr("Save"), button);
                 save = dialog::enabled_ui(ui, enabled, add).clicked();

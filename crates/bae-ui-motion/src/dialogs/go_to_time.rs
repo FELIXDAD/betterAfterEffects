@@ -154,8 +154,8 @@ impl GoToTime {
                 // AE opens it with the time selected.
                 if !std::mem::replace(&mut self.focused, true) {
                     field.request_focus();
-                    dialog::select_all(ui.ctx(), field.id, &self.text);
                 }
+                dialog::select_on_entry(&field, &self.text);
                 ui.add_space(4.0);
                 let base = bae_ui::widgets::timecode_base(info.frame_rate.as_f64());
                 let is = target.map_or_else(String::new, |f| {

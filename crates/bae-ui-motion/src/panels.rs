@@ -925,6 +925,7 @@ fn preview_fps(ui: &mut Ui, fps: Option<f64>, auto: f64) -> Option<Option<f64>> 
                     .text_color(color::TEXT_STRONG),
             )
             .labeled(egui::WidgetType::TextEdit, tr("Frame Rate"));
+        bae_ui::dialog::select_on_entry(&r, &text);
         if r.changed() {
             ui.data_mut(|d| d.insert_temp(id, text.clone()));
         }

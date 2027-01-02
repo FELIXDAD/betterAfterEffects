@@ -132,8 +132,8 @@ impl TimeStretch {
                     .labeled(egui::WidgetType::TextEdit, labels[2]);
                 if std::mem::take(&mut self.edit_duration) {
                     r.request_focus();
-                    dialog::select_all(ui.ctx(), r.id, &self.duration_text);
                 }
+                dialog::select_on_entry(&r, &self.duration_text);
                 if r.lost_focus()
                     && let Some(f) =
                         bae_ui::widgets::TimeFormat::timecode(self.comp.frame_rate.as_f64())

@@ -343,3 +343,105 @@ fn the_path_row_opens_the_mask_shape_dialog() {
     );
     assert!(open);
 }
+
+/// The last digit can arrive in the same pass as Tab. The layer or row
+/// containing the editor can disappear as soon as the next input is handled.
+#[test]
+fn leaving_number_commits_only_the_middle_mask_once() {
+    for how in ["Tab", "Shift+Tab", "wheel", "outside", "layer", "Esc"] {
+        check_mask_commit(how);
+    }
+}
+
+#[test]
+fn rapid_tab_after_click_keeps_the_first_typed_value() {
+    check_mask_commit("rapid Tab");
+}
+
+fn check_mask_commit(how: &str) {
+    let none = Modifiers::NONE;
+    let mut m = Masks::new();
+    bae_ui::clicks::split_passes(&m.h.ctx);
+    let other = m.h.layer("solid");
+    m.select(&[]);
+    m.h.run(
+        "attr.set",
+        json!({"path":m.masks[1], "attr":"opacity", "value":Value::Float(83.)}),
+    );
+    m.h.painted_text = Some(Vec::new());
+    let layer = m.h.layer.clone();
+    super::reveal_keys::press_keys(&mut m.h, &mut m.tl, &[layer], "TT");
+    m.h.frame(&mut m.tl, Vec::new(), none);
+    let text = m.h.painted_text.as_ref().unwrap();
+    let at = text
+        .iter()
+        .find(|(t, _)| t.starts_with("83"))
+        .unwrap_or_else(|| panic!("middle opacity: {text:?}"))
+        .1
+        .center();
+    if how == "rapid Tab" {
+        // No idle pass between releasing the mouse and typing.
+        m.h.click(&mut m.tl, at, none);
+    } else {
+        m.click(at);
+        assert!(m.h.ctx.memory(|m| m.focused().is_some()), "{how}");
+    }
+    let leave = match how {
+        "Tab" | "rapid Tab" => press(egui::Key::Tab),
+        "Shift+Tab" => Event::Key {
+            key: egui::Key::Tab,
+            pressed: true,
+            physical_key: None,
+            repeat: false,
+            modifiers: Modifiers::SHIFT,
+        },
+        "Esc" => press(egui::Key::Escape),
+        "wheel" => Event::MouseWheel {
+            unit: egui::MouseWheelUnit::Point,
+            delta: vec2(0., -900.),
+            modifiers: none,
+            phase: egui::TouchPhase::Move,
+        },
+        "layer" => button(bar_rect(&m.tl, &other).center(), true, none),
+        _ => button(pos2(40., 720.), true, none),
+    };
+    let mut events = vec![Event::Text("37".into())];
+    if let Event::PointerButton { pos, .. } = &leave {
+        events.extend([
+            Event::PointerMoved(*pos),
+            button(*pos, true, none),
+            button(*pos, false, none),
+        ]);
+    } else {
+        events.push(leave);
+    }
+    let mut edits = 0;
+    for input in std::iter::once(events).chain(std::iter::repeat_n(Vec::new(), 4)) {
+        let r = m.h.frame(&mut m.tl, input, none);
+        edits += r.invocations.len();
+        m.h.apply(&r);
+    }
+    let opacity = |m: &Masks| {
+        [0, 1, 2].map(|i| {
+            query::sample_attr(&m.h.stage, &m.masks[i], "opacity", Time::ZERO)
+                .unwrap()
+                .as_f64()
+                .unwrap()
+        })
+    };
+    if how == "layer" {
+        assert_eq!(m.h.session().lock().selected_layers, [other]);
+    }
+    if how != "Esc" {
+        assert_eq!(
+            opacity(&m),
+            [100., 37., 100.],
+            "unfinished mask edit on {how}"
+        );
+        assert_eq!(edits, 1, "{how}");
+        m.undo();
+    } else {
+        assert_eq!(edits, 0);
+    }
+    assert_eq!(opacity(&m), [100., 83., 100.], "{how}");
+}

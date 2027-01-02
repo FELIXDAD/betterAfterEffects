@@ -975,17 +975,8 @@ impl OpenDialog {
             if !self.focused {
                 self.focused = true;
                 r.request_focus();
-                if let Some(mut state) = egui::TextEdit::load_state(ui.ctx(), r.id) {
-                    let end = egui::text::CCursor::new(self.name.chars().count());
-                    state
-                        .cursor
-                        .set_char_range(Some(egui::text::CCursorRange::two(
-                            egui::text::CCursor::new(0),
-                            end,
-                        )));
-                    state.store(ui.ctx(), r.id);
-                }
             }
+            dialog::select_on_entry(&r, &self.name);
         });
         ui.add_space(10.0);
         ui.horizontal_top(|ui| {

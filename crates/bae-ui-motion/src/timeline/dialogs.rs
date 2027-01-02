@@ -537,8 +537,10 @@ fn sequence_body(ui: &mut Ui, d: &mut SequenceDialog) {
         ui.set_width(ui.available_width());
         ui.spacing_mut().item_spacing.y = 9.0;
         dialog::row(ui, column, labels[0], |ui| {
-            ui.add(dialog::text_edit(&mut d.duration, 80.0))
+            let r = ui
+                .add(dialog::text_edit(&mut d.duration, 80.0))
                 .labeled(egui::WidgetType::TextEdit, labels[0]);
+            dialog::select_on_entry(&r, &d.duration);
             let format = bae_ui::widgets::TimeFormat::timecode(fps);
             let frames = format.parse(&d.duration).unwrap_or(0).max(0);
             let base = bae_ui::widgets::timecode_base(fps).to_string();
@@ -655,8 +657,10 @@ pub(super) fn show(ctx: &egui::Context, cx: &mut PanelContext<'_>, session: &Sha
             KeyDialog::TimeRemap { key, text } => {
                 let label = tr("Source Time:");
                 dialog::row(ui, 95., label, |ui| {
-                    ui.add(dialog::text_edit(text, 105.0))
+                    let r = ui
+                        .add(dialog::text_edit(text, 105.0))
                         .labeled(egui::WidgetType::TextEdit, label);
+                    dialog::select_on_entry(&r, text);
                 });
                 valid =
                     remap_info(stage, key).is_some_and(|(_, format)| format.parse(text).is_some());

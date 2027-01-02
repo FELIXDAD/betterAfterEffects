@@ -368,6 +368,9 @@ fn show_window_dyn(
     // raises the blocker; as its sublayer the dialog is always drawn (and hit)
     // right above it. Popups the dialog opens stay above both.
     ctx.set_sublayer(blocker_layer(id), layer);
+    // Keep Tab on this form as well as pointer input. Otherwise the panels
+    // drawn before it receive keyboard focus behind the blocker.
+    ctx.memory_mut(|m| m.set_modal_layer(layer));
     ctx.data_mut(|d| d.insert_temp(id.with("closed"), closed));
     !closed && shown.is_some()
 }
@@ -990,10 +993,33 @@ pub fn name_field(
         .labeled(egui::WidgetType::TextEdit, label);
     if !*focused {
         r.request_focus();
-        select_all(ui.ctx(), r.id, name);
         *focused = true;
     }
+    select_on_entry(&r, name);
     r
+}
+
+/// Call after showing an editable, single-line value and requesting any
+/// initial focus. A press can still become a drag. Wait for a plain click
+/// before replacing the native selection, but select immediately on Tab.
+pub fn select_on_entry(response: &egui::Response, text: &str) {
+    let ctx = &response.ctx;
+    let pending = || response.id.with("select-on-release");
+    if response.gained_focus() {
+        if response.is_pointer_button_down_on() && !response.clicked() {
+            ctx.data_mut(|d| d.insert_temp(pending(), true));
+            return;
+        }
+    } else if !(response.clicked() || response.drag_stopped() || response.lost_focus())
+        || ctx.data_mut(|d| d.remove_temp::<bool>(pending())).is_none()
+        || !response.clicked_by(egui::PointerButton::Primary)
+    {
+        return;
+    }
+    if !crate::clicks::double_clicked(response) && !response.triple_clicked() {
+        select_all(ctx, response.id, text);
+        ctx.request_repaint();
+    }
 }
 
 /// Selects all of `text` in the text edit `id`.
@@ -1750,6 +1776,71 @@ mod tests {
             repeat: false,
             modifiers: egui::Modifiers::NONE,
         }
+    }
+
+    #[test]
+    fn first_entry_selects_values_but_keeps_manual_selections() {
+        use egui::{Event, Key, Modifiers, PointerButton};
+        let ctx = crate::testing::ctx_with_fonts();
+        crate::clicks::configure(&ctx, None);
+        let id = Id::new("one");
+        let mut words = ["small value".to_owned(), "12.5".to_owned()];
+        let mut show = |events: Vec<Event>, time: f64| {
+            let raw = egui::RawInput {
+                events,
+                time: Some(time),
+                ..Default::default()
+            };
+            let mut first = Rect::NOTHING;
+            let mut output = ctx.run_ui(raw, |ui| {
+                for (id, value) in [id, id.with("two")].into_iter().zip(&mut words) {
+                    let r = ui.add(text_edit(value, 176.0).id(id));
+                    select_on_entry(&r, value);
+                    if !first.is_positive() {
+                        first = r.rect;
+                    }
+                }
+            });
+            output.textures_delta.clear();
+            first
+        };
+        let selection = |id| {
+            let s = egui::TextEdit::load_state(&ctx, id).unwrap();
+            let [a, b] = s.cursor.char_range().unwrap().sorted_cursors();
+            usize::from(a.index)..usize::from(b.index)
+        };
+        let rect = show(vec![], 0.0);
+        let point = |x| rect.left_center() + vec2(x, 0.0);
+        let button = |x, pressed| Event::PointerButton {
+            pos: point(x),
+            button: PointerButton::Primary,
+            pressed,
+            modifiers: Modifiers::NONE,
+        };
+        show(
+            vec![Event::PointerMoved(point(16.)), button(16., true)],
+            0.1,
+        );
+        show(vec![button(16., false)], 0.2);
+        assert_eq!(selection(id), 0..11);
+        show(vec![button(16., true)], 1.0);
+        show(vec![button(16., false)], 1.05);
+        assert!(selection(id).is_empty());
+        show(vec![button(16., true)], 1.1);
+        show(vec![button(16., false)], 1.15);
+        assert_eq!(selection(id), 0..5);
+        show(vec![key(Key::Tab)], 2.);
+        show(vec![], 2.1);
+        assert_eq!(selection(id.with("two")), 0..4);
+        // A drag on entry must keep both of the user's endpoints.
+        show(vec![Event::PointerMoved(point(18.)), button(18., true)], 3.);
+        show(vec![Event::PointerMoved(point(42.))], 3.1);
+        show(vec![button(42., false)], 3.2);
+        let range = selection(id);
+        assert!(
+            !range.is_empty() && range.start > 0 && range.end < 11,
+            "{range:?}"
+        );
     }
 
     #[test]

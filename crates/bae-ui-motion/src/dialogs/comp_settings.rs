@@ -820,6 +820,7 @@ impl CompSettings {
             let r = ui
                 .add(dialog::text_edit(&mut text, 60.0))
                 .labeled(egui::WidgetType::TextEdit, tr("Frame Rate"));
+            dialog::select_on_entry(&r, &text);
             if r.changed() {
                 self.fps_text = Some(text.clone());
             }

@@ -184,7 +184,8 @@ fn choices(ui: &mut egui::Ui, label: &str, value: &mut usize, options: &[(usize,
 fn field(ui: &mut egui::Ui, label: &str, text: &mut String) {
     ui.horizontal(|ui| {
         ui.label(tr(label));
-        ui.add(egui::TextEdit::singleline(text).desired_width(70.));
+        let r = ui.add(egui::TextEdit::singleline(text).desired_width(70.));
+        bae_ui::dialog::select_on_entry(&r, text);
     });
 }
 

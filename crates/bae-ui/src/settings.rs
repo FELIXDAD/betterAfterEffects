@@ -805,6 +805,7 @@ impl SettingsDialog {
                     if !input.has_focus() && ui.ctx().memory(|m| m.focused().is_none()) {
                         input.request_focus();
                     }
+                    dialog::select_on_entry(&input, name);
                 });
                 let available = draft.can_save_expression_theme(name);
                 dialog::buttons_labeled(ui, available, tr("Save"), tr("Cancel"))
@@ -1947,6 +1948,7 @@ impl SettingsDialog {
                     .max(144.0)
                     .min((ui.available_width() - 16.0).max(0.0));
                 let r = ui.add(dialog::text_edit(&mut s, width).hint_text(a11y_name(p)));
+                dialog::select_on_entry(&r, &s);
                 if r.changed() {
                     self.set(p.key, s);
                 }
@@ -1959,6 +1961,7 @@ impl SettingsDialog {
                     .data(|d| d.get_temp::<String>(id))
                     .unwrap_or_else(|| draft.str(p.key).to_owned());
                 let r = ui.add(dialog::text_edit(&mut s, 80.0));
+                dialog::select_on_entry(&r, &s);
                 if r.changed() && parse_timecode(&s).is_some() {
                     self.set(p.key, s.clone());
                 }

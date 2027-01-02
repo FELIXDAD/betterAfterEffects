@@ -34,29 +34,18 @@ pub(crate) fn timecode_edit(
     range: (i64, i64),
     label: &str,
 ) -> Response {
-    #[derive(Clone, Default)]
-    struct Editing {
-        text: Option<String>,
-        /// Select all once the button that entered the field is up.
-        select: bool,
-    }
-    let mut state: Editing = ui.data(|d| d.get_temp(id)).unwrap_or_default();
     let format = TimeFormat::timecode_drop(fps, drop_frame);
-    let mut text = state.text.take().unwrap_or_else(|| format.format(*frames));
+    let mut text = ui
+        .data(|d| d.get_temp::<String>(id))
+        .unwrap_or_else(|| format.format(*frames));
     let mut resp = ui
         .add(dialog::text_edit(&mut text, 80.0).id(id.with("edit")))
         .labeled(egui::WidgetType::TextEdit, label);
-    if resp.gained_focus() {
-        state.select = true;
-    }
-    if state.select && !ui.input(|i| i.pointer.any_down()) {
-        state.select = false;
-        dialog::select_all(ui.ctx(), resp.id, &text);
-    }
+    dialog::select_on_entry(&resp, &text);
     if resp.has_focus() {
-        state.text = Some(text);
+        ui.data_mut(|d| d.insert_temp(id, text));
     } else if resp.lost_focus() {
-        state = Editing::default();
+        ui.data_mut(|d| d.remove::<String>(id));
         let escaped = ui.input(|i| i.key_pressed(Key::Escape));
         if let Some(v) = format.parse(&text).filter(|_| !escaped) {
             let v = v.clamp(range.0, range.1);
@@ -66,7 +55,6 @@ pub(crate) fn timecode_edit(
             }
         }
     }
-    ui.data_mut(|d| d.insert_temp(id, state));
     resp
 }
 
@@ -290,8 +278,8 @@ pub(crate) fn name_field(
         .labeled(egui::WidgetType::TextEdit, label);
     if !*focused {
         r.request_focus();
-        dialog::select_all(ui.ctx(), r.id, name);
         *focused = true;
     }
+    dialog::select_on_entry(&r, name);
     r
 }

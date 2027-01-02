@@ -1602,3 +1602,54 @@ fn hovering_a_style_in_a_floating_panel_previews_without_editing() {
     assert_eq!(rendered(&mut h), original);
     assert!(h.session().lock().scrub.is_none());
 }
+
+#[test]
+fn leaving_number_commits_font_size_in_both_panels_once() {
+    for character in [false, true] {
+        let mut h = H::new();
+        h.fonts();
+        bae_ui::clicks::split_passes(&h.ctx);
+        h.side = Some(if character {
+            Box::new(crate::ae_panels::character::CharacterPanel::default()) as Box<dyn Panel>
+        } else {
+            Box::new(crate::PropertiesPanel::default())
+        });
+        let layer = path(
+            &h.run(
+                "text.create",
+                json!({"comp":h.comp, "text":"Hello", "position":[100.0,200.0]}),
+            )["path"],
+        );
+        h.select(&[&layer]);
+        h.frame(Vec::new(), Modifiers::NONE);
+        h.frame(Vec::new(), Modifiers::NONE);
+        let before = h.doc(&layer).style.font_size;
+        let p = h
+            .labeled(bae_ui::tr("Set the font size"))
+            .expect("font size");
+        property_click(&mut h, p);
+        let tab = Event::Key {
+            key: Key::Tab,
+            physical_key: None,
+            pressed: true,
+            repeat: false,
+            modifiers: Modifiers::NONE,
+        };
+        let mut edits = 0;
+        for input in [vec![Event::Text("123".into()), tab], Vec::new(), Vec::new()] {
+            let r = h.frame(input, Modifiers::NONE);
+            if !r.invocations.is_empty() {
+                edits += r.invocations.len();
+                h.apply(&r);
+            }
+        }
+        assert_eq!(
+            h.doc(&layer).style.font_size,
+            123.,
+            "character: {character}"
+        );
+        assert_eq!(edits, 1);
+        h.stage.undo(&h.author).unwrap();
+        assert_eq!(h.doc(&layer).style.font_size, before);
+    }
+}

@@ -3,6 +3,7 @@
 //! text field also in a modal dialog: a hub's token pasted into the hub
 //! dialog, a name into Save Version…. Without a focused text field they
 //! and every other command wait for the dialog; Quit as before.
+//! Also check the selection on entry and replacement via IME.
 
 use bae_ui::action::ids;
 use egui_kittest::kittest::{NodeT as _, Queryable as _};
@@ -122,4 +123,40 @@ fn without_a_focused_field_the_edit_menu_waits_for_the_dialog() {
     assert!(h.state().selected_layers().is_empty(), "Select All ran");
     assert!(!native_menu(&mut h, "shell.file.save_version", ""));
     assert!(find_text(&h, "Share Project to Hub").is_some());
+}
+
+#[test]
+fn entering_composition_values_replaces_the_whole_field() {
+    fn selection(h: &Ui) -> std::ops::Range<usize> {
+        let id = h.ctx.memory(|m| m.focused()).expect("focused field");
+        let state = egui::TextEdit::load_state(&h.ctx, id).unwrap();
+        let [a, b] = state.cursor.char_range().unwrap().sorted_cursors();
+        usize::from(a.index)..usize::from(b.index)
+    }
+    let mut h = gui();
+    key(&mut h, Modifiers::COMMAND, Key::N);
+    for (label, length) in [("Frame Rate", 2), ("Start Timecode", 10), ("Duration", 10)] {
+        let at = dialog_control(&h, label).center();
+        super::pause(&mut h);
+        click_at(&mut h, at);
+        assert_eq!(selection(&h), 0..length, "{label}");
+        super::pause(&mut h);
+        click_at(&mut h, at);
+        assert!(selection(&h).is_empty(), "{label}");
+    }
+    let name = dialog_control(&h, "Composition Name").center();
+    super::pause(&mut h);
+    click_at(&mut h, name);
+    ime_compose(&mut h, &["x", "xin"], "新");
+    let fps = dialog_control(&h, "Frame Rate").center();
+    super::pause(&mut h);
+    click_at(&mut h, fps);
+    type_text(&mut h, "24");
+    key(&mut h, Modifiers::NONE, Key::Tab);
+    let ok = dialog_control(&h, "OK");
+    click_at(&mut h, ok.center());
+    let comp = h.state().active_comp().unwrap();
+    let info = bae_motion::query::comp_info(h.state().stage(), &comp).unwrap();
+    assert_eq!(info.name, "新");
+    assert_eq!(info.frame_rate.as_f64(), 24.);
 }

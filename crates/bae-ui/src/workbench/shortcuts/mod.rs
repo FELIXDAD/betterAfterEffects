@@ -941,20 +941,10 @@ impl Workbench {
                         .desired_width(220.0),
                 )
             });
-            // AE: the name is focused and selected (the field's state exists
-            // from its first frame on).
-            if sa.fresh {
+            if std::mem::take(&mut sa.fresh) {
                 r.request_focus();
-                if let Some(mut state) = egui::TextEdit::load_state(ui.ctx(), field) {
-                    let all = egui::text::CCursorRange::two(
-                        egui::text::CCursor::new(0),
-                        egui::text::CCursor::new(sa.name.chars().count()),
-                    );
-                    state.cursor.set_char_range(Some(all));
-                    state.store(ui.ctx(), field);
-                    sa.fresh = false;
-                }
             }
+            dialog::select_on_entry(&r, &sa.name);
             if let Some(e) = &sa.error {
                 ui.colored_label(color::TRAFFIC_CLOSE, e);
             }

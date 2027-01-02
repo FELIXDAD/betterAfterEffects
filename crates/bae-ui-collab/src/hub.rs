@@ -317,7 +317,9 @@ impl HubForm {
                             .text_color(color::TEXT_STRONG),
                     )
                     .labeled(egui::WidgetType::TextEdit, label);
-                if label == tr("Address:") {
+                if label == tr("Project:") {
+                    dialog::select_on_entry(&r, value);
+                } else if label == tr("Address:") {
                     if focus {
                         r.request_focus();
                     }

@@ -696,7 +696,6 @@ impl Form {
                 );
                 if !self.focused {
                     response.request_focus();
-                    dialog::select_all(ctx, response.id, &self.input);
                     self.focused = true;
                 }
                 if response.changed() {

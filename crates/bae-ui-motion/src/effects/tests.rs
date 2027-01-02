@@ -5239,3 +5239,56 @@ fn feedback019_effect_category_and_effect_highlight_inside_their_rows() {
             if boxed.rect.contains(point) && boxed.rect.height() <= 26. && boxed.fill != egui::Color32::TRANSPARENT)), "no hover on {text}");
     }
 }
+
+#[test]
+fn leaving_number_commits_effect_parameter_once() {
+    let mut fx = Fx::new();
+    bae_ui::clicks::split_passes(&fx.ctx);
+    let layer = fx.comp_with_layer();
+    fx.run(
+        "effect.apply",
+        json!({"layers": [layer], "match_name": "ADBE Gaussian Blur 2"}),
+    );
+    let effect = bae_motion::effect::effects_of(&fx.stage, &layer).remove(0);
+    let blur = |fx: &Fx| {
+        bae_motion::query::sample_attr(&fx.stage, &effect, "param:0001", bae_model::Time::ZERO)
+            .unwrap()
+            .as_f64()
+            .unwrap()
+    };
+    let before = blur(&fx);
+    let mut panel = crate::EffectControlsPanel::default();
+    seen(&fx, &mut panel, Vec::new());
+    let (_, widgets) = seen(&fx, &mut panel, Vec::new());
+    let at = widgets
+        .iter()
+        .find(|w| w.0 == egui::accesskit::Role::SpinButton && w.1.contains("Blurriness"))
+        .unwrap_or_else(|| panic!("{widgets:?}"))
+        .3
+        .center();
+    for events in click(at) {
+        seen(&fx, &mut panel, events);
+    }
+    seen(&fx, &mut panel, Vec::new());
+    let tab = egui::Event::Key {
+        key: egui::Key::Tab,
+        pressed: true,
+        repeat: false,
+        physical_key: None,
+        modifiers: egui::Modifiers::NONE,
+    };
+    let mut edits = 0;
+    for events in [
+        vec![egui::Event::Text("38".into()), tab],
+        Vec::new(),
+        Vec::new(),
+    ] {
+        let (r, _) = seen(&fx, &mut panel, events);
+        edits += r.invocations.len();
+        fx.exec_all(r);
+    }
+    assert_eq!(blur(&fx), 38.);
+    assert_eq!(edits, 1);
+    fx.stage.undo(&fx.author).unwrap();
+    assert_eq!(blur(&fx), before);
+}

@@ -476,15 +476,13 @@ impl SettingsDialog {
         ui.horizontal(|ui| {
             detail_label(ui, "Skin Name:");
             let mut name = skin.name.clone();
-            if ui
-                .add(
-                    egui::TextEdit::singleline(&mut name)
-                        .char_limit(64)
-                        .desired_width(200.0),
-                )
-                .changed()
-                && !name.trim().is_empty()
-            {
+            let r = ui.add(
+                egui::TextEdit::singleline(&mut name)
+                    .char_limit(64)
+                    .desired_width(200.0),
+            );
+            crate::dialog::select_on_entry(&r, &name);
+            if r.changed() && !name.trim().is_empty() {
                 skin.name = name;
                 self.store_skin(&skin);
             }

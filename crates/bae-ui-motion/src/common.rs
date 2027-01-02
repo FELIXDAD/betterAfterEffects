@@ -1268,6 +1268,7 @@ pub(crate) fn value_editor_styled(
                         .text_color(color::TEXT_STRONG),
                 )
                 .labeled(egui::WidgetType::TextEdit, name);
+            bae_ui::dialog::select_on_entry(&resp, &text);
             if resp.changed() {
                 ui.data_mut(|d| d.insert_temp(key, text.clone()));
             }
@@ -2409,18 +2410,10 @@ pub(crate) fn rename_field(
         .labeled(egui::WidgetType::TextEdit, tr("Name"));
     if started {
         r.request_focus();
-        // AE selects the whole name: typing replaces it.
-        if let Some(mut state) = egui::TextEdit::load_state(ui.ctx(), r.id) {
-            let end = egui::text::CCursor::new(buf.chars().count());
-            state
-                .cursor
-                .set_char_range(Some(egui::text::CCursorRange::two(
-                    egui::text::CCursor::new(0),
-                    end,
-                )));
-            state.store(ui.ctx(), r.id);
-        }
         ui.data_mut(|d| d.insert_temp(id, true));
+    }
+    bae_ui::dialog::select_on_entry(&r, buf);
+    if started {
         return None;
     }
     let (enter, escape) = ui.input(|i| {

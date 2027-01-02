@@ -261,6 +261,7 @@ impl Panel for EssentialGraphicsPanel {
                 .data(|d| d.get_temp::<String>(id))
                 .unwrap_or_else(|| stored.clone());
             let resp = ui.add(egui::TextEdit::singleline(&mut text).desired_width(180.0));
+            bae_ui::dialog::select_on_entry(&resp, &text);
             if resp.changed() {
                 ui.data_mut(|d| d.insert_temp(id, text.clone()));
             }

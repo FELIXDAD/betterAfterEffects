@@ -512,6 +512,7 @@ fn picker_body(ui: &mut Ui, id: Id, st: &mut PickerState, channel: &mut Channel)
                         .text_color(color::TEXT_STRONG),
                 );
                 let resp = resp.labeled(egui::WidgetType::TextEdit, tr("Hex Color"));
+                crate::dialog::select_on_entry(&resp, &hex);
                 if resp.changed() {
                     if let Some(rgb) = parse_hex(&hex) {
                         st.color.set_rgb(rgb);
@@ -716,6 +717,7 @@ pub fn embedded(ui: &mut Ui, id: Id, rgb: &mut [f64; 3], enabled: bool) -> bool 
                             .text_color(color::TEXT_STRONG),
                     );
                     let resp = resp.labeled(egui::WidgetType::TextEdit, tr("Hex Color"));
+                    crate::dialog::select_on_entry(&resp, &hex);
                     if resp.changed() {
                         if let Some(rgb) = parse_hex(&hex) {
                             st.color.set_rgb(rgb);

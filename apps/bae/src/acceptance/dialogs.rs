@@ -7,20 +7,6 @@ use egui_kittest::kittest::{NodeT as _, Queryable as _};
 
 use super::*;
 
-/// The control labeled `label`; when panels behind the dialog use the same
-/// label (the timeline's Zoom), the one nearest the window center, where
-/// dialogs open.
-fn dialog_control(h: &Ui, label: &str) -> egui::Rect {
-    let center = egui::pos2(SIZE[0] / 2.0, SIZE[1] / 2.0);
-    h.query_all_by_label(label)
-        .map(|n| n.rect())
-        .min_by(|a, b| {
-            let (da, db) = (a.center().distance(center), b.center().distance(center));
-            da.total_cmp(&db)
-        })
-        .unwrap_or_else(|| panic!("no control labeled {label:?}"))
-}
-
 /// Click a hot number / field by its label, select its text and type `text`;
 /// Tab commits it (the dialog stays open).
 fn type_into(h: &mut Ui, label: &str, text: &str) {

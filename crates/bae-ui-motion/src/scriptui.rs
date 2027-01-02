@@ -1449,6 +1449,12 @@ fn draw(ui: &mut egui::Ui, cx: &mut PanelContext<'_>, window: &ScriptWindow, nod
                     } else {
                         ui.add(edit)
                     };
+                    if node["multiline"] != true
+                        && node["readonly"] != true
+                        && node["password"] != true
+                    {
+                        bae_ui::dialog::select_on_entry(&r, &value);
+                    }
                     if r.changed() {
                         event(cx, "onChanging", json!(value));
                     }

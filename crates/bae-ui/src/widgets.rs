@@ -200,48 +200,6 @@ struct HotState {
     fresh: bool,
 }
 
-/// Hot numbers in drawing order (this pass and the last complete one), with
-/// the layer each is drawn on: Tab moves between those of one layer, so it
-/// stays inside a dialog and never opens a number in a panel behind it.
-#[derive(Clone, Default)]
-struct HotOrder {
-    pass: u64,
-    now: Vec<(Id, egui::LayerId)>,
-    last: Vec<(Id, egui::LayerId)>,
-}
-
-const HOT_ORDER: &str = "bae.hot_order";
-/// The hot number Tab moved to: it opens for editing when drawn.
-const HOT_NEXT: &str = "bae.hot_next";
-
-fn register_hot(ui: &Ui, id: Id) {
-    let pass = ui.ctx().cumulative_pass_nr();
-    ui.data_mut(|d| {
-        let o = d.get_temp_mut_or_default::<HotOrder>(Id::new(HOT_ORDER));
-        if o.pass != pass {
-            o.last = std::mem::take(&mut o.now);
-            o.pass = pass;
-        }
-        o.now.push((id, ui.layer_id()));
-    });
-}
-
-fn hot_neighbour(ui: &Ui, id: Id, back: bool) -> Option<Id> {
-    ui.data(|d| {
-        let o = d.get_temp::<HotOrder>(Id::new(HOT_ORDER))?;
-        let layer = ui.layer_id();
-        let list = if o.last.iter().any(|x| x.0 == id) {
-            &o.last
-        } else {
-            &o.now
-        };
-        let same: Vec<Id> = list.iter().filter(|x| x.1 == layer).map(|x| x.0).collect();
-        let i = same.iter().position(|x| *x == id)?;
-        let j = if back { i.checked_sub(1)? } else { i + 1 };
-        same.get(j).copied()
-    })
-}
-
 /// Drops the noise many small drag steps leave in a value (25 + 20 × 0.1
 /// adds up to 27.000000000000018): twelve significant digits, more than a
 /// typed value has, so a scrubbed 27 reads back as 27 in scripts. Through
@@ -270,14 +228,16 @@ impl Widget for HotNumber<'_> {
                 _ => text.clone(),
             };
             let height = ui.spacing().interact_size.y;
-            register_hot(ui, id);
-            if self.edit_now && state.editing.is_none() {
-                state.editing = Some(typed.clone());
-                state.focus = true;
-            }
-            // Tabbed into from the previous (or next) value.
-            if ui.data(|d| d.get_temp::<Id>(Id::new(HOT_NEXT))) == Some(id) {
-                ui.data_mut(|d| d.remove::<Id>(Id::new(HOT_NEXT)));
+            // Register before choosing the editor, just as DragValue does.
+            // Tab and Shift+Tab then share the ordinary fields' focus order.
+            if state.editing.is_none()
+                && (self.edit_now
+                    || (ui.is_enabled()
+                        && ui.memory_mut(|m| {
+                            m.interested_in_focus(id, ui.layer_id());
+                            m.has_focus(id) && !m.had_focus_last_frame(id)
+                        })))
+            {
                 state.editing = Some(typed.clone());
                 state.focus = true;
             }
@@ -335,18 +295,9 @@ impl Widget for HotNumber<'_> {
                         state.fresh = false;
                     }
                 }
-                // Keys the field handles before the text edit sees them: Tab /
-                // Shift+Tab move to the next / previous value, Up / Down step it (±1,
-                // Shift ±10, Cmd/Ctrl ±0.1).
-                let (tab, step) = if ui.memory(|m| m.has_focus(edit_id)) {
+                // Up / Down step the value (±1, Shift ±10, Cmd/Ctrl ±0.1).
+                let step = if ui.memory(|m| m.has_focus(edit_id)) {
                     ui.input_mut(|i| {
-                        let tab = if i.consume_key(Modifiers::SHIFT, Key::Tab) {
-                            Some(true)
-                        } else if i.consume_key(Modifiers::NONE, Key::Tab) {
-                            Some(false)
-                        } else {
-                            None
-                        };
                         let mut step = None;
                         for (key, sign) in [(Key::ArrowUp, 1.0), (Key::ArrowDown, -1.0)] {
                             for (m, f) in [
@@ -359,10 +310,10 @@ impl Widget for HotNumber<'_> {
                                 }
                             }
                         }
-                        (tab, step)
+                        step
                     })
                 } else {
-                    (None, None)
+                    None
                 };
                 let mut stepped = None;
                 if let Some(d) = step {
@@ -387,15 +338,8 @@ impl Widget for HotNumber<'_> {
                 resp.flags.remove(egui::response::Flags::CHANGED);
                 if entering {
                     resp.request_focus();
-                    // Opened by a click or Tab: the whole value shows selected (AE).
-                    if let Some(mut st) = TextEdit::load_state(ui.ctx(), edit_id) {
-                        st.cursor.set_char_range(Some(egui::text::CCursorRange::two(
-                            egui::text::CCursor::new(0),
-                            egui::text::CCursor::new(buf.chars().count()),
-                        )));
-                        st.store(ui.ctx(), edit_id);
-                    }
                 }
+                crate::dialog::select_on_entry(&resp, &buf);
                 if stepped.is_some() {
                     state.fresh = true;
                 }
@@ -409,7 +353,8 @@ impl Widget for HotNumber<'_> {
                 let escape = ui.input(|i| i.key_pressed(Key::Escape));
                 if escape {
                     ui.data_mut(|d| d.insert_temp(id, HotState::default()));
-                } else if enter || tab.is_some() || resp.lost_focus() {
+                } else if enter || resp.lost_focus() || crate::clicks::finish_number(&resp) {
+                    resp.surrender_focus();
                     if let Some(v) = self.parse.map_or_else(|| eval(&buf), |p| p(&buf)) {
                         let v = v.clamp(*self.range.start(), *self.range.end());
                         if v != *self.value || self.mixed {
@@ -418,12 +363,6 @@ impl Widget for HotNumber<'_> {
                         }
                     }
                     ui.data_mut(|d| d.insert_temp(id, HotState::default()));
-                    if let Some(back) = tab
-                        && let Some(next) = hot_neighbour(ui, id, back)
-                    {
-                        ui.data_mut(|d| d.insert_temp(Id::new(HOT_NEXT), next));
-                        ui.ctx().request_repaint();
-                    }
                 } else {
                     state.editing = Some(buf);
                     ui.data_mut(|d| d.insert_temp(id, state));
@@ -500,10 +439,10 @@ impl Widget for HotNumber<'_> {
             if resp.drag_stopped_by(egui::PointerButton::Primary) {
                 state.carry = 0.0;
             }
-            // A click or an accessibility focus opens it for typing.
             if resp.clicked() || crate::a11y::focus_requested(&resp) {
                 state.editing = Some(typed.clone());
                 state.focus = true;
+                crate::clicks::opening_number(ui.ctx());
                 ui.ctx().request_repaint();
             }
             ui.data_mut(|d| d.insert_temp(id, state));
