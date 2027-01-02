@@ -1,0 +1,38 @@
+name: Check suite caption with Windows pointer input
+on: { push: { branches: ['tmp/suite-prototype-caption1'] } }
+permissions: { contents: read }
+env:
+  CARGO_PROFILE_DEV_DEBUG: '0'
+  CARGO_PROFILE_DEV_DEBUG_ASSERTIONS: 'false'
+  CARGO_PROFILE_DEV_INCREMENTAL: 'false'
+  CARGO_INCREMENTAL: '0'
+  CARGO_TERM_COLOR: never
+  PYTHONUTF8: '1'
+jobs:
+  caption:
+    runs-on: windows-latest
+    timeout-minutes: 50
+    steps:
+      - uses: actions/checkout@v4
+        with: { persist-credentials: false }
+      - run: rustup toolchain install || rustup show
+      - uses: Swatinem/rust-cache@v2.9.3
+        with: { shared-key: suite-caption }
+      - run: |
+          New-Item out -ItemType Directory
+          python -c "from pathlib import Path;p=Path('Cargo.toml');p.write_bytes(p.read_bytes().replace(b'opt-level = 2',b'opt-level = 0',1))"
+          cargo build --locked -p better --message-format short 2>&1 | Tee-Object out/build.txt
+          exit $LASTEXITCODE
+      - run: |
+          Set-DisplayResolution -Width 1920 -Height 1080 -Force
+          pip install pillow comtypes --quiet
+          python -u tools/windows/suite_caption.py 2>&1 | Tee-Object out/drag.txt
+          exit $LASTEXITCODE
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: caption
+          path: |
+            out/*.txt
+            out/*.png
+          retention-days: 1
